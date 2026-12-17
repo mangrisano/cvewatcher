@@ -16,3 +16,5 @@ docker/
 docs/
 tests/
 utils/
+cvewatcher_legacy_tmp/
+port/

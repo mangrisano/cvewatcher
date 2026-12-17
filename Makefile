@@ -1,19 +1,34 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help dev start install clean test
+.PHONY: help dev start worker mail-worker migrate check install clean test
 
 help: ## Show this help message
 	@echo "Available commands:"
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 dev: ## Start development server with auto-reload
-	@echo "🚀 Starting FastAPI server in development mode..."
-	PATH="$$HOME/.local/bin:$$PATH" uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+	@echo "🚀 Starting the server in development mode..."
+	PATH="$$HOME/.local/bin:$$PATH" uv run hinoki dev --host 0.0.0.0 --port 8000
 
 start: ## Start production server
-	@echo "🚀 Starting FastAPI server in production mode..."
-	PATH="$$HOME/.local/bin:$$PATH" uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
+	@echo "🚀 Starting the server in production mode..."
+	PATH="$$HOME/.local/bin:$$PATH" uv run hinoki serve --host 0.0.0.0 --port 8000
+
+worker: ## Run background jobs (scans, monitoring and digest cycles)
+	PATH="$$HOME/.local/bin:$$PATH" uv run python -m cvewatcher.worker
+
+mail-worker: ## Deliver queued emails
+	PATH="$$HOME/.local/bin:$$PATH" uv run hinoki mail worker
+
+migrate: ## Apply database migrations
+	PATH="$$HOME/.local/bin:$$PATH" uv run python -m cvewatcher.migrate
+
+check: ## Lint, format check and project rules
+	PATH="$$HOME/.local/bin:$$PATH" uv run ruff check cvewatcher tests
+	PATH="$$HOME/.local/bin:$$PATH" uv run ruff format --check cvewatcher tests
+	PATH="$$HOME/.local/bin:$$PATH" uv run mypy
+	PATH="$$HOME/.local/bin:$$PATH" uv run hinoki check
 
 install: ## Install dependencies
 	@echo "📦 Installing dependencies..."

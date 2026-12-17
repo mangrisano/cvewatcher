@@ -6,7 +6,7 @@ network-free matching engine (CPE-to-name matching and version-range checks)
 that runs for every asset against every candidate CVE product.
 """
 
-from app.services import matching
+from cvewatcher.services import matching
 
 _CPES = [
     "cpe:2.3:a:apache:http_server:2.4.51:*:*:*:*:*:*:*",

@@ -1,22 +1,56 @@
+x-app: &app
+  build:
+    context: ..
+    dockerfile: Dockerfile
+  env_file:
+    - ../.env
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
 services:
-  app:
+  # Applies the migrations once, before anything else starts.
+  migrate:
     build:
       context: ..
       dockerfile: Dockerfile
-    container_name: cvewatcher_app
-    ports:
-      - "8000:8000"
     env_file:
       - ../.env
-    volumes:
-      - ../app:/app/app:ro
-      - ../requirements.txt:/app/requirements.txt:ro
-      - ../pyproject.toml:/app/pyproject.toml:ro
-      - ../alembic:/app/alembic:ro
-      - ../alembic.ini:/app/alembic.ini:ro
     depends_on:
-      - db
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+      db:
+        condition: service_healthy
+    # hinoki migrations apply, saying why a migration failed.
+    command: ["python", "-m", "cvewatcher.migrate"]
+    restart: "no"
+
+  app:
+    <<: *app
+    container_name: cvewatcher_app
+    # The development server reloads on code changes: it needs watchfiles.
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        RELOAD: "true"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../cvewatcher:/app/cvewatcher:ro
+    command: ["hinoki", "dev", "--host", "0.0.0.0", "--port", "8000"]
+
+  # Asset scans, the monitoring cycle and the digest cycle.
+  worker:
+    <<: *app
+    container_name: cvewatcher_worker
+    command: ["python", "-m", "cvewatcher.worker"]
+
+  # Queued emails (password reset, verification, account notices).
+  # Only needed when NOTIFY_EMAIL_HOST is set.
+  mail-worker:
+    <<: *app
+    container_name: cvewatcher_mail_worker
+    profiles: ["email"]
+    command: ["hinoki", "mail", "worker"]
 
   db:
     image: postgres:16
@@ -25,6 +59,12 @@ services:
       - ../.env
     volumes:
       - pgdata:/var/lib/postgresql/data
+    # migrate must wait until the server accepts connections, not just starts.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   # Local OpenID Connect provider for trying single sign-on:
   #   docker compose --profile oidc up -d
