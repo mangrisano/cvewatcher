@@ -7,7 +7,7 @@
 [![Container](https://img.shields.io/badge/ghcr.io-cvewatcher-2496ED?logo=docker&logoColor=white)](https://github.com/mangrisano/cvewatcher/pkgs/container/cvewatcher)
 [![Docker Pulls](https://img.shields.io/docker/pulls/micheleangrisano/cvewatcher?logo=docker&logoColor=white&color=2496ED)](https://hub.docker.com/r/micheleangrisano/cvewatcher)
 [![Python](https://img.shields.io/badge/python-3-3776AB?logo=python&logoColor=white)](pyproject.toml)
-[![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Hinoki](https://img.shields.io/badge/Hinoki-0.1-2E7D32)](https://pypi.org/project/hinoki-api/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Asset inventory · NVD + OSV.dev matching · CPE auto-resolution · KEV/EPSS · Finding triage · Background monitoring · Web dashboard · Dockerized**
@@ -24,7 +24,7 @@
 > last resort. Self-hosted, JWT-secured, with a no-build web dashboard and a
 > clean JSON API.
 
-CVE Watcher is a self-hostable FastAPI service that turns the list of software
+CVE Watcher is a self-hostable Python service that turns the list of software
 you run into an always-current view of the vulnerabilities affecting it. You
 register assets (a name and a version is enough), and it queries the NIST NVD
 (and OSV.dev for language ecosystems) on demand or on a schedule, then
@@ -56,7 +56,7 @@ curl -s "$BASE/assets/$ASSET/vulnerabilities" -H "Authorization: Bearer $TOKEN" 
 - **Web dashboard** — redesigned single-page UI (vanilla JS + hand-written CSS, **no build step, no CDN**) with Overview / Assets / Vulnerabilities sections and light/dark themes.
 - **Secure JSON API** — JWT auth, per-user isolation, OpenAPI docs at `/docs` and `/redoc`.
 - **Accounts & single sign-on** — email confirmation, password change and reset by email, account deletion, and sign-in through any number of **OpenID Connect** providers (Google, Keycloak, Entra ID, …), one button each.
-- **Self-hosted** — PostgreSQL + Alembic migrations, shipped as a Docker image on GHCR and Docker Hub.
+- **Self-hosted** — PostgreSQL + SQL migrations, shipped as a Docker image on GHCR and Docker Hub.
 
 ## Requirements
 
@@ -171,7 +171,7 @@ a redirect URI.
 | `CLIENT_SECRET`   | _(unset)_               | Client secret; leave empty for a public client (PKCE is always used)                              |
 | `DISCOVERY_URL`   | _(issuer)_              | Where the app itself fetches the discovery document, when it reaches the provider at another host |
 | `NAME`            | _(the id, capitalised)_ | Name on the login button                                                                          |
-| `ICON`            | _(the id)_              | Icon from `app/static/img/providers/<ICON>.svg`; no file, no icon                                 |
+| `ICON`            | _(the id)_              | Icon from `cvewatcher/static/img/providers/<ICON>.svg`; no file, no icon                                 |
 | `SCOPES`          | `openid email profile`  | Scopes requested                                                                                  |
 | `AUTO_CREATE`     | `true`                  | Create an account on first sign-in; `false` only lets in addresses that already have one          |
 | `ALLOWED_DOMAINS` | _(any)_                 | Comma-separated email domains allowed to sign in                                                  |
@@ -190,7 +190,7 @@ OIDC_PROVIDERS__CORP__ICON=keycloak
 ```
 
 Icons ship for `google` and `keycloak`; for another provider, drop its SVG in
-`app/static/img/providers/`. The single-provider variables of 2.12.0
+`cvewatcher/static/img/providers/`. The single-provider variables of 2.12.0
 (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_DISCOVERY_URL`,
 `OIDC_PROVIDER_NAME`, `OIDC_SCOPES`, `OIDC_AUTO_CREATE`,
 `OIDC_ALLOWED_DOMAINS`) still work, as a provider with the id `default`.
@@ -229,11 +229,12 @@ The browser reaches Keycloak at `localhost:8081`, the app container at
 public issuer. This realm is for development only.
 
 **Behind a reverse proxy** (nginx, traefik, …) rate limits are keyed on the
-client IP, so uvicorn must trust the proxy's `X-Forwarded-For`: set
-`FORWARDED_ALLOW_IPS` to the proxy's IP or subnet (e.g. the Docker network).
-Otherwise every client appears as the proxy and shares one limit. Avoid `*`
-unless port 8000 is reachable only through the proxy: anyone reaching it
-directly could forge the header and bypass the limits.
+client IP, so the server must trust the proxy's `X-Forwarded-For`: set
+`CVEWATCHER_SERVER__TRUSTED_PROXIES` to the proxy's IPs or subnets, comma
+separated (e.g. the Docker network). Otherwise every client appears as the
+proxy and shares one limit. Do not trust every address unless port 8000 is
+reachable only through the proxy: anyone reaching it directly could forge the
+header and bypass the limits. (2.x's `FORWARDED_ALLOW_IPS` is still read.)
 
 ## How Vulnerability Matching Works
 
@@ -362,7 +363,7 @@ active findings.
 ### User & Health
 
 - `GET /user` - Get the current user's profile, including `has_password` and `sso` (linked to a single sign-on provider)
-- `DELETE /user` - Delete your account with its assets, findings and settings: `{"password": "..."}`, or `{"confirm_email": "..."}` for an account without a password (single sign-on). Wrong confirmations are rate-limited; the owner gets an email when SMTP is configured
+- `POST /user/delete` - Delete your account with its assets, findings and settings: `{"password": "..."}`, or `{"confirm_email": "..."}` for an account without a password (single sign-on). Wrong confirmations are rate-limited; the owner gets an email when SMTP is configured
 - `POST /user/password` - Change your password: `current_password` + `new_password`. Signs out every other session and returns a fresh token pair for this one; the owner gets an email when SMTP is configured. Wrong current passwords are rate-limited (5 per 15 minutes)
 - `GET /user/notifications` - Your alert settings (webhook URLs and bot tokens are never returned, only whether they are set)
 - `PUT /user/notifications` - Update them: `min_severity`, `always_kev`, `escalations`, `slack_webhook_url`, `teams_webhook_url`, `discord_webhook_url`, `telegram_bot_token` + `telegram_chat_id` (only the fields sent change; `""` removes a channel; each URL must be an HTTPS webhook of that service)
@@ -376,18 +377,28 @@ active findings.
 
 ## Technology Stack
 
-- **Backend**: FastAPI (Python)
-- **Database**: PostgreSQL with SQLAlchemy ORM
-- **Authentication**: JWT with joserfc; single sign-on through OpenID Connect (authorization code + PKCE)
-- **Migration**: Alembic
-- **Scheduling**: APScheduler (optional background monitoring)
+- **Backend**: [Hinoki](https://pypi.org/project/hinoki-api/) (Python, with its Rust server)
+- **Database**: PostgreSQL (or SQLite) with the Hinoki ORM
+- **Authentication**: JWT (Hinoki crypto, HS256); passwords hashed with Argon2id; single sign-on through OpenID Connect (authorization code + PKCE)
+- **Migrations**: plain SQL files applied with `python -m cvewatcher.migrate` (`hinoki migrations apply`, plus the reason when one fails)
+- **Background work**: Hinoki jobs (scans, monitoring and digest cycles) and a durable email queue, each in its own worker process
 - **Container**: Docker & Docker Compose
 - **External data**: NIST NVD & OSV.dev, enriched with CISA KEV and FIRST.org EPSS (CVSS parsed with `cvss`)
 - **Frontend**: single-page dashboard in vanilla JS + hand-written CSS (no build step, no CDN)
 
 ## Deployment
 
-CVE Watcher ships as a Docker image and a Compose stack (app + PostgreSQL).
+CVE Watcher ships as a Docker image and a Compose stack. One image runs every
+process:
+
+| Process | Command | What it does |
+| --- | --- | --- |
+| migrations | `python -m cvewatcher.migrate` | Once per deployment, before the rest starts |
+| web | `hinoki serve` (the image's default) | The API and the dashboard |
+| job worker | `python -m cvewatcher.worker` | Scans of new assets, the monitoring and the digest cycles |
+| mail worker | `hinoki mail worker` | Password reset, verification and account emails (only with SMTP) |
+
+The web server no longer applies migrations or runs the scheduler at startup.
 
 ### Docker Compose
 
@@ -396,12 +407,13 @@ first). It reads configuration from `.env` in the repo root — copy
 `.env.example` to `.env` before the first run.
 
 ```bash
-docker compose -f docker/docker-compose.yml up --build -d   # start app + database in the background
+docker compose -f docker/docker-compose.yml up --build -d   # migrate, then start app + worker + database
 docker compose -f docker/docker-compose.yml logs -f app     # follow the application logs
 docker compose -f docker/docker-compose.yml down            # stop and remove the stack
 ```
 
-Add `--profile oidc` to `up` to also start a development Keycloak for trying
+Add `--profile email` to `up` to start the mail worker as well, and
+`--profile oidc` to also start a development Keycloak for trying
 single sign-on (see
 [Authentication & Access Control](#authentication--access-control)).
 
@@ -416,7 +428,34 @@ docker pull micheleangrisano/cvewatcher:latest           # Docker Hub
 ```
 
 Provide the database URL and secrets through environment variables (see
-`.env.example`); never ship the defaults to production.
+`.env.example`); never ship the defaults to production. Run the migrations
+with the new image before starting it:
+
+```bash
+docker run --rm --env-file .env ghcr.io/mangrisano/cvewatcher:3 python -m cvewatcher.migrate
+```
+
+### Upgrading from 2.x
+
+3.0 replaces FastAPI, SQLAlchemy and Alembic with Hinoki. The database is
+converted in place by the first `python -m cvewatcher.migrate`:
+
+1. Upgrade to **2.14.x** first and let it start once, so Alembic has applied
+   every 2.x migration (3.0 refuses any other schema).
+2. **Back up the database.**
+3. Run `python -m cvewatcher.migrate` with the 3.0 image, then start the web
+   server, the job worker and (with SMTP) the mail worker.
+
+If step 3 answers `0001-initial failed and was rolled back: this is a CVE
+Watcher 2.x database older than 2.14`, nothing was changed: go back to step 1.
+(`hinoki migrations apply` does the same work but prints only "failed and was
+rolled back", without the reason.)
+
+Sessions, stored passwords and the encrypted webhooks keep working: tokens of
+2.x stay valid, and 2.x password hashes are upgraded to Argon2id at the next
+sign-in. API changes: `DELETE /user` is now `POST /user/delete`, every date
+carries a UTC offset, and 422 answers list every problem. See the
+[CHANGELOG](CHANGELOG.md).
 
 ## End-to-End Example (curl)
 
@@ -488,10 +527,15 @@ background right after the import (see `SCAN_NEW_ASSETS`).
 ## Development
 
 ```bash
-uv sync                                 # install dependencies into .venv
-uv run ruff check app tests             # lint
-uv run ruff format --check app tests    # formatting check
-uv run pytest -q                        # run the test suite
+uv sync                                        # install dependencies into .venv
+uv run python -m cvewatcher.migrate            # create or upgrade the database
+uv run hinoki dev                              # run the server with reload
+uv run ruff check cvewatcher tests             # lint
+uv run ruff format --check cvewatcher tests    # formatting check
+uv run mypy                                    # type check
+uv run hinoki check                            # project rules (access, limits, ...)
+uv run pytest -q                               # run the test suite (SQLite)
+HINOKI_TEST_DATABASE_URL=postgresql://... uv run pytest -q   # ... and PostgreSQL
 ```
 
 The test suite mocks the NIST NVD client, so it never touches the network.

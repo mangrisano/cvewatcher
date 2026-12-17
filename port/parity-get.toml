@@ -1,0 +1,353 @@
+version = 1
+
+[defaults]
+timeout = 20
+
+[headers]
+ignore = ["date", "server", "x-request-id", "content-length", "connection", "keep-alive", "transfer-encoding"]
+
+[[case]]
+id = "health"
+method = "GET"
+path = "/health"
+
+[[case]]
+id = "landing"
+method = "GET"
+path = "/"
+
+[[case]]
+id = "dashboard"
+method = "GET"
+path = "/dashboard"
+
+[[case]]
+id = "metrics"
+method = "GET"
+path = "/metrics"
+
+[[case]]
+id = "registration-status"
+method = "GET"
+path = "/auth/registration-status"
+
+[[case]]
+id = "oidc-login-unknown"
+method = "GET"
+path = "/auth/oidc/login"
+query = { provider = "nope" }
+
+[[case]]
+id = "oidc-callback-noparams"
+method = "GET"
+path = "/auth/oidc/callback"
+
+[[case]]
+id = "user"
+method = "GET"
+path = "/user"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "user-anon"
+method = "GET"
+path = "/user"
+
+[[case]]
+id = "user-badtoken"
+method = "GET"
+path = "/user"
+headers = { authorization = { env = "PARITY_BAD_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "notifications"
+method = "GET"
+path = "/user/notifications"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "assets"
+method = "GET"
+path = "/assets/"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "assets-paged"
+method = "GET"
+path = "/assets/"
+query = { limit = 1, offset = 0 }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "assets-badlimit"
+method = "GET"
+path = "/assets/"
+query = { limit = 0 }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "assets-anon"
+method = "GET"
+path = "/assets/"
+
+[[case]]
+id = "ecosystems"
+method = "GET"
+path = "/assets/ecosystems"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "asset"
+method = "GET"
+path = "/assets/22222222-2222-4222-8222-222222222222"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "asset-missing"
+method = "GET"
+path = "/assets/33333333-3333-4333-8333-333333333333"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "asset-badid"
+method = "GET"
+path = "/assets/not-a-uuid"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "asset-vulns"
+method = "GET"
+path = "/assets/22222222-2222-4222-8222-222222222222/vulnerabilities"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "monitoring-report"
+method = "GET"
+path = "/assets/monitoring/report"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "cves-recent"
+method = "GET"
+path = "/cves/recent"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "cves-recent-paged"
+method = "GET"
+path = "/cves/recent"
+query = { limit = 5, offset = 1 }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "cves-vulns"
+method = "GET"
+path = "/cves/vulnerabilities"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "cves-search-missing"
+method = "GET"
+path = "/cves/search"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "findings"
+method = "GET"
+path = "/findings"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "findings-filtered"
+method = "GET"
+path = "/findings"
+query = { severity = "HIGH", status = "open" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "findings-badstatus"
+method = "GET"
+path = "/findings"
+query = { status = "bogus" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "export-csv"
+method = "GET"
+path = "/findings/export"
+query = { format = "csv" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "export-json"
+method = "GET"
+path = "/findings/export"
+query = { format = "json" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "export-badformat"
+method = "GET"
+path = "/findings/export"
+query = { format = "xml" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "not-found"
+method = "GET"
+path = "/nope"
+
+[[case]]
+id = "openapi"
+method = "GET"
+path = "/openapi.json"
+[[case]]
+id = "slash-redirect-findings"
+method = "GET"
+path = "/findings/"
+query = { limit = "5" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "slash-redirect-assets"
+method = "GET"
+path = "/assets"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[divergence]]
+case = "dashboard"
+id = "GAP-STATIC"
+reason = "hinoki http.File sends ETag/Last-Modified differently (2.x: Starlette FileResponse)"
+aspects = ["header"]
+
+[[divergence]]
+case = "oidc-callback-noparams"
+id = "RANDOM"
+reason = "the SSO state cookie is random on each side"
+aspects = ["header"]
+
+[[divergence]]
+case = "monitoring-report"
+id = "CLOCK"
+reason = "generated_at is the time of the request"
+aspects = ["body"]
+
+[[divergence]]
+case = "cves-recent"
+id = "SEED"
+reason = "the seed row stores affected_products as strings: 2.x 500s, the port tolerates it"
+aspects = ["status", "body"]
+
+[[divergence]]
+case = "user-badtoken"
+id = "GAP-AUTH-TEXT"
+reason = "hinoki answers every rejected token 'Invalid credentials.' with WWW-Authenticate"
+aspects = ["header", "body"]
+
+[[divergence]]
+case = "not-found"
+id = "GAP-CSP"
+reason = "the CSP middleware runs only on matched routes"
+aspects = ["header"]
+
+[[divergence]]
+case = "openapi"
+id = "SPEC"
+reason = "the generated OpenAPI document differs (hinoki vs FastAPI generator)"
+aspects = ["header", "body"]
+
+[[divergence]]
+case = "user"
+id = "TZ"
+reason = "datetimes are UTC with an offset (2.x: session offset, naive for CVE dates)"
+aspects = ["body"]
+
+[[divergence]]
+case = "assets"
+id = "TZ"
+reason = "datetimes are UTC with an offset (2.x: session offset, naive for CVE dates)"
+aspects = ["body"]
+
+[[divergence]]
+case = "assets-paged"
+id = "TZ"
+reason = "datetimes are UTC with an offset (2.x: session offset, naive for CVE dates)"
+aspects = ["body"]
+
+[[divergence]]
+case = "asset"
+id = "TZ"
+reason = "datetimes are UTC with an offset (2.x: session offset, naive for CVE dates)"
+aspects = ["body"]
+
+[[divergence]]
+case = "asset-vulns"
+id = "TZ"
+reason = "datetimes are UTC with an offset (2.x: session offset, naive for CVE dates)"
+aspects = ["body"]
+
+[[divergence]]
+case = "cves-vulns"
+id = "TZ"
+reason = "datetimes are UTC with an offset (2.x: session offset, naive for CVE dates)"
+aspects = ["body"]
+
+[[divergence]]
+case = "findings"
+id = "TZ"
+reason = "datetimes are UTC with an offset (2.x: session offset, naive for CVE dates)"
+aspects = ["body"]
+
+[[divergence]]
+case = "export-csv"
+id = "TZ"
+reason = "datetimes are UTC with an offset (2.x: session offset, naive for CVE dates)"
+aspects = ["body"]
+
+[[divergence]]
+case = "export-json"
+id = "TZ"
+reason = "datetimes are UTC with an offset (2.x: session offset, naive for CVE dates)"
+aspects = ["body"]
+
+[[divergence]]
+case = "assets-badlimit"
+id = "GAP-422"
+reason = "fastapi profile: loc keeps the Query[Schema] parameter name; no input/ctx; generic msg"
+aspects = ["body"]
+
+[[divergence]]
+case = "asset-badid"
+id = "GAP-422"
+reason = "fastapi profile: loc keeps the Query[Schema] parameter name; no input/ctx; generic msg"
+aspects = ["body"]
+
+[[divergence]]
+case = "cves-search-missing"
+id = "GAP-422"
+reason = "fastapi profile: loc keeps the Query[Schema] parameter name; no input/ctx; generic msg"
+aspects = ["body"]
+
+[[divergence]]
+case = "findings-badstatus"
+id = "GAP-422"
+reason = "fastapi profile: loc keeps the Query[Schema] parameter name; no input/ctx; generic msg"
+aspects = ["body"]
+
+[[divergence]]
+case = "export-badformat"
+id = "GAP-422"
+reason = "fastapi profile: loc keeps the Query[Schema] parameter name; no input/ctx; generic msg"
+aspects = ["body"]
+
+[[divergence]]
+case = "slash-redirect-findings"
+id = "SLASH-LOCATION"
+reason = "the 307 Location is relative (/findings?limit=5); Starlette wrote it absolute from the Host header"
+aspects = ["header"]
+
+[[divergence]]
+case = "slash-redirect-assets"
+id = "SLASH-LOCATION"
+reason = "the 307 Location is relative (/assets/); Starlette wrote it absolute from the Host header"
+aspects = ["header"]

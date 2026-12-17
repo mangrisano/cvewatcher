@@ -1,0 +1,205 @@
+version = 1
+
+[defaults]
+timeout = 20
+
+[headers]
+ignore = ["date", "server", "x-request-id", "content-length", "connection", "keep-alive", "transfer-encoding"]
+
+[[case]]
+id = "register"
+method = "POST"
+path = "/auth/register"
+json = { username = "bob", email = "Bob@Example.com", password = "Correct-horse-battery-1" }
+
+[[case]]
+id = "register-dup"
+method = "POST"
+path = "/auth/register"
+json = { username = "bob2", email = "bob@example.com", password = "Correct-horse-battery-1" }
+
+[[case]]
+id = "register-weak"
+method = "POST"
+path = "/auth/register"
+json = { username = "carl", email = "carl@example.com", password = "short" }
+
+[[case]]
+id = "register-badjson"
+method = "POST"
+path = "/auth/register"
+body = "{not json"
+headers = { "content-type" = "application/json" }
+
+[[case]]
+id = "login-wrong"
+method = "POST"
+path = "/auth/login"
+json = { email = "bob@example.com", password = "Nope-nope-nope-1" }
+
+[[case]]
+id = "refresh-garbage"
+method = "POST"
+path = "/auth/refresh"
+json = { refresh_token = "garbage" }
+
+[[case]]
+id = "forgot-unknown"
+method = "POST"
+path = "/auth/forgot-password"
+json = { email = "ghost@example.com" }
+
+[[case]]
+id = "asset-create"
+method = "POST"
+path = "/assets/"
+json = { name = "django", version = "4.2.1", ecosystem = "PyPI" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+body_properties = { "$.id" = "uuid", "$.created_at" = "rfc3339" }
+
+[[case]]
+id = "asset-create-badversion"
+method = "POST"
+path = "/assets/"
+json = { name = "django", version = "..", ecosystem = "PyPI" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "asset-create-badeco"
+method = "POST"
+path = "/assets/"
+json = { name = "django", version = "1.0", ecosystem = "Cobol" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "asset-update"
+method = "PATCH"
+path = "/assets/22222222-2222-4222-8222-222222222222"
+json = { name = "requests", version = "2.20.0", ecosystem = "PyPI" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+body_properties = { "$.created_at" = "rfc3339" }
+
+[[case]]
+id = "finding-triage"
+method = "PATCH"
+path = "/assets/22222222-2222-4222-8222-222222222222/vulnerabilities/CVE-2018-18074"
+json = { status = "accepted_risk", notes = "vendored" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+body_properties = { "$.updated_at" = "rfc3339" }
+
+[[case]]
+id = "finding-triage-badid"
+method = "PATCH"
+path = "/assets/22222222-2222-4222-8222-222222222222/vulnerabilities/not-a-cve"
+json = { status = "open" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "notifications-put"
+method = "PUT"
+path = "/user/notifications"
+json = { min_severity = "CRITICAL", slack_webhook_url = "" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "notifications-put-bad"
+method = "PUT"
+path = "/user/notifications"
+json = { telegram_bot_token = "x" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "password-wrong-current"
+method = "POST"
+path = "/user/password"
+json = { current_password = "wrong-wrong-wrong", new_password = "Another-good-pass-9" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "sbom-import"
+method = "POST"
+path = "/assets/import-sbom"
+body = '{"bomFormat":"CycloneDX","specVersion":"1.5","metadata":{"component":{"name":"shop"}},"components":[{"type":"library","name":"flask","version":"2.0.0","purl":"pkg:pypi/flask@2.0.0"},{"type":"library","name":"requests","version":"2.20.0","purl":"pkg:pypi/requests@2.20.0"}]}'
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " }, "content-type" = "application/json" }
+
+[[case]]
+id = "assets-after"
+method = "GET"
+path = "/assets/"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+unordered = ["$"]
+body_properties = { "$[*].id" = "uuid", "$[*].created_at" = "rfc3339" }
+
+[[case]]
+id = "asset-delete-missing"
+method = "DELETE"
+path = "/assets/33333333-3333-4333-8333-333333333333"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "asset-delete"
+method = "DELETE"
+path = "/assets/22222222-2222-4222-8222-222222222222"
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[case]]
+id = "login-ok"
+method = "POST"
+path = "/auth/login"
+json = { email = "BOB@example.com", password = "Correct-horse-battery-1" }
+body_properties = { "$.access_token" = "nonempty", "$.refresh_token" = "nonempty", "$.user.id" = "uuid" }
+
+[[case]]
+id = "delete-account-legacy-route"
+method = "DELETE"
+path = "/user"
+json = { password = "wrong" }
+headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
+
+[[divergence]]
+case = "delete-account-legacy-route"
+id = "BREAKING-DELETE-USER"
+reason = "3.0: account deletion is POST /user/delete (Hinoki reads no DELETE body)"
+aspects = ["status", "header", "body"]
+
+[[divergence]]
+case = "register-badjson"
+id = "GAP-422"
+reason = "fastapi profile 422: no 'Value error, ' prefix, no input/ctx, all problems listed"
+aspects = ["body"]
+
+[[divergence]]
+case = "asset-create-badversion"
+id = "GAP-422"
+reason = "fastapi profile 422: no 'Value error, ' prefix, no input/ctx, all problems listed"
+aspects = ["body"]
+
+[[divergence]]
+case = "asset-create-badeco"
+id = "GAP-422"
+reason = "fastapi profile 422: no 'Value error, ' prefix, no input/ctx, all problems listed"
+aspects = ["body"]
+
+[[divergence]]
+case = "notifications-put-bad"
+id = "GAP-422"
+reason = "fastapi profile 422: no 'Value error, ' prefix, no input/ctx, all problems listed"
+aspects = ["body"]
+
+[[divergence]]
+case = "finding-triage-badid"
+id = "GAP-422"
+reason = "fastapi profile 422: no 'Value error, ' prefix, no input/ctx, all problems listed"
+aspects = ["body"]
+
+[[divergence]]
+case = "register-weak"
+id = "GAP-422"
+reason = "fastapi profile 422: no 'Value error, ' prefix, no input/ctx, all problems listed"
+aspects = ["body"]
+
+[[divergence]]
+case = "asset-delete"
+id = "NO-CT-204"
+reason = "a 204 carries no content-type (2.x sent application/json)"
+aspects = ["header"]
