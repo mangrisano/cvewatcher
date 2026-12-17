@@ -1,82 +1,81 @@
 """Deleting your own account, with everything that belongs to it."""
 
-from app.database.connection import SessionLocal
-from app.database.models import CVE, Asset, AssetCVE, NotificationPreference, User
-from app.routes import user as user_routes
+from cvewatcher.api import user as user_routes
+from cvewatcher.apps.accounts.models import NotificationPreference, User
+from cvewatcher.apps.inventory.models import Asset, AssetCve, Cve
 
 PASSWORD = "Password123"
 
 
-def _register_and_login(client, username):
+async def _register_and_login(client, username):
     email = f"{username}@example.com"
-    client.post(
+    await client.post(
         "/auth/register",
         json={"username": username, "email": email, "password": PASSWORD},
     )
-    token = client.post(
+    # With email on, sign-ups wait for confirmation; no-op otherwise.
+    await User.aupdate_where({"email": email}, {"email_verified": True})
+    reply = await client.post(
         "/auth/login", json={"email": email, "password": PASSWORD}
-    ).json()["access_token"]
-    return email, {"Authorization": f"Bearer {token}"}
-
-
-def _delete(client, headers, password=PASSWORD):
-    return client.request(
-        "DELETE", "/user", json={"password": password}, headers=headers
     )
+    assert reply.status == 200, reply.body
+    return email, reply.body["access_token"]
 
 
-def test_deleting_the_account_removes_its_data_and_sessions(client):
-    email, headers = _register_and_login(client, "delme")
-    other_email, other_headers = _register_and_login(client, "keepme")
-    cve_id = "CVE-DEL-0001"
-    with SessionLocal() as db:
-        mine = Asset(name="nginx", version="1.0", user_email=email)
-        theirs = Asset(name="nginx", version="1.0", user_email=other_email)
-        db.add_all([mine, theirs, CVE(id=cve_id, severity="HIGH")])
-        db.commit()
-        db.add_all(
-            [
-                AssetCVE(asset_id=mine.id, cve_id=cve_id, status="open"),
-                AssetCVE(asset_id=theirs.id, cve_id=cve_id, status="open"),
-            ]
+async def _delete(client, token, password=PASSWORD):
+    # 3.0: DELETE /user became POST /user/delete (Hinoki reads no DELETE body).
+    return await client.post("/user/delete", json={"password": password}, token=token)
+
+
+async def test_deleting_the_account_removes_its_data_and_sessions(make_app):
+    async with make_app() as a:
+        client = a.client
+        email, token = await _register_and_login(client, "delme")
+        other_email, other_token = await _register_and_login(client, "keepme")
+        cve_id = "CVE-DEL-0001"
+        mine = await Asset.acreate(name="nginx", version="1.0", user_email=email)
+        theirs = await Asset.acreate(
+            name="nginx", version="1.0", user_email=other_email
         )
-        user = db.query(User).filter(User.email == email).one()
-        db.add(NotificationPreference(user_id=user.id))
-        db.commit()
-        mine_id, theirs_id, user_id = mine.id, theirs.id, user.id
+        await Cve.acreate(id=cve_id, severity="HIGH")
+        await AssetCve.acreate(asset_id=mine.id, cve_id=cve_id, status="open")
+        await AssetCve.acreate(asset_id=theirs.id, cve_id=cve_id, status="open")
+        user = await User.aget_or_none(email=email)
+        assert user is not None
+        await NotificationPreference.acreate(user_id=user.id)
 
-    assert _delete(client, headers).status_code == 200
+        assert (await _delete(client, token)).status == 200
 
-    with SessionLocal() as db:
-        assert db.query(User).filter(User.email == email).count() == 0
-        assert db.query(Asset).filter(Asset.user_email == email).count() == 0
-        assert db.query(AssetCVE).filter(AssetCVE.asset_id == mine_id).count() == 0
-        assert db.get(NotificationPreference, user_id) is None
+        assert await User.filter(email=email).acount() == 0
+        assert await Asset.filter(user_email=email).acount() == 0
+        assert await AssetCve.filter(asset_id=mine.id).acount() == 0
+        assert await NotificationPreference.aget_or_none(user_id=user.id) is None
         # Other people's data and the shared CVE catalogue stay.
-        assert db.query(AssetCVE).filter(AssetCVE.asset_id == theirs_id).count() == 1
-        assert db.get(CVE, cve_id) is not None
-        db.query(AssetCVE).filter(AssetCVE.asset_id == theirs_id).delete()
-        db.query(Asset).filter(Asset.id == theirs_id).delete()
-        db.query(CVE).filter(CVE.id == cve_id).delete()
-        db.commit()
+        assert await AssetCve.filter(asset_id=theirs.id).acount() == 1
+        assert await Cve.aget_or_none(id=cve_id) is not None
 
-    assert client.get("/user", headers=headers).status_code == 401
-    assert client.get("/user", headers=other_headers).status_code == 200
-    login = client.post("/auth/login", json={"email": email, "password": PASSWORD})
-    assert login.status_code == 401
+        assert (await client.get("/user", token=token)).status == 401
+        assert (await client.get("/user", token=other_token)).status == 200
+        login = await client.post(
+            "/auth/login", json={"email": email, "password": PASSWORD}
+        )
+        assert login.status == 401
 
 
-def test_the_password_is_required_to_delete(client):
-    _, headers = _register_and_login(client, "delwrong")
-    assert _delete(client, headers, password="Wrong12345").status_code == 400
-    assert client.get("/user", headers=headers).status_code == 200
+async def test_the_password_is_required_to_delete(make_app):
+    user_routes._password_rate_limiter.reset("delwrong@example.com")
+    async with make_app() as a:
+        _, token = await _register_and_login(a.client, "delwrong")
+        assert (await _delete(a.client, token, password="Wrong12345")).status == 400
+        assert (await a.client.get("/user", token=token)).status == 200
     user_routes._password_rate_limiter.reset("delwrong@example.com")
 
 
-def test_the_owner_is_told_by_email(client, monkeypatch):
-    sent = []
-    monkeypatch.setattr(user_routes, "smtp_config", lambda: {"host": "smtp"})
-    monkeypatch.setattr(user_routes, "send_account_deleted_notice", sent.append)
-    _, headers = _register_and_login(client, "delmail")
-    assert _delete(client, headers).status_code == 200
-    assert sent == ["delmail@example.com"]
+async def test_the_owner_is_told_by_email(make_app):
+    async with make_app(email=True) as a:
+        _, token = await _register_and_login(a.client, "delmail")
+        before = len(await a.deliver_mail())
+        assert (await _delete(a.client, token)).status == 200
+        sent = (await a.deliver_mail())[before:]
+        assert [m.to for m in sent] == [("delmail@example.com",)]
+        assert sent[0].subject == "[CVE Watcher] Your account was deleted"

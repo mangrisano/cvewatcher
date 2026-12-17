@@ -1,14 +1,29 @@
 """Tests for login rate limiting and password policy."""
 
 import pytest
+from hinoki.errors import ValidationError
+from hinoki.schema import Invalid
 
-from app.models import validate_password_strength
-from app.utils import rate_limit
-from app.utils.rate_limit import InMemoryRateLimiter, login_rate_limiter
+from cvewatcher.api import auth as auth_routes
+from cvewatcher.schemas import UserRegistrationRequest, check_password_strength
+from cvewatcher.utils import ratelimit
+from cvewatcher.utils.ratelimit import InMemoryRateLimiter, login_rate_limiter
+
+# What ``client_ip`` reads behind hinoki.testing.ASGIClient (2.x: "testclient").
+CLIENT_IP = "unknown"
 
 
+def _registration(password):
+    return {"username": "policy", "email": "policy@example.com", "password": password}
+
+
+# 2.x validate_password_strength returned the password and raised ValueError;
+# the port's check_password_strength returns None and raises hinoki's Invalid,
+# which the request schemas turn into a ValidationError (422).
 def test_password_policy_accepts_strong_password():
-    assert validate_password_strength("Password123") == "Password123"
+    assert check_password_strength("Password123") is None
+    validated = UserRegistrationRequest.validate(_registration("Password123"))
+    assert validated.password == "Password123"
 
 
 @pytest.mark.parametrize(
@@ -21,13 +36,15 @@ def test_password_policy_accepts_strong_password():
     ],
 )
 def test_password_policy_rejects_weak_passwords(password):
-    with pytest.raises(ValueError):
-        validate_password_strength(password)
+    with pytest.raises(Invalid):
+        check_password_strength(password)
+    with pytest.raises(ValidationError):
+        UserRegistrationRequest.validate(_registration(password))
 
 
 def test_rate_limiter_blocks_after_max_attempts(monkeypatch):
     fake_time = {"now": 1000.0}
-    monkeypatch.setattr(rate_limit.time, "monotonic", lambda: fake_time["now"])
+    monkeypatch.setattr(ratelimit.time, "monotonic", lambda: fake_time["now"])
 
     limiter = InMemoryRateLimiter(max_attempts=3, window_seconds=60)
     key = "user@example.com:1.2.3.4"
@@ -41,7 +58,7 @@ def test_rate_limiter_blocks_after_max_attempts(monkeypatch):
 
 def test_rate_limiter_window_expires(monkeypatch):
     fake_time = {"now": 1000.0}
-    monkeypatch.setattr(rate_limit.time, "monotonic", lambda: fake_time["now"])
+    monkeypatch.setattr(ratelimit.time, "monotonic", lambda: fake_time["now"])
 
     limiter = InMemoryRateLimiter(max_attempts=2, window_seconds=60)
     key = "user@example.com:1.2.3.4"
@@ -64,9 +81,10 @@ def test_rate_limiter_reset_clears_attempts():
     assert limiter.retry_after(key) == 0
 
 
-def test_login_is_rate_limited_after_repeated_failures(client):
+async def test_login_is_rate_limited_after_repeated_failures(client):
     email = "ratelimited@example.com"
-    client.post(
+    login_rate_limiter.reset(f"{email}:{CLIENT_IP}")
+    await client.post(
         "/auth/register",
         json={"username": "ratelimited", "email": email, "password": "Password123"},
     )
@@ -74,15 +92,17 @@ def test_login_is_rate_limited_after_repeated_failures(client):
     # Exhaust the allowed attempts with wrong passwords.
     last_status = None
     for _ in range(login_rate_limiter.max_attempts + 1):
-        last_status = client.post(
-            "/auth/login",
-            json={"email": email, "password": "WrongPass123"},
-        ).status_code
+        last_status = (
+            await client.post(
+                "/auth/login",
+                json={"email": email, "password": "WrongPass123"},
+            )
+        ).status
 
     assert last_status == 429
 
     # Cleanup shared limiter state for other tests.
-    login_rate_limiter.reset(f"{email}:testclient")
+    login_rate_limiter.reset(f"{email}:{CLIENT_IP}")
 
 
 def test_rate_limiter_lookups_do_not_grow_memory():
@@ -94,7 +114,7 @@ def test_rate_limiter_lookups_do_not_grow_memory():
 
 def test_rate_limiter_sweeps_expired_keys(monkeypatch):
     fake_time = {"now": 1000.0}
-    monkeypatch.setattr(rate_limit.time, "monotonic", lambda: fake_time["now"])
+    monkeypatch.setattr(ratelimit.time, "monotonic", lambda: fake_time["now"])
     monkeypatch.setattr(InMemoryRateLimiter, "SWEEP_EVERY", 10)
 
     limiter = InMemoryRateLimiter(max_attempts=5, window_seconds=60)
@@ -106,18 +126,22 @@ def test_rate_limiter_sweeps_expired_keys(monkeypatch):
     assert set(limiter._attempts) == {"fresh"}
 
 
-def test_login_is_rate_limited_per_ip_across_accounts(client, monkeypatch):
-    from app.routes import auth as auth_routes
-
+async def test_login_is_rate_limited_per_ip_across_accounts(client, monkeypatch):
     limiter = InMemoryRateLimiter(max_attempts=3, window_seconds=60)
     monkeypatch.setattr(auth_routes, "login_ip_rate_limiter", limiter)
+    for i in range(4):
+        login_rate_limiter.reset(f"spray{i}@example.com:{CLIENT_IP}")
 
     statuses = [
-        client.post(
-            "/auth/login",
-            json={"email": f"spray{i}@example.com", "password": "WrongPass123"},
-        ).status_code
+        (
+            await client.post(
+                "/auth/login",
+                json={"email": f"spray{i}@example.com", "password": "WrongPass123"},
+            )
+        ).status
         for i in range(4)
     ]
 
     assert statuses == [401, 401, 401, 429]
+    for i in range(4):
+        login_rate_limiter.reset(f"spray{i}@example.com:{CLIENT_IP}")

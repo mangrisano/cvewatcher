@@ -1,203 +1,155 @@
 """Integration tests for the asset<->CVE association (no tenant data leak)."""
 
-import asyncio
+from datetime import UTC, datetime
+from uuid import uuid4
 
-from app.config import get_settings
-from app.database.connection import SessionLocal
-from app.database.models import Asset, AssetCVE, CVE
-from app.models import AssetResponse
-from app.services import nist_nvd, sources
-from app.services.cve_monitoring import CVEMonitoringService
-from app.services.findings_repository import FindingRepository
+import pytest
+from hinoki import db
+
+from cvewatcher.apps.inventory.models import Asset, AssetCve, Cve
+from cvewatcher.config import get_settings
+from cvewatcher.schemas import AssetResponse
+from cvewatcher.services import findingsrepo, nvd, sources
+from cvewatcher.services.monitoring import CVEMonitoringService
+from cvewatcher.services.nvd import NvdUnavailableError
 
 _EMAIL = "linktest@example.com"
 _CVE = "CVE-2099-0001"
 
 
-def _cleanup(db):
-    db.query(AssetCVE).filter(AssetCVE.cve_id == _CVE).delete()
-    db.query(CVE).filter(CVE.id == _CVE).delete()
-    db.query(Asset).filter(Asset.user_email == _EMAIL).delete()
-    db.commit()
+async def _record(asset_id, vuln):
+    async with db.atomic():
+        await findingsrepo.record(asset_id, vuln)
 
 
-def test_store_cve_links_asset_without_tenant_data():
-    db = SessionLocal()
-    try:
-        _cleanup(db)
-        asset = Asset(name="nginx", version="1.24.0", user_email=_EMAIL)
-        db.add(asset)
-        db.commit()
-        db.refresh(asset)
+async def test_store_cve_links_asset_without_tenant_data(database):
+    asset = await Asset.acreate(name="nginx", version="1.24.0", user_email=_EMAIL)
 
-        repo = FindingRepository(db)
-        vuln = {
-            "cve_id": _CVE,
-            "summary": "test",
-            "severity": "HIGH",
-            "score": 7.5,
-            "publish_date": None,
-        }
-        repo.record(asset.id, vuln)
-        repo.save()
+    vuln = {
+        "cve_id": _CVE,
+        "summary": "test",
+        "severity": "HIGH",
+        "score": 7.5,
+        "publish_date": None,
+    }
+    await _record(asset.id, vuln)
 
-        # The shared CVE row carries no tenant data.
-        cve = db.query(CVE).filter(CVE.id == _CVE).first()
-        assert cve is not None
-        assert cve.affected_products in (None, [])
+    # The shared CVE row carries no tenant data.
+    cve = await Cve.aget_or_none(id=_CVE)
+    assert cve is not None
+    assert cve.affected_products in (None, [])
 
-        # The association links the asset to the CVE.
-        link = (
-            db.query(AssetCVE)
-            .filter(AssetCVE.asset_id == asset.id, AssetCVE.cve_id == _CVE)
-            .first()
-        )
-        assert link is not None
+    # The association links the asset to the CVE.
+    link = await AssetCve.aget_or_none(asset_id=asset.id, cve_id=_CVE)
+    assert link is not None
 
-        # The existing-ids lookup finds only linked candidates.
-        found = set(repo.links(asset.id, [_CVE, "CVE-2099-9999"]))
-        assert found == {_CVE}
+    # The existing-ids lookup finds only linked candidates.
+    found = set(await findingsrepo.links(asset.id, [_CVE, "CVE-2099-9999"]))
+    assert found == {_CVE}
 
-        # Storing the same finding again is idempotent (no duplicate link).
-        repo.record(asset.id, vuln)
-        repo.save()
-        links = db.query(AssetCVE).filter(AssetCVE.cve_id == _CVE).all()
-        assert len(links) == 1
-    finally:
-        _cleanup(db)
-        db.close()
+    # Storing the same finding again is idempotent (no duplicate link).
+    await _record(asset.id, vuln)
+    assert await AssetCve.filter(cve_id=_CVE).acount() == 1
 
 
-def test_existing_ids_are_scoped_per_asset():
-    db = SessionLocal()
-    try:
-        _cleanup(db)
-        mine = Asset(name="nginx", version="1.24.0", user_email=_EMAIL)
-        other = Asset(name="nginx", version="1.24.0", user_email="other@example.com")
-        db.add_all([mine, other])
-        db.commit()
-        db.refresh(mine)
-        db.refresh(other)
+async def test_existing_ids_are_scoped_per_asset(database):
+    mine = await Asset.acreate(name="nginx", version="1.24.0", user_email=_EMAIL)
+    other = await Asset.acreate(
+        name="nginx", version="1.24.0", user_email="other@example.com"
+    )
 
-        repo = FindingRepository(db)
-        vuln = {"cve_id": _CVE, "summary": "t", "severity": "LOW", "score": 1.0}
-        repo.record(mine.id, vuln)
-        repo.save()
+    vuln = {"cve_id": _CVE, "summary": "t", "severity": "LOW", "score": 1.0}
+    await _record(mine.id, vuln)
 
-        # The other asset is not linked, even for the same shared CVE.
-        assert set(repo.links(other.id, [_CVE])) == set()
-        assert set(repo.links(mine.id, [_CVE])) == {_CVE}
-    finally:
-        db.query(AssetCVE).filter(AssetCVE.cve_id == _CVE).delete()
-        db.query(CVE).filter(CVE.id == _CVE).delete()
-        db.query(Asset).filter(
-            Asset.user_email.in_([_EMAIL, "other@example.com"])
-        ).delete()
-        db.commit()
-        db.close()
+    # The other asset is not linked, even for the same shared CVE.
+    assert set(await findingsrepo.links(other.id, [_CVE])) == set()
+    assert set(await findingsrepo.links(mine.id, [_CVE])) == {_CVE}
 
 
 def test_nvd_concurrency_limit(monkeypatch):
+    monkeypatch.delenv("CVEWATCHER_NVD_MAX_CONCURRENCY", raising=False)
     monkeypatch.delenv("NVD_MAX_CONCURRENCY", raising=False)
-    # No API key in the test env -> small default fan-out.
-    assert sources.nvd_concurrency_limit(nist_nvd.nist_client) == 3
-    monkeypatch.setenv("NVD_MAX_CONCURRENCY", "7")
     get_settings.cache_clear()
-    assert sources.nvd_concurrency_limit(nist_nvd.nist_client) == 7
+    # No API key in the test env -> small default fan-out.
+    assert sources.nvd_concurrency_limit(nvd.nist_client) == 3
+    monkeypatch.setenv("CVEWATCHER_NVD_MAX_CONCURRENCY", "7")
+    get_settings.cache_clear()
+    assert sources.nvd_concurrency_limit(nvd.nist_client) == 7
 
 
-def test_set_and_attach_finding_status():
-    db = SessionLocal()
-    try:
-        _cleanup(db)
-        asset = Asset(name="nginx", version="1.24.0", user_email=_EMAIL)
-        db.add(asset)
-        db.commit()
-        db.refresh(asset)
+async def test_set_and_attach_finding_status(database):
+    asset = await Asset.acreate(name="nginx", version="1.24.0", user_email=_EMAIL)
+    svc = CVEMonitoringService()
 
-        svc = CVEMonitoringService(db)
-        repo = svc.findings
+    # Setting a status on a not-yet-persisted CVE creates a stub CVE + link.
+    link = await findingsrepo.set_status(
+        asset.id, _CVE, "false_positive", "not exploitable"
+    )
+    assert link.status == "false_positive"
+    assert link.notes == "not exploitable"
+    assert await Cve.aget_or_none(id=_CVE) is not None
 
-        # Setting a status on a not-yet-persisted CVE creates a stub CVE + link.
-        link = repo.set_status(asset.id, _CVE, "false_positive", "not exploitable")
-        assert link.status == "false_positive"
-        assert link.notes == "not exploitable"
-        assert db.query(CVE).filter(CVE.id == _CVE).first() is not None
+    # The status is attached to findings (default 'open' when no link).
+    findings = [{"cve_id": _CVE}, {"cve_id": "CVE-2099-9999"}]
+    [view] = AssetResponse.from_models([asset])
+    await svc._attach_triage_status(view, findings)
+    assert findings[0]["status"] == "false_positive"
+    assert findings[1]["status"] == "open"
 
-        # The status is attached to findings (default 'open' when no link).
-        findings = [{"cve_id": _CVE}, {"cve_id": "CVE-2099-9999"}]
-        svc._attach_triage_status(AssetResponse.model_validate(asset), findings)
-        assert findings[0]["status"] == "false_positive"
-        assert findings[1]["status"] == "open"
-
-        # Updating the status is idempotent on the same (asset, cve).
-        repo.set_status(asset.id, _CVE, "fixed", None)
-        link2 = (
-            db.query(AssetCVE)
-            .filter(AssetCVE.asset_id == asset.id, AssetCVE.cve_id == _CVE)
-            .first()
-        )
-        assert link2.status == "fixed"
-        assert link2.notes is None
-        assert db.query(AssetCVE).filter(AssetCVE.cve_id == _CVE).count() == 1
-    finally:
-        _cleanup(db)
-        db.close()
+    # Updating the status is idempotent on the same (asset, cve).
+    await findingsrepo.set_status(asset.id, _CVE, "fixed", None)
+    link2 = await AssetCve.aget_or_none(asset_id=asset.id, cve_id=_CVE)
+    assert link2.status == "fixed"
+    assert link2.notes is None
+    assert await AssetCve.filter(cve_id=_CVE).acount() == 1
 
 
 def _asset_response(name="django"):
-    from datetime import datetime, timezone
-    from uuid import uuid4
-
     return AssetResponse(
         id=uuid4(),
         name=name,
         user_email=_EMAIL,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
 
-def test_severity_filter_tolerates_findings_without_severity():
-    db = SessionLocal()
-    try:
-
-        class FixedSource:
-            async def search(self, asset, start, end, use_cache):
-                return sources.SourceResult(
-                    [
-                        {"cve_id": "GHSA-aaaa-bbbb-cccc", "severity": None},
-                        {"cve_id": "CVE-2099-0002", "severity": "HIGH"},
-                    ]
-                )
-
-        svc = CVEMonitoringService(db, sources=[FixedSource()])
-
-        out = asyncio.run(
-            svc.find_vulnerabilities(_asset_response(), severity_filter="HIGH")
-        )
-        assert [v["cve_id"] for v in out] == ["CVE-2099-0002"]
-    finally:
-        db.close()
+# The services below now read triage statuses from the context database even
+# for an asset that was never stored (2.x passed db=None), hence ``database``.
 
 
-def test_monitor_all_assets_survives_findings_without_severity(monkeypatch):
-    from types import SimpleNamespace
+async def test_severity_filter_tolerates_findings_without_severity(database):
+    class FixedSource:
+        async def search(self, asset, start, end, use_cache):
+            return sources.SourceResult(
+                [
+                    {"cve_id": "GHSA-aaaa-bbbb-cccc", "severity": None},
+                    {"cve_id": "CVE-2099-0002", "severity": "HIGH"},
+                ]
+            )
 
-    asset = SimpleNamespace(name="django", version="4.0")
-    db = SimpleNamespace(query=lambda model: SimpleNamespace(all=lambda: [asset]))
-    svc = CVEMonitoringService(db)
+    svc = CVEMonitoringService(sources=[FixedSource()])
+
+    out = await svc.find_vulnerabilities(_asset_response(), severity_filter="HIGH")
+    assert [v["cve_id"] for v in out] == ["CVE-2099-0002"]
+
+
+async def test_monitor_all_assets_survives_findings_without_severity(
+    database, monkeypatch
+):
+    await Asset.acreate(name="django", version="4.0", user_email=_EMAIL)
+    svc = CVEMonitoringService()
 
     async def monitor(assets):
         return [{"new_vulnerabilities": [{"cve_id": "GHSA-x", "severity": None}]}]
 
     monkeypatch.setattr(svc, "monitor_assets", monitor)
 
-    results = asyncio.run(svc.monitor_all_assets())
+    results = await svc.monitor_all_assets()
     assert "error" not in results
     assert results["summary"]["new_vulnerabilities"] == 1
 
 
-def test_findings_from_all_sources_are_merged():
+async def test_findings_from_all_sources_are_merged(database):
     class FixedSource:
         def __init__(self, findings, unavailable=False):
             self.result = sources.SourceResult(findings, unavailable)
@@ -206,7 +158,6 @@ def test_findings_from_all_sources_are_merged():
             return self.result
 
     svc = CVEMonitoringService(
-        None,
         sources=[
             FixedSource([{"cve_id": "CVE-2099-0010", "severity": None}]),
             FixedSource(
@@ -217,7 +168,7 @@ def test_findings_from_all_sources_are_merged():
             ),
         ],
     )
-    out = asyncio.run(svc.find_vulnerabilities(_asset_response()))
+    out = await svc.find_vulnerabilities(_asset_response())
 
     # One entry per id; the scored duplicate wins the merge.
     assert {v["cve_id"]: v["severity"] for v in out} == {
@@ -226,79 +177,56 @@ def test_findings_from_all_sources_are_merged():
     }
 
 
-def test_unavailable_source_with_no_findings_raises():
-    import pytest
-
-    from app.services.nist_nvd import NvdUnavailableError
-
+async def test_unavailable_source_with_no_findings_raises():
     class DownSource:
         async def search(self, asset, start, end, use_cache):
             return sources.SourceResult(unavailable=True)
 
-    svc = CVEMonitoringService(None, sources=[DownSource()])
+    svc = CVEMonitoringService(sources=[DownSource()])
     with pytest.raises(NvdUnavailableError):
-        asyncio.run(svc.find_vulnerabilities(_asset_response()))
+        await svc.find_vulnerabilities(_asset_response())
 
 
-def test_monitoring_report_reads_the_stored_findings():
-    db = SessionLocal()
+async def test_monitoring_report_reads_the_stored_findings(database):
     email = "report@example.com"
-    try:
-        db.query(Asset).filter(Asset.user_email == email).delete()
-        db.commit()
-        assets = [
-            Asset(name="nginx", version="1.24.0", user_email=email),
-            Asset(name="openssl", version="3.0.0", user_email=email),
-        ]
-        db.add_all(assets)
-        db.commit()
+    assets = [
+        await Asset.acreate(name="nginx", version="1.24.0", user_email=email),
+        await Asset.acreate(name="openssl", version="3.0.0", user_email=email),
+    ]
 
-        class FixedSource:
-            async def search(self, asset, start, end, use_cache):
-                recent = "2099-01-01T00:00:00"
-                shared = {"cve_id": "CVE-2099-0100", "severity": "LOW"}
-                own = {
-                    "cve_id": f"CVE-2099-{asset.name}",
-                    "severity": "CRITICAL" if asset.name == "openssl" else "HIGH",
-                }
-                old = {"cve_id": "CVE-2000-0100", "severity": "HIGH"}
-                return sources.SourceResult(
-                    [
-                        {**own, "publish_date": recent},
-                        {**shared, "publish_date": recent},
-                        {**old, "publish_date": "2000-01-01T00:00:00"},
-                    ]
-                )
-
-        svc = CVEMonitoringService(db, sources=[FixedSource()])
-        asyncio.run(svc.monitor_assets(assets))
-        report = asyncio.run(svc.get_monitoring_report(email, days=7))
-
-        # One entry per CVE even when it affects several assets, highest first;
-        # the CVE published outside the window is left out.
-        assert [v["cve_id"] for v in report["recent_vulnerabilities"]] == [
-            "CVE-2099-openssl",
-            "CVE-2099-nginx",
-            "CVE-2099-0100",
-        ]
-        assert report["vulnerability_summary"] == {
-            "total_recent": 3,
-            "critical": 1,
-            "high": 1,
-            "medium": 0,
-            "low": 1,
-        }
-        assert report["total_assets"] == 2
-    finally:
-        ids = [a.id for a in db.query(Asset).filter(Asset.user_email == email)]
-        db.query(AssetCVE).filter(AssetCVE.asset_id.in_(ids)).delete(
-            synchronize_session=False
-        )
-        db.query(Asset).filter(Asset.user_email == email).delete()
-        db.query(CVE).filter(
-            CVE.id.in_(
-                ["CVE-2099-nginx", "CVE-2099-openssl", "CVE-2099-0100", "CVE-2000-0100"]
+    class FixedSource:
+        async def search(self, asset, start, end, use_cache):
+            recent = "2099-01-01T00:00:00"
+            shared = {"cve_id": "CVE-2099-0100", "severity": "LOW"}
+            own = {
+                "cve_id": f"CVE-2099-{asset.name}",
+                "severity": "CRITICAL" if asset.name == "openssl" else "HIGH",
+            }
+            old = {"cve_id": "CVE-2000-0100", "severity": "HIGH"}
+            return sources.SourceResult(
+                [
+                    {**own, "publish_date": recent},
+                    {**shared, "publish_date": recent},
+                    {**old, "publish_date": "2000-01-01T00:00:00"},
+                ]
             )
-        ).delete(synchronize_session=False)
-        db.commit()
-        db.close()
+
+    svc = CVEMonitoringService(sources=[FixedSource()])
+    await svc.monitor_assets(assets)
+    report = await svc.get_monitoring_report(email, days=7)
+
+    # One entry per CVE even when it affects several assets, highest first;
+    # the CVE published outside the window is left out.
+    assert [v["cve_id"] for v in report["recent_vulnerabilities"]] == [
+        "CVE-2099-openssl",
+        "CVE-2099-nginx",
+        "CVE-2099-0100",
+    ]
+    assert report["vulnerability_summary"] == {
+        "total_recent": 3,
+        "critical": 1,
+        "high": 1,
+        "medium": 0,
+        "low": 1,
+    }
+    assert report["total_assets"] == 2

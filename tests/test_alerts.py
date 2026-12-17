@@ -1,17 +1,16 @@
 """Tests for per-user alert routing, escalation detection and alert settings."""
 
-import asyncio
 from types import SimpleNamespace
 
 import pytest
 
-from app.database.connection import SessionLocal
-from app.database.models import Asset, AssetCVE, CVE, NotificationPreference, User
-from app.services import alerts, notifications
-from app.services.alerts import AlertPreferences, deliver_alerts, observe, wants
-from app.services.cve_monitoring import CVEMonitoringService
-from app.services.notifications import EmailNotifier
-from app.services.sources import SourceResult
+from cvewatcher.apps.accounts.models import NotificationPreference, User
+from cvewatcher.apps.inventory.models import Asset
+from cvewatcher.services import alerts, notifications
+from cvewatcher.services.alerts import AlertPreferences, deliver_alerts, observe, wants
+from cvewatcher.services.monitoring import CVEMonitoringService
+from cvewatcher.services.notifications import EmailNotifier
+from cvewatcher.services.sources import SourceResult
 
 
 def _alert(**overrides):
@@ -137,38 +136,27 @@ _OWNER = "escalation-owner@example.com"
 _CVE = "CVE-2099-7777"
 
 
-def test_monitor_asset_reports_new_findings_then_escalations():
-    db = SessionLocal()
-    try:
-        asset = Asset(name="escalation-app", version="1.0", user_email=_OWNER)
-        db.add(asset)
-        db.commit()
-        db.refresh(asset)
-        source = _Source([{"cve_id": _CVE, "severity": None, "summary": "x"}])
-        enricher = _Enricher()
-        service = CVEMonitoringService(db, sources=[source], enricher=enricher)
+async def test_monitor_asset_reports_new_findings_then_escalations(database):
+    asset = await Asset.acreate(name="escalation-app", version="1.0", user_email=_OWNER)
+    source = _Source([{"cve_id": _CVE, "severity": None, "summary": "x"}])
+    enricher = _Enricher()
+    service = CVEMonitoringService(sources=[source], enricher=enricher)
 
-        first = asyncio.run(service.monitor_asset(asset))
-        assert [v["cve_id"] for v in first["new_vulnerabilities"]] == [_CVE]
-        assert first["escalations"] == []
+    first = await service.monitor_asset(asset)
+    assert [v["cve_id"] for v in first["new_vulnerabilities"]] == [_CVE]
+    assert first["escalations"] == []
 
-        # Nothing changed: no alerts at all.
-        second = asyncio.run(service.monitor_asset(asset))
-        assert second["new_vulnerabilities"] == second["escalations"] == []
+    # Nothing changed: no alerts at all.
+    second = await service.monitor_asset(asset)
+    assert second["new_vulnerabilities"] == second["escalations"] == []
 
-        source.findings = [{"cve_id": _CVE, "severity": "CRITICAL", "summary": "x"}]
-        enricher.kev.add(_CVE)
-        third = asyncio.run(service.monitor_asset(asset))
-        assert [e["alert"] for e in third["escalations"]] == ["kev_added"]
+    source.findings = [{"cve_id": _CVE, "severity": "CRITICAL", "summary": "x"}]
+    enricher.kev.add(_CVE)
+    third = await service.monitor_asset(asset)
+    assert [e["alert"] for e in third["escalations"]] == ["kev_added"]
 
-        source.findings = [{"cve_id": _CVE, "severity": "CRITICAL", "summary": "x"}]
-        assert asyncio.run(service.monitor_asset(asset))["escalations"] == []
-    finally:
-        db.query(AssetCVE).filter(AssetCVE.cve_id == _CVE).delete()
-        db.query(CVE).filter(CVE.id == _CVE).delete()
-        db.query(Asset).filter(Asset.user_email == _OWNER).delete()
-        db.commit()
-        db.close()
+    source.findings = [{"cve_id": _CVE, "severity": "CRITICAL", "summary": "x"}]
+    assert (await service.monitor_asset(asset))["escalations"] == []
 
 
 class _Recorder:
@@ -180,72 +168,60 @@ class _Recorder:
         return True
 
 
-def test_deliver_alerts_sends_each_owner_only_their_filtered_alerts(monkeypatch):
-    db = SessionLocal()
-    anna = User(
+async def test_deliver_alerts_sends_each_owner_only_their_filtered_alerts(
+    database, monkeypatch
+):
+    anna = await User.acreate(
         username="deliver-anna", email="deliver-anna@example.com", password_hash="x"
     )
-    bob = User(
+    bob = await User.acreate(
         username="deliver-bob", email="deliver-bob@example.com", password_hash="x"
     )
-    try:
-        db.add_all([anna, bob])
-        db.commit()
-        db.add(NotificationPreference(user_id=bob.id, min_severity="LOW"))
-        db.commit()
+    await NotificationPreference.acreate(user_id=bob.id, min_severity="LOW")
 
-        personal = {}
+    personal = {}
 
-        def fake_personal(email, prefs, smtp):
-            personal[email] = {"email": _Recorder(), "slack": _Recorder()}
-            return personal[email]
+    def fake_personal(email, prefs, with_email):
+        personal[email] = {"email": _Recorder(), "slack": _Recorder()}
+        return personal[email]
 
-        monkeypatch.setattr(alerts, "personal_notifiers", fake_personal)
-        admin = _Recorder()
-        admin_email = EmailNotifier(
-            host="smtp", port=25, sender="s@x", recipients=["Deliver-Bob@example.com"]
-        )
-        monkeypatch.setattr(admin_email, "notify", _Recorder().notify)
+    monkeypatch.setattr(alerts, "personal_notifiers", fake_personal)
+    admin = _Recorder()
+    admin_email = EmailNotifier(recipients=["Deliver-Bob@example.com"])
+    monkeypatch.setattr(admin_email, "notify", _Recorder().notify)
 
-        found = [
-            _alert(cve_id="CVE-A1", severity="LOW", user_email=anna.email),
-            _alert(cve_id="CVE-A2", severity="CRITICAL", user_email=anna.email),
-            _alert(cve_id="CVE-B1", severity="LOW", user_email=bob.email),
-        ]
-        asyncio.run(deliver_alerts(db, found, [admin, admin_email]))
+    found = [
+        _alert(cve_id="CVE-A1", severity="LOW", user_email=anna.email),
+        _alert(cve_id="CVE-A2", severity="CRITICAL", user_email=anna.email),
+        _alert(cve_id="CVE-B1", severity="LOW", user_email=bob.email),
+    ]
+    await deliver_alerts(found, [admin, admin_email])
 
-        assert [a["cve_id"] for a in admin.received] == ["CVE-A1", "CVE-A2", "CVE-B1"]
-        anna_channels = personal[anna.email]
-        assert [a["cve_id"] for a in anna_channels["email"].received] == ["CVE-A2"]
-        assert [a["cve_id"] for a in anna_channels["slack"].received] == ["CVE-A2"]
-        # Bob already gets the admin email feed, so no personal email copy.
-        bob_channels = personal[bob.email]
-        assert "email" not in bob_channels
-        assert [a["cve_id"] for a in bob_channels["slack"].received] == ["CVE-B1"]
-    finally:
-        db.query(NotificationPreference).filter(
-            NotificationPreference.user_id.in_([anna.id, bob.id])
-        ).delete()
-        db.query(User).filter(User.id.in_([anna.id, bob.id])).delete()
-        db.commit()
-        db.close()
+    assert [a["cve_id"] for a in admin.received] == ["CVE-A1", "CVE-A2", "CVE-B1"]
+    anna_channels = personal[anna.email]
+    assert [a["cve_id"] for a in anna_channels["email"].received] == ["CVE-A2"]
+    assert [a["cve_id"] for a in anna_channels["slack"].received] == ["CVE-A2"]
+    # Bob already gets the admin email feed, so no personal email copy.
+    bob_channels = personal[bob.email]
+    assert "email" not in bob_channels
+    assert [a["cve_id"] for a in bob_channels["slack"].received] == ["CVE-B1"]
 
 
-def _login(client, username):
+async def _login(client, username):
     email = f"{username}@example.com"
-    client.post(
+    await client.post(
         "/auth/register",
         json={"username": username, "email": email, "password": "Password123"},
     )
-    token = client.post(
+    reply = await client.post(
         "/auth/login", json={"email": email, "password": "Password123"}
-    ).json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+    )
+    return reply.body["access_token"]
 
 
-def test_notification_settings_defaults_and_update(client):
-    headers = _login(client, "notif-carla")
-    settings = client.get("/user/notifications", headers=headers).json()
+async def test_notification_settings_defaults_and_update(client):
+    token = await _login(client, "notif-carla")
+    settings = (await client.get("/user/notifications", token=token)).body
     assert settings == {
         "email": "notif-carla@example.com",
         "email_available": False,
@@ -259,76 +235,66 @@ def test_notification_settings_defaults_and_update(client):
     }
 
     slack = "https://hooks.slack.com/services/T0/B0/secret"
-    response = client.put(
+    response = await client.put(
         "/user/notifications",
-        headers=headers,
+        token=token,
         json={"min_severity": "CRITICAL", "slack_webhook_url": slack},
     )
-    assert response.status_code == 200
-    assert response.json()["min_severity"] == "CRITICAL"
-    assert response.json()["slack_configured"] is True
-    assert "secret" not in response.text
+    assert response.status == 200
+    assert response.body["min_severity"] == "CRITICAL"
+    assert response.body["slack_configured"] is True
+    assert b"secret" not in response.raw
 
     # Fields not sent are kept; an empty URL removes the webhook.
-    response = client.put(
-        "/user/notifications", headers=headers, json={"slack_webhook_url": ""}
+    response = await client.put(
+        "/user/notifications", token=token, json={"slack_webhook_url": ""}
     )
-    assert response.json()["slack_configured"] is False
-    assert response.json()["min_severity"] == "CRITICAL"
+    assert response.body["slack_configured"] is False
+    assert response.body["min_severity"] == "CRITICAL"
 
 
-def test_notification_secrets_are_encrypted_at_rest(client):
-    from sqlalchemy import text
+async def test_notification_secrets_are_encrypted_at_rest(make_app):
+    async with make_app() as a:
+        token = await _login(a.client, "notif-gina")
+        slack = "https://hooks.slack.com/services/T0/B0/at-rest-secret"
+        bot_token = "123456789:" + "B" * 35
+        await a.client.put(
+            "/user/notifications",
+            token=token,
+            json={
+                "slack_webhook_url": slack,
+                "telegram_bot_token": bot_token,
+                "telegram_chat_id": "42",
+            },
+        )
 
-    headers = _login(client, "notif-gina")
-    slack = "https://hooks.slack.com/services/T0/B0/at-rest-secret"
-    token = "123456789:" + "B" * 35
-    client.put(
-        "/user/notifications",
-        headers=headers,
-        json={
-            "slack_webhook_url": slack,
-            "telegram_bot_token": token,
-            "telegram_chat_id": "42",
-        },
-    )
-
-    db = SessionLocal()
-    try:
-        user = db.query(User).filter(User.email == "notif-gina@example.com").one()
-        raw = db.execute(
-            text(
-                "SELECT slack_webhook_url, telegram_bot_token, telegram_chat_id "
-                "FROM notification_preferences WHERE user_id = :id"
-            ),
-            {"id": user.id.hex},
-        ).one()
-        assert slack not in raw[0] and token not in raw[1]
-        assert raw[2] == "42"  # the chat id is not a secret
-        prefs = alerts.load_preferences(db, [str(user.email)])[str(user.email)]
+        user = await User.aget_or_none(email="notif-gina@example.com")
+        [raw] = await NotificationPreference.filter(user_id=user.id)
+        assert slack not in raw.slack_webhook_url
+        assert bot_token not in raw.telegram_bot_token
+        assert raw.telegram_chat_id == "42"  # the chat id is not a secret
+        prefs = (await alerts.load_preferences([str(user.email)]))[str(user.email)]
         assert prefs.slack_webhook_url == slack
-        assert prefs.telegram_bot_token == token
-    finally:
-        db.close()
+        assert prefs.telegram_bot_token == bot_token
 
 
-def test_telegram_settings_need_token_and_chat_and_can_be_removed(client):
-    headers = _login(client, "notif-fabio")
-    token = "123456789:" + "A" * 35
-    response = client.put(
+async def test_telegram_settings_need_token_and_chat_and_can_be_removed(client):
+    token = await _login(client, "notif-fabio")
+    bot_token = "123456789:" + "A" * 35
+    response = await client.put(
         "/user/notifications",
-        headers=headers,
-        json={"telegram_bot_token": token, "telegram_chat_id": "-100123"},
+        token=token,
+        json={"telegram_bot_token": bot_token, "telegram_chat_id": "-100123"},
     )
-    assert response.json()["telegram_configured"] is True
-    assert token not in response.text
+    assert response.body["telegram_configured"] is True
+    assert bot_token.encode() not in response.raw
 
-    response = client.put(
+    response = await client.put(
         "/user/notifications",
-        headers=headers,
+        token=token,
         json={"telegram_bot_token": "", "telegram_chat_id": ""},
     )
-    assert response.json()["telegram_configured"] is False
+    assert response.body["telegram_configured"] is False
 
 
 @pytest.mark.parametrize(
@@ -343,31 +309,42 @@ def test_telegram_settings_need_token_and_chat_and_can_be_removed(client):
         {"telegram_bot_token": "not-a-token", "telegram_chat_id": "42"},
     ],
 )
-def test_notification_settings_reject_invalid_values(client, payload):
-    headers = _login(client, "notif-dario")
-    response = client.put("/user/notifications", headers=headers, json=payload)
-    assert response.status_code == 422
+async def test_notification_settings_reject_invalid_values(client, payload):
+    token = await _login(client, "notif-dario")
+    response = await client.put("/user/notifications", token=token, json=payload)
+    assert response.status == 422
 
 
-def test_test_notification_needs_a_channel_and_reports_results(client, monkeypatch):
-    headers = _login(client, "notif-elena")
-    response = client.post("/user/notifications/test", headers=headers)
-    assert response.status_code == 400
+async def test_test_notification_needs_a_channel_and_reports_results(
+    client, monkeypatch
+):
+    from cvewatcher.api import user as user_routes
+    from cvewatcher.utils.ratelimit import InMemoryRateLimiter
 
-    client.put(
+    # The limiter is per process: start from a fresh one in each backend's run.
+    monkeypatch.setattr(
+        user_routes,
+        "_test_rate_limiter",
+        InMemoryRateLimiter(max_attempts=5, window_seconds=3600),
+    )
+    token = await _login(client, "notif-elena")
+    response = await client.post("/user/notifications/test", token=token)
+    assert response.status == 400
+
+    await client.put(
         "/user/notifications",
-        headers=headers,
+        token=token,
         json={"discord_webhook_url": "https://discord.com/api/webhooks/1/abc"},
     )
 
     async def fake_post(url, **kwargs):
-        return SimpleNamespace(is_success=True, status_code=204)
+        return SimpleNamespace(status=204, headers={})
 
     monkeypatch.setattr(notifications, "_http_post", fake_post)
-    response = client.post("/user/notifications/test", headers=headers)
-    assert response.status_code == 200
-    assert response.json() == {"results": {"discord": True}}
+    response = await client.post("/user/notifications/test", token=token)
+    assert response.status == 200
+    assert response.body == {"results": {"discord": True}}
 
     for _ in range(4):
-        client.post("/user/notifications/test", headers=headers)
-    assert client.post("/user/notifications/test", headers=headers).status_code == 429
+        await client.post("/user/notifications/test", token=token)
+    assert (await client.post("/user/notifications/test", token=token)).status == 429

@@ -1,18 +1,21 @@
+import json
+
 import pytest
 
-from app.services.sbom import MAX_COMPONENTS, SbomError, parse_purl, parse_sbom
+from cvewatcher.services.sbom import MAX_COMPONENTS, SbomError, parse_purl, parse_sbom
 
 
-def _login(client, username):
+async def _login(client, username):
     email = f"{username}@example.com"
-    client.post(
+    await client.post(
         "/auth/register",
         json={"username": username, "email": email, "password": "Password123"},
     )
-    token = client.post(
+    reply = await client.post(
         "/auth/login", json={"email": email, "password": "Password123"}
-    ).json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+    )
+    assert reply.status == 200, reply.body
+    return reply.body["access_token"]
 
 
 def _cyclonedx(*purls, project="shop"):
@@ -22,6 +25,17 @@ def _cyclonedx(*purls, project="shop"):
         "metadata": {"component": {"name": project}},
         "components": [{"name": p.split("/")[-1], "purl": p} for p in purls],
     }
+
+
+async def _import(client, document=None, token=None, raw=None):
+    """POST /assets/import-sbom with a raw JSON body, as the dashboard does."""
+    body = raw if raw is not None else json.dumps(document).encode()
+    return await client.post(
+        "/assets/import-sbom",
+        body=body,
+        headers={"content-type": "application/json"},
+        token=token,
+    )
 
 
 @pytest.mark.parametrize(
@@ -110,12 +124,12 @@ def test_parse_sbom_rejects_too_many_components():
         parse_sbom(_cyclonedx(*purls))
 
 
-def test_import_sbom_creates_assets_and_skips_existing(client):
-    headers = _login(client, "sbomuser")
-    client.post(
+async def test_import_sbom_creates_assets_and_skips_existing(client):
+    token = await _login(client, "sbomuser")
+    await client.post(
         "/assets/",
         json={"name": "requests", "version": "2.31.0", "ecosystem": "PyPI"},
-        headers=headers,
+        token=token,
     )
     document = _cyclonedx(
         "pkg:pypi/requests@2.31.0",
@@ -124,74 +138,67 @@ def test_import_sbom_creates_assets_and_skips_existing(client):
         "pkg:deb/debian/curl@7.88",
     )
 
-    response = client.post("/assets/import-sbom", json=document, headers=headers)
+    response = await _import(client, document, token)
 
-    assert response.status_code == 200
-    assert response.json() == {
+    assert response.status == 200, response.body
+    assert response.body == {
         "project": "shop",
         "created": 1,
         "skipped_existing": ["requests@2.31.0"],
         "skipped_invalid": [f"{'x' * 101}@1.0"],
         "unsupported": ["pkg:deb/debian/curl@7.88"],
     }
-    assets = client.get("/assets/", headers=headers).json()
+    assets = (await client.get("/assets/", token=token)).body
     lodash = next(a for a in assets if a["name"] == "lodash")
     assert lodash["ecosystem"] == "npm"
     assert lodash["description"] == "Imported from SBOM: shop"
 
     # Importing the same SBOM again creates nothing new.
-    again = client.post("/assets/import-sbom", json=document, headers=headers).json()
+    again = (await _import(client, document, token)).body
     assert again["created"] == 0
 
 
-def test_import_sbom_keeps_the_same_package_from_another_ecosystem(client):
-    headers = _login(client, "sbomtwin")
-    client.post(
+async def test_import_sbom_keeps_the_same_package_from_another_ecosystem(client):
+    token = await _login(client, "sbomtwin")
+    await client.post(
         "/assets/",
         json={"name": "debug", "version": "4.3.4", "ecosystem": "PyPI"},
-        headers=headers,
+        token=token,
     )
     document = _cyclonedx("pkg:npm/debug@4.3.4")
-    body = client.post("/assets/import-sbom", json=document, headers=headers).json()
+    body = (await _import(client, document, token)).body
     assert body["created"] == 1 and body["skipped_existing"] == []
 
 
-def test_imported_assets_page_without_repeats(client):
-    headers = _login(client, "sbompager")
+async def test_imported_assets_page_without_repeats(client):
+    token = await _login(client, "sbompager")
     purls = [f"pkg:pypi/page{i}@1.0" for i in range(150)]
-    client.post("/assets/import-sbom", json=_cyclonedx(*purls), headers=headers)
+    await _import(client, _cyclonedx(*purls), token)
     # Imported together, the assets share created_at: paging must stay stable.
     names = [
         a["name"]
         for offset in (0, 100)
-        for a in client.get(
-            f"/assets/?limit=100&offset={offset}", headers=headers
-        ).json()
+        for a in (
+            await client.get(
+                "/assets/", query=f"limit=100&offset={offset}", token=token
+            )
+        ).body
     ]
     assert sorted(names) == sorted(f"page{i}" for i in range(150))
 
 
-def test_import_sbom_assets_belong_to_the_importer(client):
-    alice = _login(client, "sbomalice")
-    bob = _login(client, "sbombob")
-    client.post(
-        "/assets/import-sbom", json=_cyclonedx("pkg:pypi/rich@13.0.0"), headers=alice
-    )
-    assert all(a["name"] != "rich" for a in client.get("/assets/", headers=bob).json())
+async def test_import_sbom_assets_belong_to_the_importer(client):
+    alice = await _login(client, "sbomalice")
+    bob = await _login(client, "sbombob")
+    await _import(client, _cyclonedx("pkg:pypi/rich@13.0.0"), alice)
+    assets = (await client.get("/assets/", token=bob)).body
+    assert all(a["name"] != "rich" for a in assets)
 
 
-def test_import_sbom_rejects_bad_input(client):
-    headers = _login(client, "sbombad")
-    post = client.post
-    assert (
-        post("/assets/import-sbom", content=b"{nope", headers=headers).status_code
-        == 400
-    )
-    assert (
-        post("/assets/import-sbom", json={"a": 1}, headers=headers).status_code == 400
-    )
+async def test_import_sbom_rejects_bad_input(client):
+    token = await _login(client, "sbombad")
+    assert (await _import(client, token=token, raw=b"{nope")).status == 400
+    assert (await _import(client, {"a": 1}, token)).status == 400
     too_big = b" " * (5 * 1024 * 1024 + 1)
-    assert (
-        post("/assets/import-sbom", content=too_big, headers=headers).status_code == 413
-    )
-    assert post("/assets/import-sbom", json=_cyclonedx()).status_code == 401
+    assert (await _import(client, token=token, raw=too_big)).status == 413
+    assert (await _import(client, _cyclonedx())).status == 401

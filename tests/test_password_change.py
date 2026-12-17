@@ -1,127 +1,139 @@
 """Changing the password from the app, and signing out the other sessions."""
 
-from app.database.connection import SessionLocal
-from app.database.models import User
-from app.routes import user as user_routes
-from app.utils import auth
+from cvewatcher.api import user as user_routes
+from cvewatcher.apps.accounts.models import User
+from cvewatcher.security import user_tokens
 
 PASSWORD = "Password123"
 NEW_PASSWORD = "NewPassword456"
 
 
-def _register_and_login(client, username):
+async def _register_and_login(client, username):
     email = f"{username}@example.com"
-    client.post(
+    await client.post(
         "/auth/register",
         json={"username": username, "email": email, "password": PASSWORD},
     )
-    return client.post(
+    reply = await client.post(
         "/auth/login", json={"email": email, "password": PASSWORD}
-    ).json()
+    )
+    assert reply.status == 200, reply.body
+    return reply.body
 
 
-def _bearer(token):
-    return {"Authorization": f"Bearer {token}"}
-
-
-def _change(client, token, current=PASSWORD, new=NEW_PASSWORD):
-    return client.post(
+async def _change(client, token, current=PASSWORD, new=NEW_PASSWORD):
+    return await client.post(
         "/user/password",
         json={"current_password": current, "new_password": new},
-        headers=_bearer(token),
+        token=token,
     )
 
 
-def test_changing_the_password_signs_out_the_other_sessions(client):
-    other = _register_and_login(client, "pwone")
-    this = client.post(
-        "/auth/login", json={"email": "pwone@example.com", "password": PASSWORD}
-    ).json()
+async def test_changing_the_password_signs_out_the_other_sessions(client):
+    other = await _register_and_login(client, "pwone")
+    this = (
+        await client.post(
+            "/auth/login", json={"email": "pwone@example.com", "password": PASSWORD}
+        )
+    ).body
 
-    response = _change(client, this["access_token"])
-    assert response.status_code == 200
-    fresh = response.json()
+    response = await _change(client, this["access_token"])
+    assert response.status == 200
+    fresh = response.body
 
     # Every session issued before the change is gone, this one's old pair too.
     for old in (other, this):
-        assert (
-            client.get("/user", headers=_bearer(old["access_token"])).status_code == 401
-        )
-        refreshed = client.post(
+        assert (await client.get("/user", token=old["access_token"])).status == 401
+        refreshed = await client.post(
             "/auth/refresh", json={"refresh_token": old["refresh_token"]}
         )
-        assert refreshed.status_code == 401
+        assert refreshed.status == 401
 
     # The pair returned by the change keeps the current session signed in.
-    assert (
-        client.get("/user", headers=_bearer(fresh["access_token"])).status_code == 200
-    )
-    rotated = client.post(
+    assert (await client.get("/user", token=fresh["access_token"])).status == 200
+    rotated = await client.post(
         "/auth/refresh", json={"refresh_token": fresh["refresh_token"]}
     )
-    assert rotated.status_code == 200
+    assert rotated.status == 200
 
-    login = client.post(
+    login = await client.post(
         "/auth/login", json={"email": "pwone@example.com", "password": PASSWORD}
     )
-    assert login.status_code == 401
-    login = client.post(
+    assert login.status == 401
+    login = await client.post(
         "/auth/login", json={"email": "pwone@example.com", "password": NEW_PASSWORD}
     )
-    assert login.status_code == 200
+    assert login.status == 200
 
 
-def test_a_wrong_current_password_is_rejected_without_signing_out(client):
-    session = _register_and_login(client, "pwtwo")
-    response = _change(client, session["access_token"], current="Wrong12345")
+async def test_a_wrong_current_password_is_rejected_without_signing_out(client):
+    user_routes._password_rate_limiter.reset("pwtwo@example.com")
+    session = await _register_and_login(client, "pwtwo")
+    response = await _change(client, session["access_token"], current="Wrong12345")
     # 400, not 401: the client must not treat it as an expired session.
-    assert response.status_code == 400
-    assert (
-        client.get("/user", headers=_bearer(session["access_token"])).status_code == 200
-    )
+    assert response.status == 400
+    assert (await client.get("/user", token=session["access_token"])).status == 200
+    user_routes._password_rate_limiter.reset("pwtwo@example.com")
 
 
-def test_guessing_the_current_password_is_rate_limited(client):
-    session = _register_and_login(client, "pwthree")
+async def test_guessing_the_current_password_is_rate_limited(client):
+    user_routes._password_rate_limiter.reset("pwthree@example.com")
+    session = await _register_and_login(client, "pwthree")
     for _ in range(5):
-        assert (
-            _change(client, session["access_token"], current="Wrong12345").status_code
-            == 400
-        )
-    response = _change(client, session["access_token"])
-    assert response.status_code == 429
-    assert "Retry-After" in response.headers
+        wrong = await _change(client, session["access_token"], current="Wrong12345")
+        assert wrong.status == 400
+    response = await _change(client, session["access_token"])
+    assert response.status == 429
+    assert "retry-after" in response.headers
     user_routes._password_rate_limiter.reset("pwthree@example.com")
 
 
-def test_the_new_password_must_follow_the_rules_and_differ(client):
-    session = _register_and_login(client, "pwfour")
-    assert _change(client, session["access_token"], new="short").status_code == 422
-    same = _change(client, session["access_token"], new=PASSWORD)
-    assert same.status_code == 400
+async def test_the_new_password_must_follow_the_rules_and_differ(client):
+    session = await _register_and_login(client, "pwfour")
+    assert (await _change(client, session["access_token"], new="short")).status == 422
+    same = await _change(client, session["access_token"], new=PASSWORD)
+    assert same.status == 400
 
 
-def test_the_owner_is_told_by_email_when_smtp_is_configured(client, monkeypatch):
-    sent = []
-    monkeypatch.setattr(user_routes, "smtp_config", lambda: {"host": "smtp"})
-    monkeypatch.setattr(user_routes, "send_password_changed_notice", sent.append)
-    session = _register_and_login(client, "pwfive")
-    assert _change(client, session["access_token"]).status_code == 200
-    assert sent == ["pwfive@example.com"]
+async def test_the_owner_is_told_by_email_when_smtp_is_configured(make_app):
+    async with make_app(email=True) as a:
+        await a.client.post(
+            "/auth/register",
+            json={
+                "username": "pwfive",
+                "email": "pwfive@example.com",
+                "password": PASSWORD,
+            },
+        )
+        # With email on, sign-ups wait for confirmation; this test is about the notice.
+        await User.aupdate_where(
+            {"email": "pwfive@example.com"}, {"email_verified": True}
+        )
+        login = await a.client.post(
+            "/auth/login", json={"email": "pwfive@example.com", "password": PASSWORD}
+        )
+        assert login.status == 200, login.body
+        before = len(await a.deliver_mail())
+        assert (await _change(a.client, login.body["access_token"])).status == 200
+        sent = (await a.deliver_mail())[before:]
+        assert [m.to for m in sent] == [("pwfive@example.com",)]
+        assert sent[0].subject == "[CVE Watcher] Your password was changed"
 
 
-def test_tokens_without_a_session_version_still_work_until_a_change(client):
+async def test_tokens_without_a_session_version_still_work_until_a_change(client):
     # Sessions opened before this release carry no "ver" claim.
-    _register_and_login(client, "pwsix")
-    legacy = auth.create_access_token({"sub": "pwsix@example.com"})
-    assert client.get("/user", headers=_bearer(legacy)).status_code == 200
-
-
-def test_tokens_of_a_deleted_account_are_rejected(client):
-    session = _register_and_login(client, "pwseven")
-    with SessionLocal() as db:
-        db.query(User).filter(User.email == "pwseven@example.com").delete()
-        db.commit()
-    assert (
-        client.get("/user", headers=_bearer(session["access_token"])).status_code == 401
+    await _register_and_login(client, "pwsix")
+    legacy = user_tokens.issue(
+        {"sub": "pwsix@example.com", "jti": "legacy-pwsix", "type": "access"},
+        ttl=1800,
     )
+    assert (await client.get("/user", token=legacy)).status == 200
+
+
+async def test_tokens_of_a_deleted_account_are_rejected(make_app):
+    async with make_app() as a:
+        session = await _register_and_login(a.client, "pwseven")
+        await User.adelete(email="pwseven@example.com")
+        assert (
+            await a.client.get("/user", token=session["access_token"])
+        ).status == 401

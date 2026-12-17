@@ -1,17 +1,18 @@
 """Unit tests for version-aware CVE relevance matching."""
 
-import asyncio
 from datetime import datetime
 from types import SimpleNamespace
+from uuid import uuid4
 
-from app.services import matching
-from app.services.cve_monitoring import CVEMonitoringService
-from app.services.sources import NvdSource
+from cvewatcher.services import matching
+from cvewatcher.services.monitoring import CVEMonitoringService
+from cvewatcher.services.sources import NvdSource
 
 
 def _service():
-    # The matcher methods do not touch the DB, so a dummy db is fine.
-    return CVEMonitoringService(db=None)
+    # The service has no "db=None" mode any more: find_vulnerabilities reads the
+    # triage status of each finding, so the tests that call it use `database`.
+    return CVEMonitoringService()
 
 
 def _asset(name="nginx", version=None):
@@ -167,7 +168,7 @@ def test_full_cpe_rejects_non_cpe_values():
     assert matching.full_cpe("") is None
 
 
-def test_asset_with_cpe_uses_precise_nvd_lookup(monkeypatch):
+async def test_asset_with_cpe_uses_precise_nvd_lookup(monkeypatch, database):
     # When an asset declares a CPE, NVD's cpeName filter is used directly and
     # the imprecise keyword search must NOT run.
     svc = _service()
@@ -190,11 +191,12 @@ def test_asset_with_cpe_uses_precise_nvd_lookup(monkeypatch):
     monkeypatch.setattr(svc.sources[0].client, "search_cves", fake_search)
 
     asset = SimpleNamespace(
+        id=uuid4(),
         name="nginx",
         version="1.24.0",
         cpe="cpe:2.3:a:f5:nginx:1.24.0",
     )
-    result = asyncio.run(svc.find_vulnerabilities(asset))
+    result = await svc.find_vulnerabilities(asset)
 
     assert calls["cpe_name"] == "cpe:2.3:a:f5:nginx:1.24.0:*:*:*:*:*:*:*"
     assert calls["keyword"] is None
@@ -226,7 +228,7 @@ class _FakeCpeClient:
         return self.names
 
 
-def test_resolve_cpes_builds_version_injected_cpes():
+async def test_resolve_cpes_builds_version_injected_cpes():
     svc = NvdSource(None)
     svc.client = _FakeCpeClient(
         [
@@ -237,7 +239,7 @@ def test_resolve_cpes_builds_version_injected_cpes():
             "cpe:2.3:a:f5:nginx:1.26.0:*:*:*:*:*:*:*",  # dup vendor/product
         ]
     )
-    cpes = asyncio.run(svc._resolve_cpes(_asset(name="nginx", version="1.24.0")))
+    cpes = await svc._resolve_cpes(_asset(name="nginx", version="1.24.0"))
     # The asset version is injected and each vendor/product pair appears once.
     assert cpes == [
         "cpe:2.3:a:nginx:nginx:1.24.0:*:*:*:*:*:*:*",
@@ -245,14 +247,14 @@ def test_resolve_cpes_builds_version_injected_cpes():
     ]
 
 
-def test_resolve_cpes_uses_wildcard_when_no_version():
+async def test_resolve_cpes_uses_wildcard_when_no_version():
     svc = NvdSource(None)
     svc.client = _FakeCpeClient(["cpe:2.3:a:f5:nginx:1.25.0:*:*:*:*:*:*:*"])
-    cpes = asyncio.run(svc._resolve_cpes(_asset(name="nginx", version=None)))
+    cpes = await svc._resolve_cpes(_asset(name="nginx", version=None))
     assert cpes == ["cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*"]
 
 
-def test_resolve_cpes_matches_vendor_plus_product():
+async def test_resolve_cpes_matches_vendor_plus_product():
     # A display name that differs from the bare product still resolves when it
     # equals "vendor + product" (e.g. Apache HTTP Server -> apache:http_server).
     svc = NvdSource(None)
@@ -262,21 +264,19 @@ def test_resolve_cpes_matches_vendor_plus_product():
             "cpe:2.3:a:other:http_server:1.0:*:*:*:*:*:*:*",  # vendor mismatch -> skip
         ]
     )
-    cpes = asyncio.run(
-        svc._resolve_cpes(_asset(name="Apache HTTP Server", version="2.4.58"))
-    )
+    cpes = await svc._resolve_cpes(_asset(name="Apache HTTP Server", version="2.4.58"))
     assert cpes == ["cpe:2.3:a:apache:http_server:2.4.58:*:*:*:*:*:*:*"]
 
 
-def test_resolve_cpes_includes_operating_systems():
+async def test_resolve_cpes_includes_operating_systems():
     # Operating systems (part "o") are resolved too, preserving the part.
     svc = NvdSource(None)
     svc.client = _FakeCpeClient(["cpe:2.3:o:microsoft:windows_10:21h2:*:*:*:*:*:*:*"])
-    cpes = asyncio.run(svc._resolve_cpes(_asset(name="windows 10", version="22h2")))
+    cpes = await svc._resolve_cpes(_asset(name="windows 10", version="22h2"))
     assert cpes == ["cpe:2.3:o:microsoft:windows_10:22h2:*:*:*:*:*:*:*"]
 
 
-def test_resolve_cpes_returns_empty_when_lookup_fails():
+async def test_resolve_cpes_returns_empty_when_lookup_fails():
     svc = NvdSource(None)
 
     class _Boom:
@@ -284,10 +284,10 @@ def test_resolve_cpes_returns_empty_when_lookup_fails():
             raise RuntimeError("NVD down")
 
     svc.client = _Boom()
-    assert asyncio.run(svc._resolve_cpes(_asset(name="nginx"))) == []
+    assert await svc._resolve_cpes(_asset(name="nginx")) == []
 
 
-def test_nvd_skips_ecosystem_packages_without_a_cpe():
+async def test_nvd_skips_ecosystem_packages_without_a_cpe():
     class _Client:
         async def find_cpe_names(self, *a, **k):
             raise AssertionError("NVD must not be queried")
@@ -298,11 +298,11 @@ def test_nvd_skips_ecosystem_packages_without_a_cpe():
     package = SimpleNamespace(
         name="requests", version="2.31.0", cpe=None, ecosystem="PyPI"
     )
-    result = asyncio.run(NvdSource(_Client()).search(package, None, None, True))
+    result = await NvdSource(_Client()).search(package, None, None, True)
     assert result.findings == [] and not result.unavailable
 
 
-def test_nvd_still_searches_ecosystem_packages_with_a_cpe():
+async def test_nvd_still_searches_ecosystem_packages_with_a_cpe():
     searched = []
 
     class _Client:
@@ -316,19 +316,19 @@ def test_nvd_still_searches_ecosystem_packages_with_a_cpe():
         cpe="cpe:2.3:a:djangoproject:django:4.2",
         ecosystem="PyPI",
     )
-    asyncio.run(NvdSource(_Client()).search(package, None, None, True))
+    await NvdSource(_Client()).search(package, None, None, True)
     assert searched == ["cpe:2.3:a:djangoproject:django:4.2:*:*:*:*:*:*:*"]
 
 
-def test_resolve_cpes_without_name_skips_lookup():
+async def test_resolve_cpes_without_name_skips_lookup():
     svc = NvdSource(None)
     client = _FakeCpeClient(["cpe:2.3:a:f5:nginx:1.25.0:*:*:*:*:*:*:*"])
     svc.client = client
-    assert asyncio.run(svc._resolve_cpes(_asset(name=None))) == []
+    assert await svc._resolve_cpes(_asset(name=None)) == []
     assert client.calls == 0
 
 
-def test_multiple_cpes_are_searched_concurrently_and_merged():
+async def test_multiple_cpes_are_searched_concurrently_and_merged(database):
     # An asset resolving to several vendor CPEs is searched across all of them;
     # results are merged and deduplicated (a CVE shared by two CPEs appears once).
     svc = _service()
@@ -362,8 +362,8 @@ def test_multiple_cpes_are_searched_concurrently_and_merged():
             ]
 
     svc.sources = [NvdSource(_Client())]
-    asset = SimpleNamespace(name="openssl", version="3.0.0", cpe=None)
-    result = asyncio.run(svc.find_vulnerabilities(asset))
+    asset = SimpleNamespace(id=uuid4(), name="openssl", version="3.0.0", cpe=None)
+    result = await svc.find_vulnerabilities(asset)
 
     assert {v["cve_id"] for v in result} == {"CVE-A", "CVE-B", "CVE-SHARED"}
     assert len(result) == 3

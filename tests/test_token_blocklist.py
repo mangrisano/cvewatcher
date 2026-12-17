@@ -1,229 +1,236 @@
 """Tests for the token blocklist backends and the logout/revocation flow."""
 
-from datetime import datetime, timedelta, timezone
+import shutil
+import socket
+import subprocess
+import time
+from datetime import UTC, datetime, timedelta
 
-from app.services import token_blocklist
-from app.services.token_blocklist import (
+import pytest
+from hinoki.cache import CacheUnavailable
+
+from cvewatcher.apps.accounts.models import RevokedToken
+from cvewatcher.config import get_settings
+from cvewatcher.services import blocklist
+from cvewatcher.services.blocklist import (
     is_token_revoked,
     purge_expired_tokens,
     revoke_token,
 )
 
+REDIS_SERVER = shutil.which("redis-server") or "/opt/homebrew/bin/redis-server"
+
 
 class FakeRedis:
     def __init__(self):
-        self.store: dict[str, str] = {}
+        self.store: dict[str, object] = {}
+        self.ttls: dict[str, float] = {}
 
-    def set(self, key, value, ex=None):
+    async def aset(self, key, value, *, ttl):
         self.store[key] = value
+        self.ttls[key] = ttl
 
-    def exists(self, key):
-        return 1 if key in self.store else 0
-
-
-def _make_session():
-    from app.database.connection import SessionLocal
-
-    return SessionLocal()
-
-
-def test_db_backend_revoke_and_check():
-    db = _make_session()
-    try:
-        future = datetime.now(timezone.utc) + timedelta(minutes=30)
-        assert is_token_revoked(db, "jti-db-1") is False
-        revoke_token(db, "jti-db-1", future)
-        assert is_token_revoked(db, "jti-db-1") is True
-    finally:
-        db.close()
-
-
-def test_db_backend_ignores_empty_jti():
-    db = _make_session()
-    try:
-        revoke_token(db, None, datetime.now(timezone.utc))
-        assert is_token_revoked(db, None) is False
-    finally:
-        db.close()
-
-
-def test_purge_expired_tokens():
-    db = _make_session()
-    try:
-        past = datetime.now(timezone.utc) - timedelta(minutes=1)
-        revoke_token(db, "jti-expired", past)
-        removed = purge_expired_tokens(db)
-        assert removed >= 1
-        assert is_token_revoked(db, "jti-expired") is False
-    finally:
-        db.close()
-
-
-def test_redis_backend_used_when_available(monkeypatch):
-    fake = FakeRedis()
-    monkeypatch.setattr(token_blocklist, "_get_redis", lambda: fake)
-
-    expires = datetime.now(timezone.utc) + timedelta(minutes=5)
-    assert is_token_revoked(None, "jti-redis") is False
-    revoke_token(None, "jti-redis", expires)
-    assert is_token_revoked(None, "jti-redis") is True
-    assert "blocklist:jti-redis" in fake.store
-
-
-def test_logout_revokes_access_token(client):
-    client.post(
-        "/auth/register",
-        json={
-            "username": "erin",
-            "email": "erin@example.com",
-            "password": "Password123",
-        },
-    )
-    token = client.post(
-        "/auth/login",
-        json={"email": "erin@example.com", "password": "Password123"},
-    ).json()["access_token"]
-    headers = {"Authorization": f"Bearer {token}"}
-
-    assert client.get("/user", headers=headers).status_code == 200
-
-    assert client.post("/auth/logout", headers=headers).status_code == 200
-
-    # The same token must now be rejected.
-    assert client.get("/user", headers=headers).status_code == 401
-
-
-def test_logout_revokes_refresh_token(client):
-    client.post(
-        "/auth/register",
-        json={
-            "username": "frank",
-            "email": "frank@example.com",
-            "password": "Password123",
-        },
-    )
-    login = client.post(
-        "/auth/login",
-        json={"email": "frank@example.com", "password": "Password123"},
-    ).json()
-    access = login["access_token"]
-    refresh = login["refresh_token"]
-    headers = {"Authorization": f"Bearer {access}"}
-
-    assert (
-        client.post(
-            "/auth/logout", headers=headers, json={"refresh_token": refresh}
-        ).status_code
-        == 200
-    )
-
-    # The revoked refresh token can no longer mint new access tokens.
-    response = client.post("/auth/refresh", json={"refresh_token": refresh})
-    assert response.status_code == 401
+    async def aexists(self, key):
+        return key in self.store
 
 
 class DownRedis:
-    def set(self, *args, **kwargs):
-        import redis
+    async def aset(self, *args, **kwargs):
+        raise CacheUnavailable()
 
-        raise redis.ConnectionError("connection refused")
-
-    exists = set
+    aexists = aset
 
 
-def test_redis_outage_fails_closed(monkeypatch):
-    import pytest
+async def _register_and_login(client, username: str) -> dict:
+    email = f"{username}@example.com"
+    await client.post(
+        "/auth/register",
+        json={"username": username, "email": email, "password": "Password123"},
+    )
+    login = await client.post(
+        "/auth/login", json={"email": email, "password": "Password123"}
+    )
+    assert login.status == 200, login.body
+    return login.body
 
-    monkeypatch.setattr(token_blocklist, "_get_redis", lambda: DownRedis())
-    expires = datetime.now(timezone.utc) + timedelta(minutes=5)
 
-    with pytest.raises(token_blocklist.BlocklistUnavailableError):
-        is_token_revoked(None, "jti-any")
-    with pytest.raises(token_blocklist.BlocklistUnavailableError):
-        revoke_token(None, "jti-any", expires)
+async def test_db_backend_revoke_and_check(database):
+    future = datetime.now(UTC) + timedelta(minutes=30)
+    assert await is_token_revoked("jti-db-1") is False
+    await revoke_token("jti-db-1", future)
+    assert await is_token_revoked("jti-db-1") is True
 
 
-def test_redis_outage_returns_503_on_protected_endpoints(client, monkeypatch):
-    from app.utils.auth import create_access_token
+async def test_db_backend_ignores_empty_jti(database):
+    await revoke_token(None, datetime.now(UTC))
+    assert await is_token_revoked(None) is False
+    assert await RevokedToken.all().acount() == 0
+
+
+async def test_purge_expired_tokens(database):
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    await revoke_token("jti-expired", past)
+    removed = await purge_expired_tokens()
+    assert removed >= 1
+    assert await is_token_revoked("jti-expired") is False
+
+
+async def test_redis_backend_used_when_available(monkeypatch):
+    fake = FakeRedis()
+    monkeypatch.setattr(blocklist, "_get_redis", lambda: fake)
+
+    expires = datetime.now(UTC) + timedelta(minutes=5)
+    assert await is_token_revoked("jti-redis") is False
+    await revoke_token("jti-redis", expires)
+    assert await is_token_revoked("jti-redis") is True
+    assert "blocklist:jti-redis" in fake.store
+
+
+async def test_logout_revokes_access_token(client):
+    token = (await _register_and_login(client, "erin"))["access_token"]
+
+    assert (await client.get("/user", token=token)).status == 200
+
+    assert (await client.post("/auth/logout", token=token)).status == 200
+
+    # The same token must now be rejected.
+    assert (await client.get("/user", token=token)).status == 401
+
+
+async def test_logout_revokes_refresh_token(client):
+    login = await _register_and_login(client, "frank")
+    access = login["access_token"]
+    refresh = login["refresh_token"]
+
+    out = await client.post(
+        "/auth/logout", token=access, json={"refresh_token": refresh}
+    )
+    assert out.status == 200
+
+    # The revoked refresh token can no longer mint new access tokens.
+    response = await client.post("/auth/refresh", json={"refresh_token": refresh})
+    assert response.status == 401
+
+
+async def test_redis_outage_fails_closed(monkeypatch):
+    monkeypatch.setattr(blocklist, "_get_redis", lambda: DownRedis())
+    expires = datetime.now(UTC) + timedelta(minutes=5)
+
+    with pytest.raises(blocklist.BlocklistUnavailableError):
+        await is_token_revoked("jti-any")
+    with pytest.raises(blocklist.BlocklistUnavailableError):
+        await revoke_token("jti-any", expires)
+
+
+async def test_redis_outage_returns_503_on_protected_endpoints(client, monkeypatch):
+    from cvewatcher.security import user_tokens
 
     # Any token: the blocklist is consulted before the user is looked up.
-    monkeypatch.setattr(token_blocklist, "_get_redis", lambda: DownRedis())
-    headers = {"Authorization": f"Bearer {create_access_token({'sub': 'r@x.it'})}"}
+    monkeypatch.setattr(blocklist, "_get_redis", lambda: DownRedis())
+    token = user_tokens.issue({"sub": "r@x.it", "type": "access", "jti": "jti-503"})
 
-    response = client.get("/user", headers=headers)
-    assert response.status_code == 503
-    assert response.headers["Retry-After"] == "30"
-
-
-def test_revoking_prunes_expired_rows():
-    from app.database.models import RevokedToken
-
-    db = _make_session()
-    try:
-        past = datetime.now(timezone.utc) - timedelta(minutes=1)
-        future = datetime.now(timezone.utc) + timedelta(minutes=30)
-        db.add(RevokedToken(jti="jti-stale", expires_at=past))
-        db.commit()
-
-        revoke_token(db, "jti-live", future)
-
-        assert is_token_revoked(db, "jti-stale") is False
-        assert is_token_revoked(db, "jti-live") is True
-    finally:
-        db.close()
+    response = await client.get("/user", token=token)
+    assert response.status == 503
+    assert response.headers["retry-after"] == "30"
 
 
-def test_concurrent_revoke_is_not_an_error(monkeypatch):
-    from sqlalchemy.exc import IntegrityError
+async def test_revoking_prunes_expired_rows(database):
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    future = datetime.now(UTC) + timedelta(minutes=30)
+    await RevokedToken.acreate(jti="jti-stale", expires_at=past)
 
-    db = _make_session()
-    try:
-        rolled_back = []
+    await revoke_token("jti-live", future)
 
-        def lost_race():
-            raise IntegrityError("INSERT", {}, Exception("duplicate key"))
-
-        monkeypatch.setattr(db, "commit", lost_race)
-        monkeypatch.setattr(db, "rollback", lambda: rolled_back.append(True))
-
-        future = datetime.now(timezone.utc) + timedelta(minutes=30)
-        revoke_token(db, "jti-race", future)
-        assert rolled_back == [True]
-    finally:
-        monkeypatch.undo()
-        db.rollback()
-        db.close()
+    assert await is_token_revoked("jti-stale") is False
+    assert await is_token_revoked("jti-live") is True
+    # Pruned, not just reported as not revoked.
+    assert not await RevokedToken.filter(jti="jti-stale").aexists()
 
 
-def test_refresh_rotates_the_refresh_token(client):
-    client.post(
-        "/auth/register",
-        json={
-            "username": "gina2",
-            "email": "gina2@example.com",
-            "password": "Password123",
-        },
-    )
-    first = client.post(
-        "/auth/login", json={"email": "gina2@example.com", "password": "Password123"}
-    ).json()["refresh_token"]
+async def test_concurrent_revoke_is_not_an_error(database, monkeypatch):
+    # 2.x faked an IntegrityError on commit. Here another request inserts the
+    # same jti after revoke_token checked for it and before it inserts.
+    insert = RevokedToken.acreate
 
-    rotated = client.post("/auth/refresh", json={"refresh_token": first})
-    assert rotated.status_code == 200
-    second = rotated.json()["refresh_token"]
+    async def lost_race(**values):
+        await insert(**values)  # the other request wins the race
+        return await insert(**values)
+
+    monkeypatch.setattr(RevokedToken, "acreate", lost_race)
+
+    future = datetime.now(UTC) + timedelta(minutes=30)
+    await revoke_token("jti-race", future)
+    monkeypatch.undo()
+    assert await is_token_revoked("jti-race") is True
+
+
+async def test_refresh_rotates_the_refresh_token(client):
+    first = (await _register_and_login(client, "gina2"))["refresh_token"]
+
+    rotated = await client.post("/auth/refresh", json={"refresh_token": first})
+    assert rotated.status == 200
+    second = rotated.body["refresh_token"]
     assert second != first
-    assert (
-        client.get(
-            "/user",
-            headers={"Authorization": f"Bearer {rotated.json()['access_token']}"},
-        ).status_code
-        == 200
-    )
+    profile = await client.get("/user", token=rotated.body["access_token"])
+    assert profile.status == 200
 
     # The used token is single-use; the new one keeps working.
-    assert (
-        client.post("/auth/refresh", json={"refresh_token": first}).status_code == 401
+    reused = await client.post("/auth/refresh", json={"refresh_token": first})
+    assert reused.status == 401
+    again = await client.post("/auth/refresh", json={"refresh_token": second})
+    assert again.status == 200
+
+
+# ---------------------------------------------------------------------------
+# Not in 2.x: the Redis backend against a real server (Hinoki's RedisCache).
+
+
+@pytest.fixture
+def redis_url(monkeypatch):
+    if not shutil.which(REDIS_SERVER):
+        pytest.skip("redis-server is not installed")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = subprocess.Popen(
+        [
+            REDIS_SERVER,
+            "--port",
+            str(port),
+            "--bind",
+            "127.0.0.1",
+            "--save",
+            "",
+            "--appendonly",
+            "no",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
-    assert (
-        client.post("/auth/refresh", json={"refresh_token": second}).status_code == 200
-    )
+    try:
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+                break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.05)
+        url = f"redis://127.0.0.1:{port}/0"
+        monkeypatch.setenv("CVEWATCHER_REDIS_URL", url)
+        get_settings.cache_clear()
+        yield url
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+
+
+async def test_redis_backend_against_a_real_server(redis_url):
+    future = datetime.now(UTC) + timedelta(minutes=5)
+    assert await is_token_revoked("jti-live-redis") is False
+    await revoke_token("jti-live-redis", future)
+    assert await is_token_revoked("jti-live-redis") is True
+    assert await is_token_revoked("jti-other") is False
+    # Redis expires keys itself: nothing to purge.
+    assert await purge_expired_tokens() == 0

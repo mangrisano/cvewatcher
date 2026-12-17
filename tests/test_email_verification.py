@@ -2,36 +2,50 @@
 
 import pytest
 
-from app.config import get_settings
-from app.database.connection import SessionLocal
-from app.database.models import User
-from app.routes import auth as auth_routes
-from app.services import account_emails
-from app.utils.rate_limit import reset_ip_rate_limiter
+from cvewatcher.apps.accounts.models import User
+from cvewatcher.config import get_settings
+from cvewatcher.utils.ratelimit import (
+    login_rate_limiter,
+    reset_email_rate_limiter,
+    reset_ip_rate_limiter,
+)
 
 PASSWORD = "Password123"
+# What ``client_ip`` reads behind hinoki.testing.ASGIClient (2.x: "testclient").
+CLIENT_IP = "unknown"
+VERIFY_SUBJECT = "[CVE Watcher] Confirm your email address"
+RESET_SUBJECT = "[CVE Watcher] Reset your password"
+NAMES = ("vfresend", "nobody-vf", "vfdone", "vfreset", "vfwrong")
+
+
+def _reset_limiters():
+    reset_ip_rate_limiter.reset(CLIENT_IP)
+    # Every test runs once per backend: per-address counters must not carry over.
+    for name in NAMES:
+        reset_email_rate_limiter.reset(f"{name}@example.com")
+        login_rate_limiter.reset(f"{name}@example.com:{CLIENT_IP}")
 
 
 @pytest.fixture
-def email_on(monkeypatch):
-    """Email enabled; returns the (email, token) pairs that would be emailed."""
-    monkeypatch.setenv("PUBLIC_URL", "https://cvw.example.com")
-    monkeypatch.setattr(account_emails, "smtp_config", lambda: {"host": "smtp"})
-    monkeypatch.setattr(auth_routes, "send_password_changed_notice", lambda e: None)
-    monkeypatch.setattr(auth_routes, "send_reset_email", lambda e, t: None)
-    sent = []
-    monkeypatch.setattr(
-        auth_routes,
-        "send_verification_email",
-        lambda email, token: sent.append((email, token)),
-    )
-    reset_ip_rate_limiter.reset("testclient")
-    yield sent
-    reset_ip_rate_limiter.reset("testclient")
+async def email_on(make_app):
+    """Email enabled (memory mailer, PUBLIC_URL=https://cvw.example.com)."""
+    _reset_limiters()
+    async with make_app(email=True, public_url="https://cvw.example.com") as a:
+        yield a
+    _reset_limiters()
 
 
-def _register(client, username, password=PASSWORD):
-    return client.post(
+async def _links(app, subject=VERIFY_SUBJECT, fragment="#verify="):
+    """The (email, token) pairs of the matching emails sent so far."""
+    return [
+        (m.to[0], m.text.split(fragment)[1].split()[0])
+        for m in await app.deliver_mail()
+        if m.subject == subject
+    ]
+
+
+async def _register(client, username, password=PASSWORD):
+    return await client.post(
         "/auth/register",
         json={
             "username": username,
@@ -41,91 +55,95 @@ def _register(client, username, password=PASSWORD):
     )
 
 
-def _login(client, username, password=PASSWORD):
-    return client.post(
+async def _login(client, username, password=PASSWORD):
+    return await client.post(
         "/auth/login",
         json={"email": f"{username}@example.com", "password": password},
     )
 
 
-def _verify(client, token):
-    return client.post("/auth/verify-email", json={"token": token})
+async def _verify(client, token):
+    return await client.post("/auth/verify-email", json={"token": token})
 
 
-def test_without_email_new_accounts_are_active_at_once(client):
-    response = _register(client, "vfnomail")
-    assert response.json()["verification_required"] is False
-    assert _login(client, "vfnomail").status_code == 200
+async def test_without_email_new_accounts_are_active_at_once(client):
+    response = await _register(client, "vfnomail")
+    assert response.body["verification_required"] is False
+    assert (await _login(client, "vfnomail")).status == 200
 
 
-def test_a_new_account_signs_in_only_after_confirming(client, email_on):
-    response = _register(client, "vfflow")
-    assert response.json()["verification_required"] is True
-    [(email, token)] = email_on
+async def test_a_new_account_signs_in_only_after_confirming(email_on):
+    client = email_on.client
+    response = await _register(client, "vfflow")
+    assert response.body["verification_required"] is True
+    [(email, token)] = await _links(email_on)
     assert email == "vfflow@example.com"
 
-    assert _login(client, "vfflow").status_code == 403
-    assert _verify(client, token).status_code == 200
-    assert _login(client, "vfflow").status_code == 200
+    assert (await _login(client, "vfflow")).status == 403
+    assert (await _verify(client, token)).status == 200
+    assert (await _login(client, "vfflow")).status == 200
     # Single use.
-    assert _verify(client, token).status_code == 400
+    assert (await _verify(client, token)).status == 400
 
 
-def test_a_wrong_password_never_reveals_a_pending_account(client, email_on):
-    _register(client, "vfwrong")
-    assert _login(client, "vfwrong", password="Wrong12345").status_code == 401
+async def test_a_wrong_password_never_reveals_a_pending_account(email_on):
+    await _register(email_on.client, "vfwrong")
+    assert (await _login(email_on.client, "vfwrong", "Wrong12345")).status == 401
 
 
-def test_resending_replaces_the_link_and_stays_generic(client, email_on):
-    _register(client, "vfresend")
-    resent = client.post(
+async def test_resending_replaces_the_link_and_stays_generic(email_on):
+    client = email_on.client
+    await _register(client, "vfresend")
+    # Delivered one at a time: the mail queue does not keep the order of two
+    # messages queued in the same instant.
+    [(_, first)] = await _links(email_on)
+    resent = await client.post(
         "/auth/resend-verification", json={"email": "vfresend@example.com"}
     )
-    unknown = client.post(
+    unknown = await client.post(
         "/auth/resend-verification", json={"email": "nobody-vf@example.com"}
     )
-    assert resent.status_code == unknown.status_code == 200
-    assert resent.json() == unknown.json()
-    (_, first), (_, second) = email_on
-    assert _verify(client, first).status_code == 400
-    assert _verify(client, second).status_code == 200
+    assert resent.status == unknown.status == 200
+    assert resent.body == unknown.body
+    [second] = {t for _, t in await _links(email_on)} - {first}
+    assert (await _verify(client, first)).status == 400
+    assert (await _verify(client, second)).status == 200
 
 
-def test_confirmed_accounts_get_no_new_link(client, email_on):
-    _register(client, "vfdone")
-    [(_, token)] = email_on
-    _verify(client, token)
-    client.post("/auth/resend-verification", json={"email": "vfdone@example.com"})
-    assert len(email_on) == 1
+async def test_confirmed_accounts_get_no_new_link(email_on):
+    client = email_on.client
+    await _register(client, "vfdone")
+    [(_, token)] = await _links(email_on)
+    await _verify(client, token)
+    await client.post("/auth/resend-verification", json={"email": "vfdone@example.com"})
+    assert len(await _links(email_on)) == 1
 
 
-def test_a_password_reset_also_confirms_the_address(client, email_on, monkeypatch):
-    reset_tokens = []
-    monkeypatch.setattr(
-        auth_routes, "send_reset_email", lambda e, t: reset_tokens.append(t)
-    )
-    _register(client, "vfreset")
-    client.post("/auth/forgot-password", json={"email": "vfreset@example.com"})
-    client.post(
+async def test_a_password_reset_also_confirms_the_address(email_on):
+    client = email_on.client
+    await _register(client, "vfreset")
+    await client.post("/auth/forgot-password", json={"email": "vfreset@example.com"})
+    [(_, reset_token)] = await _links(email_on, RESET_SUBJECT, "#reset=")
+    await client.post(
         "/auth/reset-password",
-        json={"token": reset_tokens[0], "new_password": "NewPassword456"},
+        json={"token": reset_token, "new_password": "NewPassword456"},
     )
-    assert _login(client, "vfreset", password="NewPassword456").status_code == 200
+    assert (await _login(client, "vfreset", "NewPassword456")).status == 200
 
 
-def test_pending_accounts_can_sign_in_once_email_is_turned_off(
-    client, email_on, monkeypatch
-):
-    _register(client, "vfoff")
-    assert _login(client, "vfoff").status_code == 403
+async def test_pending_accounts_can_sign_in_once_email_is_turned_off(email_on):
+    client = email_on.client
+    await _register(client, "vfoff")
+    assert (await _login(client, "vfoff")).status == 403
     # Nothing could deliver the link any more, so the check steps aside.
-    monkeypatch.delenv("PUBLIC_URL")
+    # (Drops the app's settings: the environment has no PUBLIC_URL.)
     get_settings.cache_clear()
-    assert _login(client, "vfoff").status_code == 200
+    assert (await _login(client, "vfoff")).status == 200
 
 
-def test_existing_accounts_count_as_confirmed(client):
-    _register(client, "vfold")
-    with SessionLocal() as db:
-        user = db.query(User).filter(User.email == "vfold@example.com").one()
+async def test_existing_accounts_count_as_confirmed(make_app):
+    async with make_app() as a:
+        await _register(a.client, "vfold")
+        user = await User.aget_or_none(email="vfold@example.com")
+        assert user is not None
         assert user.email_verified is True

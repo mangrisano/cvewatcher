@@ -1,13 +1,17 @@
 """Tests for notification backends."""
 
-import asyncio
+import logging
 from types import SimpleNamespace
 
 import pytest
+from hinoki import mail
+from hinoki import settings as hinoki_settings
+from hinoki.http.clients import ClientConnectError, FakeReply
 
-from app.config import get_settings
-from app.services import notifications
-from app.services.notifications import (
+from cvewatcher.clients import WebhookHttp
+from cvewatcher.config import get_settings
+from cvewatcher.services import notifications
+from cvewatcher.services.notifications import (
     ConsoleNotifier,
     DiscordNotifier,
     EmailNotifier,
@@ -22,7 +26,7 @@ from app.services.notifications import (
     dispatch,
 )
 
-OK = SimpleNamespace(is_success=True, status_code=200)
+OK = SimpleNamespace(status=200, headers={})
 
 
 def _as_async(fn):
@@ -56,11 +60,20 @@ class RecordingNotifier:
         self.received = findings
 
 
-def test_console_notifier_does_not_raise():
-    asyncio.run(ConsoleNotifier().notify(FINDINGS))
+def _env(monkeypatch, **values):
+    for name, value in values.items():
+        if value is None:
+            monkeypatch.delenv(f"CVEWATCHER_{name}", raising=False)
+        else:
+            monkeypatch.setenv(f"CVEWATCHER_{name}", value)
+    get_settings.cache_clear()
 
 
-def test_webhook_notifier_posts_findings(monkeypatch):
+async def test_console_notifier_does_not_raise():
+    await ConsoleNotifier().notify(FINDINGS)
+
+
+async def test_webhook_notifier_posts_findings(monkeypatch):
     captured = {}
 
     def fake_post(url, json, timeout):
@@ -70,8 +83,8 @@ def test_webhook_notifier_posts_findings(monkeypatch):
         return OK
 
     monkeypatch.setattr(notifications, "_http_post", _as_async(fake_post))
-    delivered = asyncio.run(
-        WebhookNotifier("https://hook.example.com", timeout=7).notify(FINDINGS)
+    delivered = await WebhookNotifier("https://hook.example.com", timeout=7).notify(
+        FINDINGS
     )
 
     assert delivered is True
@@ -80,65 +93,64 @@ def test_webhook_notifier_posts_findings(monkeypatch):
     assert captured["timeout"] == 7
 
 
-def test_webhook_notifier_reports_http_error_status(monkeypatch):
+async def test_webhook_notifier_reports_http_error_status(monkeypatch):
     def fake_post(url, json, timeout):
-        return SimpleNamespace(is_success=False, status_code=404)
+        return SimpleNamespace(status=404, headers={})
 
     monkeypatch.setattr(notifications, "_http_post", _as_async(fake_post))
     notifier = WebhookNotifier("https://hook.example.com")
-    assert asyncio.run(notifier.notify(FINDINGS)) is False
+    assert await notifier.notify(FINDINGS) is False
 
 
-def test_webhook_notifier_swallows_http_errors(monkeypatch):
-    import httpx
-
+async def test_webhook_notifier_swallows_http_errors(monkeypatch):
     def boom(*args, **kwargs):
-        raise httpx.ConnectError("down")
+        raise ClientConnectError("down")
 
     monkeypatch.setattr(notifications, "_http_post", _as_async(boom))
     # Should not raise.
-    asyncio.run(WebhookNotifier("https://hook.example.com").notify(FINDINGS))
+    await WebhookNotifier("https://hook.example.com").notify(FINDINGS)
 
 
-def test_dispatch_skips_when_no_findings():
+async def test_dispatch_skips_when_no_findings():
     recorder = RecordingNotifier()
-    asyncio.run(dispatch([], [recorder]))
+    await dispatch([], [recorder])
     assert recorder.received is None
 
 
-def test_dispatch_sends_to_all_notifiers():
+async def test_dispatch_sends_to_all_notifiers():
     recorder = RecordingNotifier()
-    asyncio.run(dispatch(FINDINGS, [recorder]))
+    await dispatch(FINDINGS, [recorder])
     assert recorder.received == FINDINGS
 
 
-def test_dispatch_isolates_failing_notifier():
+async def test_dispatch_isolates_failing_notifier():
     class FailingNotifier:
         async def notify(self, findings):
             raise RuntimeError("boom")
 
     recorder = RecordingNotifier()
     # The failing notifier must not prevent the recorder from being called.
-    asyncio.run(dispatch(FINDINGS, [FailingNotifier(), recorder]))
+    await dispatch(FINDINGS, [FailingNotifier(), recorder])
     assert recorder.received == FINDINGS
 
 
 def test_build_notifiers_from_env(monkeypatch):
-    monkeypatch.setenv("NOTIFY_CONSOLE", "true")
-    monkeypatch.delenv("NOTIFY_WEBHOOK_URL", raising=False)
+    _env(monkeypatch, NOTIFY_CONSOLE="true", NOTIFY_WEBHOOK_URL=None)
     notifiers = build_notifiers_from_env()
     assert any(isinstance(n, ConsoleNotifier) for n in notifiers)
     assert not any(isinstance(n, WebhookNotifier) for n in notifiers)
 
-    monkeypatch.setenv("NOTIFY_CONSOLE", "false")
-    monkeypatch.setenv("NOTIFY_WEBHOOK_URL", "https://hook.example.com")
-    get_settings.cache_clear()
+    _env(
+        monkeypatch,
+        NOTIFY_CONSOLE="false",
+        NOTIFY_WEBHOOK_URL="https://hook.example.com",
+    )
     notifiers = build_notifiers_from_env()
     assert not any(isinstance(n, ConsoleNotifier) for n in notifiers)
     assert any(isinstance(n, WebhookNotifier) for n in notifiers)
 
 
-def test_slack_notifier_posts_text(monkeypatch):
+async def test_slack_notifier_posts_text(monkeypatch):
     captured = {}
 
     def fake_post(url, json, timeout):
@@ -147,7 +159,7 @@ def test_slack_notifier_posts_text(monkeypatch):
         return OK
 
     monkeypatch.setattr(notifications, "_http_post", _as_async(fake_post))
-    asyncio.run(SlackNotifier("https://slack.example.com/hook").notify(FINDINGS))
+    await SlackNotifier("https://slack.example.com/hook").notify(FINDINGS)
 
     assert captured["url"] == "https://slack.example.com/hook"
     text = captured["json"]["text"]
@@ -156,7 +168,7 @@ def test_slack_notifier_posts_text(monkeypatch):
     assert "EPSS 0.97" in text
 
 
-def test_slack_notifier_escapes_mentions(monkeypatch):
+async def test_slack_notifier_escapes_mentions(monkeypatch):
     captured = {}
 
     def fake_post(url, json, timeout):
@@ -165,13 +177,13 @@ def test_slack_notifier_escapes_mentions(monkeypatch):
 
     monkeypatch.setattr(notifications, "_http_post", _as_async(fake_post))
     finding = {**FINDINGS[0], "asset_name": "<!channel>"}
-    asyncio.run(SlackNotifier("https://slack.example.com/hook").notify([finding]))
+    await SlackNotifier("https://slack.example.com/hook").notify([finding])
 
     assert "<!channel>" not in captured["text"]
     assert "&lt;!channel&gt;" in captured["text"]
 
 
-def test_teams_notifier_posts_adaptive_card(monkeypatch):
+async def test_teams_notifier_posts_adaptive_card(monkeypatch):
     captured = {}
 
     def fake_post(url, json, timeout):
@@ -179,7 +191,7 @@ def test_teams_notifier_posts_adaptive_card(monkeypatch):
         return OK
 
     monkeypatch.setattr(notifications, "_http_post", _as_async(fake_post))
-    asyncio.run(TeamsNotifier("https://x.webhook.office.com/hook").notify(FINDINGS))
+    await TeamsNotifier("https://x.webhook.office.com/hook").notify(FINDINGS)
 
     attachment = captured["json"]["attachments"][0]
     assert attachment["contentType"] == "application/vnd.microsoft.card.adaptive"
@@ -188,7 +200,7 @@ def test_teams_notifier_posts_adaptive_card(monkeypatch):
     assert "CVE-2024-1" in texts[1]
 
 
-def test_discord_notifier_splits_long_messages_and_blocks_mentions(monkeypatch):
+async def test_discord_notifier_splits_long_messages_and_blocks_mentions(monkeypatch):
     posts = []
 
     def fake_post(url, json, timeout):
@@ -200,8 +212,8 @@ def test_discord_notifier_splits_long_messages_and_blocks_mentions(monkeypatch):
         {**FINDINGS[0], "cve_id": f"CVE-2024-{i}", "asset_name": "x" * 100}
         for i in range(40)
     ]
-    delivered = asyncio.run(
-        DiscordNotifier("https://discord.com/api/webhooks/1/abc").notify(findings)
+    delivered = await DiscordNotifier("https://discord.com/api/webhooks/1/abc").notify(
+        findings
     )
 
     assert delivered is True
@@ -243,106 +255,94 @@ def test_check_webhook_url_rejects_other_hosts(channel, url):
         check_webhook_url(channel, url)
 
 
-def test_slack_notifier_swallows_http_errors(monkeypatch):
-    import httpx
-
+async def test_slack_notifier_swallows_http_errors(monkeypatch):
     def boom(*args, **kwargs):
-        raise httpx.ConnectError("down")
+        raise ClientConnectError("down")
 
     monkeypatch.setattr(notifications, "_http_post", _as_async(boom))
-    asyncio.run(SlackNotifier("https://slack.example.com/hook").notify(FINDINGS))
+    await SlackNotifier("https://slack.example.com/hook").notify(FINDINGS)
 
 
-def test_email_notifier_sends_message(monkeypatch):
-    sent = {}
-
-    class FakeSMTP:
-        def __init__(self, host, port, timeout):
-            sent["host"] = host
-            sent["port"] = port
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def starttls(self):
-            sent["tls"] = True
-
-        def login(self, username, password):
-            sent["login"] = (username, password)
-
-        def send_message(self, message):
-            sent["subject"] = message["Subject"]
-            sent["to"] = message["To"]
-            sent["body"] = message.get_content()
-
-    monkeypatch.setattr(notifications.smtplib, "SMTP", FakeSMTP)
-
-    asyncio.run(
-        EmailNotifier(
-            host="smtp.example.com",
-            port=587,
-            sender="cve@example.com",
-            recipients=["ops@example.com"],
-            username="user",
-            password="pass",
-            use_tls=True,
-        ).notify(FINDINGS)
+async def test_email_notifier_sends_message(make_app, monkeypatch):
+    # 2.x checked its own smtplib session; the SMTP relay is now Hinoki's, built
+    # from the same NOTIFY_EMAIL_* settings, and the notifier sends through it.
+    _env(
+        monkeypatch,
+        NOTIFY_EMAIL_HOST="smtp.example.com",
+        NOTIFY_EMAIL_PORT="587",
+        NOTIFY_EMAIL_FROM="cve@example.com",
+        NOTIFY_EMAIL_USERNAME="user",
+        NOTIFY_EMAIL_PASSWORD="pass",
+        NOTIFY_EMAIL_USE_TLS="true",
     )
+    relay = notifications.email_settings()
+    assert relay.backend is hinoki_settings.EmailBackend.SMTP
+    assert (relay.host, relay.port) == ("smtp.example.com", 587)
+    assert relay.security is hinoki_settings.EmailSecurity.STARTTLS
+    assert relay.username == "user"
+    password = relay.password
+    assert getattr(password, "reveal", lambda: password)() == "pass"
 
-    assert sent["host"] == "smtp.example.com"
-    assert sent["tls"] is True
-    assert sent["login"] == ("user", "pass")
-    assert sent["to"] == "ops@example.com"
-    assert "CVE-2024-1" in sent["body"]
+    async with make_app(email=True) as a:
+        with mail.use(a.mailer):
+            delivered = await EmailNotifier(recipients=["ops@example.com"]).notify(
+                FINDINGS
+            )
+        assert delivered is True
+        [message] = a.mail
+        assert [str(getattr(r, "address", r)) for r in message.to] == [
+            "ops@example.com"
+        ]
+        assert message.subject == "CVE Watcher: 1 vulnerability alert(s)"
+        assert "CVE-2024-1" in message.text
 
 
-def test_email_notifier_swallows_smtp_errors(monkeypatch):
-    def boom(*args, **kwargs):
-        raise OSError("connection refused")
+async def test_email_notifier_swallows_smtp_errors():
+    class BrokenMailer:
+        async def asend(self, message):
+            raise mail.EmailError(mail.EmailErrorKind.CONNECT)
 
-    monkeypatch.setattr(notifications.smtplib, "SMTP", boom)
-    asyncio.run(
-        EmailNotifier(
-            host="smtp.example.com",
-            port=587,
-            sender="cve@example.com",
-            recipients=["ops@example.com"],
-        ).notify(FINDINGS)
-    )
+    with mail.use(BrokenMailer()):
+        delivered = await EmailNotifier(recipients=["ops@example.com"]).notify(FINDINGS)
+    assert delivered is False
 
 
-def test_build_notifiers_includes_slack_and_email(monkeypatch):
-    monkeypatch.setenv("NOTIFY_CONSOLE", "false")
-    monkeypatch.delenv("NOTIFY_WEBHOOK_URL", raising=False)
-    monkeypatch.setenv("NOTIFY_SLACK_WEBHOOK_URL", "https://slack.example.com/hook")
-    monkeypatch.setenv("NOTIFY_EMAIL_HOST", "smtp.example.com")
-    monkeypatch.setenv("NOTIFY_EMAIL_FROM", "cve@example.com")
-    monkeypatch.setenv("NOTIFY_EMAIL_TO", "ops@example.com, sec@example.com")
-
-    notifiers = build_notifiers_from_env()
+async def test_build_notifiers_includes_slack_and_email(make_app):
+    async with make_app(
+        email=True,
+        notify_console=False,
+        notify_slack_webhook_url="https://slack.example.com/hook",
+        notify_email_host="smtp.example.com",
+        notify_email_from="cve@example.com",
+        notify_email_to="ops@example.com, sec@example.com",
+    ) as a:
+        with mail.use(a.mailer):
+            notifiers = build_notifiers_from_env()
 
     assert any(isinstance(n, SlackNotifier) for n in notifiers)
     email = next(n for n in notifiers if isinstance(n, EmailNotifier))
     assert email.recipients == ["ops@example.com", "sec@example.com"]
 
 
-def test_admin_email_feed_includes_admin_emails(monkeypatch):
-    monkeypatch.setenv("NOTIFY_EMAIL_HOST", "smtp.example.com")
-    monkeypatch.setenv("NOTIFY_EMAIL_FROM", "cve@example.com")
-    monkeypatch.setenv("NOTIFY_EMAIL_TO", "ops@example.com")
-    monkeypatch.setenv("ADMIN_EMAILS", "Boss@Example.com, ops@example.com")
+async def test_admin_email_feed_includes_admin_emails(make_app):
+    async with make_app(
+        email=True,
+        notify_email_host="smtp.example.com",
+        notify_email_from="cve@example.com",
+        notify_email_to="ops@example.com",
+        admin_emails="Boss@Example.com, ops@example.com",
+    ) as a:
+        with mail.use(a.mailer):
+            notifiers = build_notifiers_from_env()
 
-    email = next(n for n in build_notifiers_from_env() if isinstance(n, EmailNotifier))
+    email = next(n for n in notifiers if isinstance(n, EmailNotifier))
     assert email.recipients == ["ops@example.com", "boss@example.com"]
 
 
 TOKEN = "123456789:" + "A" * 35
 
 
-def test_telegram_notifier_sends_plain_text_chunks(monkeypatch):
+async def test_telegram_notifier_sends_plain_text_chunks(monkeypatch):
     posts = []
 
     def fake_post(url, json, timeout):
@@ -354,7 +354,7 @@ def test_telegram_notifier_sends_plain_text_chunks(monkeypatch):
         {**FINDINGS[0], "cve_id": f"CVE-2024-{i}", "asset_name": "x" * 150}
         for i in range(50)
     ]
-    delivered = asyncio.run(TelegramNotifier(TOKEN, "-100123").notify(findings))
+    delivered = await TelegramNotifier(TOKEN, "-100123").notify(findings)
 
     assert delivered is True
     assert len(posts) > 1
@@ -378,13 +378,19 @@ def test_telegram_token_and_chat_id_validation():
             check_telegram_chat_id(bad)
 
 
-def test_httpx_request_urls_are_not_logged():
-    import logging
-
-    import app.main  # noqa: F401
-
-    # Webhook URLs embed their secret; httpx logs each request URL at INFO.
-    assert not logging.getLogger("httpx").isEnabledFor(logging.INFO)
+async def test_webhook_request_urls_are_not_logged(monkeypatch, caplog):
+    # 2.x silenced httpx's per-request INFO log. The webhook client is now
+    # Hinoki's: neither it nor the notifiers may log the secret-bearing URL.
+    secret = "T0/B0/never-log-this"
+    url = f"https://hooks.slack.com/services/{secret}"
+    for reply in (FakeReply(status=500), None):
+        routes = {("POST", url): reply} if reply else {}
+        monkeypatch.setattr(notifications, "webhook_http", WebhookHttp.fake(routes))
+        caplog.clear()
+        with caplog.at_level(logging.DEBUG):
+            assert await SlackNotifier(url).notify(FINDINGS) is False
+        assert caplog.records  # the failure itself is logged...
+        assert secret not in caplog.text  # ...without the URL
 
 
 def test_format_finding_labels_escalations():

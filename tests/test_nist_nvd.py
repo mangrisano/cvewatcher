@@ -1,13 +1,13 @@
 """Unit tests for the NIST NVD client (no network access)."""
 
-import asyncio
-from datetime import datetime, timezone
+import json
+from datetime import UTC, datetime
 
-import httpx
 import pytest
+from hinoki.http.clients import ClientConnectError, ClientResponse, ClientTimeoutError
 
-from app.services import nist_nvd
-from app.services.nist_nvd import NistNvdClient, NvdUnavailableError
+from cvewatcher.services import nvd as nist_nvd
+from cvewatcher.services.nvd import NistNvdClient, NvdUnavailableError
 
 
 def _as_async(fn):
@@ -64,18 +64,14 @@ SAMPLE_RESPONSE = {
 }
 
 
-class FakeResponse:
-    def __init__(self, status_code=200, json_data=None, headers=None):
-        self.status_code = status_code
-        self._json = json_data if json_data is not None else {}
-        self.headers = headers or {}
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise httpx.HTTPStatusError("error", request=None, response=None)
-
-    def json(self):
-        return self._json
+def FakeResponse(status_code=200, json_data=None, headers=None):
+    """A real Hinoki ClientResponse (header names are lowercase, as on the wire)."""
+    return ClientResponse(
+        status=status_code,
+        headers={k.lower(): v for k, v in (headers or {}).items()},
+        body=json.dumps(json_data if json_data is not None else {}).encode(),
+        url="https://services.nvd.nist.gov/rest/json/cves/2.0",
+    )
 
 
 def test_parse_cve_response_extracts_fields():
@@ -136,7 +132,7 @@ def test_api_key_added_to_headers():
     assert "apiKey" not in NistNvdClient().session_headers
 
 
-def test_make_request_retries_on_rate_limit(monkeypatch):
+async def test_make_request_retries_on_rate_limit(monkeypatch):
     calls = {"n": 0}
 
     def fake_get(*args, **kwargs):
@@ -149,7 +145,7 @@ def test_make_request_retries_on_rate_limit(monkeypatch):
     monkeypatch.setattr(nist_nvd.asyncio, "sleep", _no_sleep)
 
     client = NistNvdClient()
-    result = asyncio.run(client._make_request({}))
+    result = await client._make_request({})
 
     assert calls["n"] == 2
     assert result == {"vulnerabilities": []}
@@ -168,7 +164,7 @@ def test_rate_limit_wait_never_goes_below_the_backoff(retry_after, attempt, expe
     assert NistNvdClient()._rate_limit_wait(retry_after, attempt) == expected
 
 
-def test_make_request_gives_up_after_max_retries(monkeypatch):
+async def test_make_request_gives_up_after_max_retries(monkeypatch):
     def always_rate_limited(*args, **kwargs):
         return FakeResponse(status_code=429)
 
@@ -177,39 +173,39 @@ def test_make_request_gives_up_after_max_retries(monkeypatch):
 
     client = NistNvdClient()
     with pytest.raises(Exception, match="failed after"):
-        asyncio.run(client._make_request({}))
+        await client._make_request({})
 
 
-def test_make_request_retries_on_timeout(monkeypatch):
+async def test_make_request_retries_on_timeout(monkeypatch):
     calls = {"n": 0}
 
     def fake_get(*args, **kwargs):
         calls["n"] += 1
         if calls["n"] == 1:
-            raise httpx.TimeoutException("timed out")
+            raise ClientTimeoutError("timed out")
         return FakeResponse(status_code=200, json_data={"vulnerabilities": []})
 
     monkeypatch.setattr(nist_nvd, "_http_get", _as_async(fake_get))
     monkeypatch.setattr(nist_nvd.asyncio, "sleep", _no_sleep)
 
     client = NistNvdClient()
-    assert asyncio.run(client._make_request({})) == {"vulnerabilities": []}
+    assert await client._make_request({}) == {"vulnerabilities": []}
     assert calls["n"] == 2
 
 
-def test_make_request_raises_unavailable_on_connection_error(monkeypatch):
+async def test_make_request_raises_unavailable_on_connection_error(monkeypatch):
     def boom(*args, **kwargs):
-        raise httpx.ConnectError("connection refused")
+        raise ClientConnectError("connection refused")
 
     monkeypatch.setattr(nist_nvd, "_http_get", _as_async(boom))
     monkeypatch.setattr(nist_nvd.asyncio, "sleep", _no_sleep)
 
     client = NistNvdClient()
     with pytest.raises(NvdUnavailableError):
-        asyncio.run(client._make_request({}))
+        await client._make_request({})
 
 
-def test_make_request_raises_unavailable_after_max_retries(monkeypatch):
+async def test_make_request_raises_unavailable_after_max_retries(monkeypatch):
     monkeypatch.setattr(
         nist_nvd, "_http_get", _as_async(lambda *a, **k: FakeResponse(status_code=503))
     )
@@ -217,8 +213,8 @@ def test_make_request_raises_unavailable_after_max_retries(monkeypatch):
 
     client = NistNvdClient()
     with pytest.raises(NvdUnavailableError):
-        # 503 raises HTTPStatusError -> wrapped as NvdUnavailableError.
-        asyncio.run(client._make_request({}))
+        # 503 raises ClientStatusError -> wrapped as NvdUnavailableError.
+        await client._make_request({})
 
 
 CPE_RESPONSE = {
@@ -248,7 +244,7 @@ CPE_RESPONSE = {
 }
 
 
-def test_find_cpe_names_resolves_and_follows_deprecation(monkeypatch):
+async def test_find_cpe_names_resolves_and_follows_deprecation(monkeypatch):
     client = NistNvdClient()
     captured = {}
 
@@ -259,7 +255,7 @@ def test_find_cpe_names_resolves_and_follows_deprecation(monkeypatch):
 
     monkeypatch.setattr(client, "_make_request", fake_make_request)
 
-    names = asyncio.run(client.find_cpe_names("nginx"))
+    names = await client.find_cpe_names("nginx")
 
     # Hits the CPE dictionary endpoint, not the CVE endpoint.
     assert captured["url"] == NistNvdClient.CPE_BASE_URL
@@ -271,7 +267,7 @@ def test_find_cpe_names_resolves_and_follows_deprecation(monkeypatch):
     ]
 
 
-def test_find_cpe_names_is_cached(monkeypatch):
+async def test_find_cpe_names_is_cached(monkeypatch):
     client = NistNvdClient()
     calls = {"n": 0}
 
@@ -281,13 +277,13 @@ def test_find_cpe_names_is_cached(monkeypatch):
 
     monkeypatch.setattr(client, "_make_request", fake_make_request)
 
-    asyncio.run(client.find_cpe_names("nginx"))
-    asyncio.run(client.find_cpe_names("nginx"))
+    await client.find_cpe_names("nginx")
+    await client.find_cpe_names("nginx")
 
     assert calls["n"] == 1
 
 
-def test_search_cves_caches_identical_queries(monkeypatch):
+async def test_search_cves_caches_identical_queries(monkeypatch):
     calls = {"n": 0}
 
     def fake_get(*args, **kwargs):
@@ -297,14 +293,14 @@ def test_search_cves_caches_identical_queries(monkeypatch):
     monkeypatch.setattr(nist_nvd, "_http_get", _as_async(fake_get))
 
     client = NistNvdClient()
-    asyncio.run(client.search_cves(cpe_name="cpe:2.3:a:x:y:1.0"))
-    asyncio.run(client.search_cves(cpe_name="cpe:2.3:a:x:y:1.0"))
+    await client.search_cves(cpe_name="cpe:2.3:a:x:y:1.0")
+    await client.search_cves(cpe_name="cpe:2.3:a:x:y:1.0")
 
     # Second identical query is served from the cache.
     assert calls["n"] == 1
 
 
-def test_search_cves_cache_expires_after_ttl(monkeypatch):
+async def test_search_cves_cache_expires_after_ttl(monkeypatch):
     calls = {"n": 0}
 
     def fake_get(*args, **kwargs):
@@ -317,14 +313,14 @@ def test_search_cves_cache_expires_after_ttl(monkeypatch):
     monkeypatch.setattr(nist_nvd.time, "monotonic", lambda: clock["t"])
 
     client = NistNvdClient()
-    asyncio.run(client.search_cves(keyword="openssl"))
+    await client.search_cves(keyword="openssl")
     clock["t"] += client.CACHE_TTL_SECONDS + 1
-    asyncio.run(client.search_cves(keyword="openssl"))
+    await client.search_cves(keyword="openssl")
 
     assert calls["n"] == 2
 
 
-def test_search_cves_buckets_date_window_by_hour(monkeypatch):
+async def test_search_cves_buckets_date_window_by_hour(monkeypatch):
     calls = {"n": 0}
 
     def fake_get(*args, **kwargs):
@@ -334,20 +330,20 @@ def test_search_cves_buckets_date_window_by_hour(monkeypatch):
     monkeypatch.setattr(nist_nvd, "_http_get", _as_async(fake_get))
 
     client = NistNvdClient()
-    within_same_hour_a = datetime(2024, 1, 1, 10, 5, tzinfo=timezone.utc)
-    within_same_hour_b = datetime(2024, 1, 1, 10, 55, tzinfo=timezone.utc)
-    asyncio.run(
-        client.search_cves(cpe_name="cpe:2.3:a:x:y", pub_start_date=within_same_hour_a)
+    within_same_hour_a = datetime(2024, 1, 1, 10, 5, tzinfo=UTC)
+    within_same_hour_b = datetime(2024, 1, 1, 10, 55, tzinfo=UTC)
+    await client.search_cves(
+        cpe_name="cpe:2.3:a:x:y", pub_start_date=within_same_hour_a
     )
-    asyncio.run(
-        client.search_cves(cpe_name="cpe:2.3:a:x:y", pub_start_date=within_same_hour_b)
+    await client.search_cves(
+        cpe_name="cpe:2.3:a:x:y", pub_start_date=within_same_hour_b
     )
 
     # Both windows fall in the same hour bucket -> a single request.
     assert calls["n"] == 1
 
 
-def test_search_cves_use_cache_false_bypasses_read_but_refreshes(monkeypatch):
+async def test_search_cves_use_cache_false_bypasses_read_but_refreshes(monkeypatch):
     calls = {"n": 0}
 
     def fake_get(*args, **kwargs):
@@ -358,16 +354,16 @@ def test_search_cves_use_cache_false_bypasses_read_but_refreshes(monkeypatch):
 
     client = NistNvdClient()
     # use_cache=False always hits the API (so monitoring never misses new CVEs).
-    asyncio.run(client.search_cves(cpe_name="cpe:2.3:a:x:y", use_cache=False))
-    asyncio.run(client.search_cves(cpe_name="cpe:2.3:a:x:y", use_cache=False))
+    await client.search_cves(cpe_name="cpe:2.3:a:x:y", use_cache=False)
+    await client.search_cves(cpe_name="cpe:2.3:a:x:y", use_cache=False)
     assert calls["n"] == 2
 
     # ...but the fresh result still populated the cache for interactive readers.
-    asyncio.run(client.search_cves(cpe_name="cpe:2.3:a:x:y"))
+    await client.search_cves(cpe_name="cpe:2.3:a:x:y")
     assert calls["n"] == 2
 
 
-def test_search_cves_uses_virtual_match_for_wildcard_version(monkeypatch):
+async def test_search_cves_uses_virtual_match_for_wildcard_version(monkeypatch):
     captured = {}
 
     def fake_get(url, headers=None, params=None, timeout=None):
@@ -378,23 +374,21 @@ def test_search_cves_uses_virtual_match_for_wildcard_version(monkeypatch):
     client = NistNvdClient()
 
     # Wildcard version -> virtualMatchString (cpeName would 404 on NVD).
-    asyncio.run(client.search_cves(cpe_name="cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*"))
+    await client.search_cves(cpe_name="cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*")
     assert (
         captured["params"]["virtualMatchString"] == "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*"
     )
     assert "cpeName" not in captured["params"]
 
     # Concrete version -> exact cpeName (server-side version-range evaluation).
-    asyncio.run(
-        client.search_cves(cpe_name="cpe:2.3:a:openssl:openssl:3.0.0:*:*:*:*:*:*:*")
-    )
+    await client.search_cves(cpe_name="cpe:2.3:a:openssl:openssl:3.0.0:*:*:*:*:*:*:*")
     assert (
         captured["params"]["cpeName"] == "cpe:2.3:a:openssl:openssl:3.0.0:*:*:*:*:*:*:*"
     )
     assert "virtualMatchString" not in captured["params"]
 
 
-def test_make_request_treats_404_as_empty_not_unavailable(monkeypatch):
+async def test_make_request_treats_404_as_empty_not_unavailable(monkeypatch):
     monkeypatch.setattr(
         nist_nvd, "_http_get", _as_async(lambda *a, **k: FakeResponse(status_code=404))
     )
@@ -402,37 +396,32 @@ def test_make_request_treats_404_as_empty_not_unavailable(monkeypatch):
 
     client = NistNvdClient()
     # A 404 must NOT be reported as an outage (which would surface as a 503).
-    assert asyncio.run(client._make_request({})) == {}
+    assert await client._make_request({}) == {}
 
 
-def test_search_cves_returns_empty_on_404(monkeypatch):
+async def test_search_cves_returns_empty_on_404(monkeypatch):
     monkeypatch.setattr(
         nist_nvd, "_http_get", _as_async(lambda *a, **k: FakeResponse(status_code=404))
     )
     client = NistNvdClient()
-    assert (
-        asyncio.run(client.search_cves(cpe_name="cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*"))
-        == []
-    )
+    assert await client.search_cves(cpe_name="cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*") == []
 
 
-def test_find_cpe_names_empty_keyword_returns_empty():
-    assert asyncio.run(NistNvdClient().find_cpe_names("")) == []
+async def test_find_cpe_names_empty_keyword_returns_empty():
+    assert await NistNvdClient().find_cpe_names("") == []
 
 
-def test_search_cves_rejects_date_ranges_nvd_would_refuse():
-    from datetime import datetime, timedelta, timezone
+async def test_search_cves_rejects_date_ranges_nvd_would_refuse():
+    from datetime import datetime, timedelta
 
-    from app.services.nist_nvd import MAX_DATE_RANGE_DAYS, NistNvdClient
+    from cvewatcher.services.nvd import MAX_DATE_RANGE_DAYS, NistNvdClient
 
-    end = datetime.now(timezone.utc)
+    end = datetime.now(UTC)
     with pytest.raises(ValueError, match="cannot exceed"):
-        asyncio.run(
-            NistNvdClient().search_cves(
-                keyword="nginx",
-                pub_start_date=end - timedelta(days=MAX_DATE_RANGE_DAYS + 1),
-                pub_end_date=end,
-            )
+        await NistNvdClient().search_cves(
+            keyword="nginx",
+            pub_start_date=end - timedelta(days=MAX_DATE_RANGE_DAYS + 1),
+            pub_end_date=end,
         )
 
 
@@ -457,7 +446,7 @@ def _page(start, total, size):
     }
 
 
-def test_search_cves_all_pages_follows_total_results(monkeypatch):
+async def test_search_cves_all_pages_follows_total_results(monkeypatch):
     starts = []
     sleeps = []
 
@@ -472,9 +461,7 @@ def test_search_cves_all_pages_follows_total_results(monkeypatch):
     monkeypatch.setattr(nist_nvd.asyncio, "sleep", record_sleep)
     monkeypatch.setattr(NistNvdClient, "PAGE_SIZE", 2)
 
-    cves = asyncio.run(
-        NistNvdClient().search_cves(cpe_name="cpe:2.3:a:x:y", all_pages=True)
-    )
+    cves = await NistNvdClient().search_cves(cpe_name="cpe:2.3:a:x:y", all_pages=True)
 
     assert starts == [0, 2, 4]
     assert [c.cve_id for c in cves] == [f"CVE-2099-{i}" for i in range(5)]
@@ -482,7 +469,7 @@ def test_search_cves_all_pages_follows_total_results(monkeypatch):
     assert sleeps == [NistNvdClient.KEYLESS_PAGE_DELAY_SECONDS] * 2
 
 
-def test_search_cves_all_pages_stops_at_max_pages(monkeypatch, caplog):
+async def test_search_cves_all_pages_stops_at_max_pages(monkeypatch, caplog):
     def fake_get(url, headers=None, params=None, timeout=None):
         return FakeResponse(json_data=_page(params["startIndex"], 100, 2))
 
@@ -491,15 +478,13 @@ def test_search_cves_all_pages_stops_at_max_pages(monkeypatch, caplog):
     monkeypatch.setattr(NistNvdClient, "PAGE_SIZE", 2)
     monkeypatch.setattr(NistNvdClient, "MAX_PAGES", 3)
 
-    cves = asyncio.run(
-        NistNvdClient(api_key="k").search_cves(keyword="linux", all_pages=True)
-    )
+    cves = await NistNvdClient(api_key="k").search_cves(keyword="linux", all_pages=True)
 
     assert len(cves) == 6
     assert "truncated" in caplog.text
 
 
-def test_search_cves_without_all_pages_reads_one_page(monkeypatch):
+async def test_search_cves_without_all_pages_reads_one_page(monkeypatch):
     calls = {"n": 0}
 
     def fake_get(url, headers=None, params=None, timeout=None):
@@ -507,8 +492,6 @@ def test_search_cves_without_all_pages_reads_one_page(monkeypatch):
         return FakeResponse(json_data=_page(params["startIndex"], 500, 100))
 
     monkeypatch.setattr(nist_nvd, "_http_get", _as_async(fake_get))
-    cves = asyncio.run(
-        NistNvdClient().search_cves(keyword="nginx", results_per_page=100)
-    )
+    cves = await NistNvdClient().search_cves(keyword="nginx", results_per_page=100)
     assert calls["n"] == 1
     assert len(cves) == 100
