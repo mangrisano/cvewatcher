@@ -1,0 +1,32 @@
+[project]
+application = "cvewatcher.main:app"
+routes = "cvewatcher.routes:routes"
+middleware = ["cvewatcher.middleware:middleware"]
+rules = ["cvewatcher.rules:project_rules"]
+
+[[apps]]
+name = "accounts"
+models = "cvewatcher.apps.accounts.models"
+migrations = "cvewatcher.apps.accounts.migrations"
+requires = []
+
+[[apps]]
+name = "inventory"
+models = "cvewatcher.apps.inventory.models"
+migrations = "cvewatcher.apps.inventory.migrations"
+# Its 0001 drops Alembic's ledger, which the accounts upgrade looks for.
+requires = ["accounts"]
+
+[[apps]]
+name = "jobs_store"
+models = "hinoki.jobs_store.models"
+migrations = "hinoki.jobs_store.migrations"
+requires = []
+
+# The email outbox: account emails are queued in the request's transaction and
+# delivered by `hinoki mail worker`.
+[[apps]]
+name = "mailqueue"
+models = "hinoki.mailqueue_store.models"
+migrations = "hinoki.mailqueue_store.migrations"
+requires = []

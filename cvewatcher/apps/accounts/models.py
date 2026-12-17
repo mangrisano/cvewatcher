@@ -1,0 +1,89 @@
+"""Accounts: users, their single sign-on identities, emailed tokens and alert
+preferences. Persistence only; nothing here knows about HTTP.
+
+Table names are those of CVE Watcher 2.x, pinned so existing databases keep them.
+"""
+
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from hinoki import db
+from hinoki.orm import Model, OnDelete, field, foreign_key, pk
+from hinoki.utils import utc_now
+
+
+@db.table("users")
+class User(Model):
+    id: UUID = pk(default_factory=uuid4)
+    username: str = field(max_length=50, unique=True)
+    email: str = field(max_length=100, unique=True)
+    # None for accounts that only ever sign in through OpenID Connect.
+    password_hash: str | None = field(max_length=255, default=None)
+    created_at: datetime | None = field(default_factory=utc_now)
+    # Carried in every token as "ver"; bumping it (password change or reset)
+    # invalidates all the sessions issued before.
+    session_version: int = 0
+    # False only while a sign-up waits for its emailed confirmation link.
+    email_verified: bool = True
+
+
+@db.table("user_identities")
+@db.unique("issuer", "subject")
+@db.indexed("user_id")
+class UserIdentity(Model):
+    """An OpenID Connect identity (issuer + subject) that signs in as a user."""
+
+    id: UUID = pk(default_factory=uuid4)
+    user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE)
+    issuer: str = field(max_length=255)
+    subject: str = field(max_length=255)
+    created_at: datetime | None = field(default_factory=utc_now)
+
+
+@db.table("revoked_tokens")
+class RevokedToken(Model):
+    jti: str = pk(max_length=64)
+    expires_at: datetime
+
+
+@db.table("password_reset_tokens")
+@db.indexed("user_id")
+class PasswordResetToken(Model):
+    """A pending password reset; only the SHA-256 of the emailed token is kept."""
+
+    token_hash: str = pk(max_length=64)
+    user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE)
+    expires_at: datetime
+
+
+@db.table("email_verification_tokens")
+@db.indexed("user_id")
+class EmailVerificationToken(Model):
+    """A pending sign-up confirmation; only the SHA-256 of the token is kept."""
+
+    token_hash: str = pk(max_length=64)
+    user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE)
+    expires_at: datetime
+
+
+@db.table("notification_preferences")
+class NotificationPreference(Model):
+    """A user's alert settings; users without a row get the defaults.
+
+    The webhook URLs and the bot token are Fernet ciphertexts (``utils.crypto``):
+    Hinoki has no column type that transforms values, so ``operations`` encrypts
+    on write and decrypts on read.
+    """
+
+    # 2.x keyed this table by user_id alone; Hinoki models need their own key.
+    id: UUID = pk(default_factory=uuid4)
+    user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE, unique=True)
+    min_severity: str = field(max_length=10, default="HIGH")
+    always_kev: bool = True
+    escalations: bool = True
+    slack_webhook_url: str | None = None
+    teams_webhook_url: str | None = None
+    discord_webhook_url: str | None = None
+    telegram_bot_token: str | None = None
+    telegram_chat_id: str | None = field(max_length=64, default=None)
+    updated_at: datetime | None = field(default_factory=utc_now)

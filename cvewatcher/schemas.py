@@ -1,0 +1,457 @@
+"""Request and response shapes shared by the API, the services and the tests.
+
+Request schemas derive from the FastAPI porting profile's ``Schema``: like the
+pydantic models of 2.x they ignore unknown keys and read loose scalars, so
+existing clients keep working. Responses are plain Hinoki schemas.
+"""
+
+import re
+from datetime import datetime
+from enum import StrEnum
+from typing import Annotated, Any
+from uuid import UUID
+
+from hinoki import UNSET, Field, Schema, Unset
+from hinoki.porting import fastapi
+from hinoki.schema import Invalid, field_check, field_normalize, object_check
+
+from cvewatcher.services.notifications import (
+    check_telegram_chat_id,
+    check_telegram_token,
+    check_webhook_url,
+)
+from cvewatcher.services.osv import normalize_ecosystem
+
+# Debian's rules accept "6.12..110-1" and order it above every 6.12.x, so a
+# typo silently hides every fixed CVE; no real version looks like this.
+_MALFORMED_VERSION = re.compile(r"\s|\.\.|\.-|-\.|--|^[.-]|[.-]$")
+
+# Lengths of the database columns.
+Name = Annotated[str, Field(max_length=100)]
+Version = Annotated[str, Field(max_length=50)]
+Cpe = Annotated[str, Field(max_length=255)]
+Ecosystem = Annotated[str, Field(max_length=50)]
+Description = Annotated[str, Field(max_length=10_000)]
+Password = Annotated[str, Field(max_length=1024)]
+EmailAddress = Annotated[str, Field(format="email", max_length=100)]
+
+
+def check_version(value: str | None | Unset) -> None:
+    if not isinstance(value, str) or not value:
+        return
+    problem = _MALFORMED_VERSION.search(value)
+    if problem:
+        found = repr(problem.group()) if problem.group().strip() else "a space"
+        raise Invalid("value_error", f"Version '{value}' looks malformed ({found})")
+
+
+def canonical_ecosystem(value: str) -> str:
+    """OSV.dev's spelling of an ecosystem; unknown ones are left for the check."""
+    if not value.strip():
+        return ""
+    try:
+        return normalize_ecosystem(value)
+    except ValueError:
+        return value
+
+
+def check_ecosystem(value: str | None | Unset) -> None:
+    # A misspelt ecosystem makes OSV.dev reject every query for the asset.
+    if not isinstance(value, str) or not value:
+        return
+    try:
+        normalize_ecosystem(value)
+    except ValueError as e:
+        raise Invalid("value_error", str(e)) from None
+
+
+def check_password_strength(password: str) -> None:
+    if len(password) < 8:
+        raise Invalid("value_error", "Password must be at least 8 characters long")
+    if not re.search(r"[a-z]", password):
+        raise Invalid("value_error", "Password must contain a lowercase letter")
+    if not re.search(r"[A-Z]", password):
+        raise Invalid("value_error", "Password must contain an uppercase letter")
+    if not re.search(r"\d", password):
+        raise Invalid("value_error", "Password must contain a digit")
+
+
+class Message(Schema):
+    message: str
+
+
+class HealthResponse(Schema):
+    status: str
+
+
+# --- accounts -------------------------------------------------------------------
+
+
+class UserRegistrationRequest(fastapi.Schema):
+    username: Annotated[str, Field(min_length=1, max_length=50)]
+    email: EmailAddress
+    password: Password
+
+    @field_check("password")
+    def strong_password(self, value: str) -> None:
+        check_password_strength(value)
+
+
+class UserLoginRequest(fastapi.Schema):
+    # No password rules here: a password that breaks them is just a wrong one
+    # (401, counted by the rate limiter), and rules would reveal the policy.
+    email: EmailAddress
+    password: Password
+
+
+class RefreshTokenRequest(fastapi.Schema):
+    refresh_token: Annotated[str, Field(max_length=4096)]
+
+
+class PasswordChangeRequest(fastapi.Schema):
+    current_password: Password
+    new_password: Password
+
+    @field_check("new_password")
+    def strong_password(self, value: str) -> None:
+        check_password_strength(value)
+
+
+class ForgotPasswordRequest(fastapi.Schema):
+    email: EmailAddress
+
+
+class DeleteAccountRequest(fastapi.Schema):
+    # Accounts with a password confirm with it; single sign-on ones retype
+    # their email address instead.
+    password: Password | None = None
+    confirm_email: Annotated[str, Field(max_length=254)] | None = None
+
+
+class OidcExchangeRequest(fastapi.Schema):
+    code: Annotated[str, Field(max_length=2048)]
+
+
+class VerifyEmailRequest(fastapi.Schema):
+    token: Annotated[str, Field(max_length=256)]
+
+
+class PasswordResetRequest(fastapi.Schema):
+    token: Annotated[str, Field(max_length=256)]
+    new_password: Password
+
+    @field_check("new_password")
+    def strong_password(self, value: str) -> None:
+        check_password_strength(value)
+
+
+class RegistrationResponse(Schema):
+    message: str
+    email: str
+    verification_required: bool
+
+
+class UserSummary(Schema):
+    id: UUID
+    username: str
+    email: str
+
+
+class TokenPair(Schema):
+    access_token: str
+    refresh_token: str
+    token_type: str
+    expires_in: int
+
+
+class LoginResponse(Schema):
+    # 2.x key order: message first, user last.
+    message: str
+    access_token: str
+    refresh_token: str
+    token_type: str
+    expires_in: int
+    user: UserSummary
+
+
+class PasswordChanged(Schema):
+    message: str
+    access_token: str
+    refresh_token: str
+    token_type: str
+    expires_in: int
+
+
+class OidcProviderInfo(Schema):
+    id: str
+    name: str
+    icon: str | None = None
+
+
+class RegistrationStatus(Schema):
+    open: bool
+    password_reset: bool
+    # One entry per single sign-on provider, in button order.
+    oidc: list[OidcProviderInfo]
+
+
+class UserProfile(Schema):
+    id: UUID
+    username: str
+    email: str
+    created_at: datetime | None
+    has_password: bool
+    sso: bool
+
+
+class AlertSeverity(StrEnum):
+    CRITICAL = "CRITICAL"
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+
+
+class NotificationSettings(Schema):
+    """A user's alert settings. Webhook URLs are secrets: only their presence."""
+
+    email: str
+    email_available: bool
+    min_severity: AlertSeverity
+    always_kev: bool
+    escalations: bool
+    slack_configured: bool
+    teams_configured: bool
+    discord_configured: bool
+    telegram_configured: bool
+
+
+WebhookUrl = Annotated[str, Field(max_length=500)] | None | Unset
+
+
+class NotificationSettingsUpdate(fastapi.Schema):
+    """Only the fields sent change; an empty webhook URL removes it.
+
+    Telegram needs both the bot token and the chat id; sending either one empty
+    removes Telegram.
+    """
+
+    min_severity: AlertSeverity | None | Unset = UNSET
+    always_kev: bool | None | Unset = UNSET
+    escalations: bool | None | Unset = UNSET
+    slack_webhook_url: WebhookUrl = UNSET
+    teams_webhook_url: WebhookUrl = UNSET
+    discord_webhook_url: WebhookUrl = UNSET
+    telegram_bot_token: Annotated[str, Field(max_length=100)] | None | Unset = UNSET
+    telegram_chat_id: Annotated[str, Field(max_length=64)] | None | Unset = UNSET
+
+    @object_check
+    def webhook_channels(self) -> None:
+        for channel in ("slack", "teams", "discord"):
+            value = getattr(self, f"{channel}_webhook_url")
+            if isinstance(value, str) and value.strip():
+                try:
+                    check_webhook_url(channel, value)
+                except ValueError as e:
+                    raise Invalid(
+                        "value_error", str(e), path=f"{channel}_webhook_url"
+                    ) from None
+
+    @field_check("telegram_bot_token")
+    def telegram_token(self, value: str | None | Unset) -> None:
+        if isinstance(value, str) and value.strip():
+            try:
+                check_telegram_token(value)
+            except ValueError as e:
+                raise Invalid("value_error", str(e)) from None
+
+    @field_check("telegram_chat_id")
+    def telegram_chat(self, value: str | None | Unset) -> None:
+        if isinstance(value, str) and value.strip():
+            try:
+                check_telegram_chat_id(value)
+            except ValueError as e:
+                raise Invalid("value_error", str(e)) from None
+
+    @object_check
+    def telegram_pair(self) -> None:
+        token, chat = self.telegram_bot_token, self.telegram_chat_id
+        token_set = isinstance(token, str) and bool(token.strip())
+        chat_set = isinstance(chat, str) and bool(chat.strip())
+        if token is UNSET and chat is UNSET:
+            return
+        if token_set != chat_set:
+            raise Invalid(
+                "value_error", "Telegram needs both a bot token and a chat id"
+            )
+
+
+class TestResults(Schema):
+    results: dict[str, bool]
+
+
+# --- inventory ------------------------------------------------------------------
+
+
+class AssetCreate(fastapi.Schema):
+    name: Annotated[str, Field(min_length=1, max_length=100)]
+    version: Version | None = None
+    cpe: Cpe | None = None
+    ecosystem: Ecosystem | None = None
+    description: Description | None = None
+
+    @field_normalize("version")
+    def strip_version(self, value: str) -> str:
+        return value.strip()
+
+    @field_check("version")
+    def valid_version(self, value: str | None) -> None:
+        check_version(value)
+
+    @field_normalize("ecosystem")
+    def osv_ecosystem(self, value: str) -> str:
+        return canonical_ecosystem(value)
+
+    @field_check("ecosystem")
+    def known_ecosystem(self, value: str | None) -> None:
+        check_ecosystem(value)
+
+
+class AssetUpdate(fastapi.Schema):
+    """Partial update: only the fields sent change; null clears an optional one."""
+
+    name: Name | Unset = UNSET
+    version: Version | None | Unset = UNSET
+    cpe: Cpe | None | Unset = UNSET
+    ecosystem: Ecosystem | None | Unset = UNSET
+    description: Description | None | Unset = UNSET
+
+    @field_check("name")
+    def name_not_blank(self, value: str | Unset) -> None:
+        if isinstance(value, str) and not value.strip():
+            raise Invalid("value_error", "name cannot be empty")
+
+    @field_normalize("version")
+    def strip_version(self, value: str) -> str:
+        return value.strip()
+
+    @field_check("version")
+    def valid_version(self, value: str | None | Unset) -> None:
+        check_version(value)
+
+    @field_normalize("ecosystem")
+    def osv_ecosystem(self, value: str) -> str:
+        return canonical_ecosystem(value)
+
+    @field_check("ecosystem")
+    def known_ecosystem(self, value: str | None | Unset) -> None:
+        check_ecosystem(value)
+
+
+class AssetResponse(Schema):
+    id: UUID
+    name: str
+    version: str | None = None
+    cpe: str | None = None
+    ecosystem: str | None = None
+    user_email: str
+    description: str | None = None
+    created_at: datetime | None
+
+
+class SbomImportResponse(Schema):
+    project: str | None = None
+    created: int
+    skipped_existing: list[str]
+    skipped_invalid: list[str]
+    unsupported: list[str]
+
+
+class VulnerabilityResponse(Schema):
+    """A single CVE finding. The asset_* fields are set when a finding is returned
+    outside a per-asset envelope (e.g. by ``GET /cves/vulnerabilities``)."""
+
+    cve_id: str
+    asset_id: UUID | None = None
+    asset_name: str | None = None
+    asset_version: str | None = None
+    asset_ecosystem: str | None = None
+    severity: str | None = None
+    score: float | None = None
+    summary: str | None = None
+    publish_date: str | None = None
+    modified_date: str | None = None
+    cve_url: str | None = None
+    relevance_reason: str | None = None
+    kev: bool = False
+    epss: float | None = None
+    status: str = "open"
+
+
+class AssetVulnerabilitiesResponse(Schema):
+    asset: AssetResponse
+    vulnerabilities: list[VulnerabilityResponse]
+    total_vulnerabilities: int
+    days_searched: int
+
+
+class FindingStatus(StrEnum):
+    OPEN = "open"
+    ACKNOWLEDGED = "acknowledged"
+    FIXED = "fixed"
+    FALSE_POSITIVE = "false_positive"
+    ACCEPTED_RISK = "accepted_risk"
+
+
+# Statuses that take a finding out of the "active" set (hidden from the global
+# view, counts, metrics and exports unless explicitly requested).
+SUPPRESSED_STATUSES = frozenset(
+    {
+        FindingStatus.FIXED.value,
+        FindingStatus.FALSE_POSITIVE.value,
+        FindingStatus.ACCEPTED_RISK.value,
+    }
+)
+
+
+class FindingsSummary(Schema):
+    """Counts cover every active finding; ``findings`` is one page of those
+    matching the filters, ``matched`` how many match in total."""
+
+    total: int
+    kev: int
+    by_severity: dict[str, int]
+    by_status: dict[str, int]
+    matched: int
+    limit: int
+    offset: int
+    last_scan: datetime | None = None
+    unscanned_assets: int = 0
+    total_assets: int = 0
+    findings: list[VulnerabilityResponse]
+
+
+class FindingStatusUpdate(fastapi.Schema):
+    status: FindingStatus
+    notes: Annotated[str, Field(max_length=10_000)] | None = None
+
+
+class FindingStatusResponse(Schema):
+    asset_id: UUID
+    cve_id: str
+    status: FindingStatus
+    notes: str | None = None
+    updated_at: datetime | None = None
+
+
+class CVEResponse(Schema):
+    cve_id: str
+    summary: str | None
+    severity: str | None
+    score: float | None
+    publish_date: str | None
+    modified_date: str | None
+    affected_products: list[Any] | None
+
+
+def finding(values: dict[str, Any]) -> VulnerabilityResponse:
+    return VulnerabilityResponse(**values)

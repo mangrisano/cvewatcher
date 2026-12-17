@@ -1,0 +1,209 @@
+"""Passwords, JWTs and the access policies of the API.
+
+Tokens are HS256/384/512 JWTs signed with ``JWT_SECRET_KEY``, as in 2.x, so
+sessions survive the upgrade: Hinoki's verifier reads the tokens 2.x issued and
+2.x-shaped claims (``sub`` = email, ``ver``, ``jti``, ``type``) are kept.
+
+Passwords are hashed with Argon2id (``hinoki.crypto.PasswordHasher``). The
+PBKDF2-SHA256 hashes 2.x stored are still verified, and replaced by an Argon2id
+hash at the next successful sign-in.
+"""
+
+import asyncio
+import hashlib
+import hmac
+import uuid
+from datetime import UTC, datetime
+from enum import StrEnum
+from functools import cached_property
+from typing import Any
+
+from hinoki import Access
+from hinoki.auth import Caller
+from hinoki.crypto import JWTAuth, JWTKey, PasswordHasher, Unauthorized
+
+from cvewatcher.apps.accounts.models import User
+from cvewatcher.config import get_settings
+from cvewatcher.services.blocklist import is_token_revoked
+
+# ---------------------------------------------------------------------------
+# Passwords
+
+hasher = PasswordHasher()
+
+_ARGON2_PREFIX = "$argon2"
+_PBKDF2_SCHEME = "pbkdf2_sha256"
+# Hashes written before 2.7.2 are "salt:digest" at this fixed count.
+_PBKDF2_LEGACY_ITERATIONS = 100_000
+# Hashed once, lazily: what an unknown account's password is checked against.
+_decoy: str | None = None
+
+
+async def hash_password(password: str) -> str:
+    return await hasher.ahash(password)
+
+
+def _pbkdf2_parts(stored: str) -> tuple[int, bytes, bytes]:
+    if stored.startswith(f"{_PBKDF2_SCHEME}$"):
+        _, iterations, salt_hex, digest_hex = stored.split("$")
+        return int(iterations), bytes.fromhex(salt_hex), bytes.fromhex(digest_hex)
+    salt_hex, digest_hex = stored.split(":")
+    return _PBKDF2_LEGACY_ITERATIONS, bytes.fromhex(salt_hex), bytes.fromhex(digest_hex)
+
+
+def _verify_pbkdf2(password: str, stored: str) -> bool:
+    try:
+        iterations, salt, expected = _pbkdf2_parts(stored)
+    except (ValueError, TypeError):
+        return False
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations)
+    return hmac.compare_digest(digest, expected)
+
+
+async def verify_password(password: str, stored: str | None) -> bool:
+    if not stored:
+        return False
+    if stored.startswith(_ARGON2_PREFIX):
+        return await hasher.averify(password, stored)
+    # 600k PBKDF2 rounds: off the event loop.
+    return await asyncio.to_thread(_verify_pbkdf2, password, stored)
+
+
+def password_needs_rehash(stored: str | None) -> bool:
+    """True for a 2.x PBKDF2 hash, or Argon2id with weaker parameters."""
+    if not stored or not stored.startswith(_ARGON2_PREFIX):
+        return True
+    return hasher.needs_rehash(stored)
+
+
+async def spend_password_check(password: str) -> None:
+    """Take as long as a real check, so unknown emails can't be told by timing."""
+    global _decoy
+    if _decoy is None:
+        _decoy = await hasher.ahash(uuid.uuid4().hex)
+    await hasher.averify(password, _decoy)
+
+
+# ---------------------------------------------------------------------------
+# Tokens
+
+
+class Permission(StrEnum):
+    ADMIN = "admin"
+
+
+def _keys() -> tuple[JWTKey, ...]:
+    settings = get_settings()
+    return (JWTKey(None, settings.jwt_algorithm, settings.jwt_secret_key.reveal()),)
+
+
+class _Signed[T](JWTAuth[T]):
+    """Keys from the settings, read when first used (tests reload settings)."""
+
+    @cached_property
+    def keys(self) -> tuple[JWTKey, ...]:  # type: ignore[override]
+        return _keys()
+
+    def __init__(self) -> None:
+        # The base class checks ``keys`` at construction; settings are not read
+        # until the first token is issued or verified.
+        pass
+
+
+class UserTokens(_Signed[User]):
+    """``Authorization: Bearer`` access tokens; the caller is the ``User`` row."""
+
+    async def resolve_claims(self, claims: dict[str, Any]) -> Caller[User] | None:
+        # Tokens issued before the "type" claim existed are access tokens.
+        if claims.get("type", "access") != "access":
+            raise Unauthorized("Invalid token type")
+        subject = claims.get("sub")
+        if not isinstance(subject, str) or not subject:
+            raise Unauthorized("Invalid user token")
+        # Fails closed: BlocklistUnavailableError is answered 503 (main).
+        if await is_token_revoked(claims.get("jti")):
+            raise Unauthorized("Token has been revoked")
+        user = await User.aget_or_none(email=subject)
+        # A deleted account, or sessions invalidated by a password change/reset.
+        if user is None or not token_matches_session(claims, user):
+            raise Unauthorized("Session expired, please sign in again")
+        permissions = (
+            (Permission.ADMIN,)
+            if subject.lower() in get_settings().admin_email_set
+            else ()
+        )
+        return Caller(subject, user, permissions, claims)
+
+
+class _PurposeTokens(_Signed[dict[str, Any]]):
+    """Short-lived tokens for one internal purpose (SSO state, refresh, handoff)."""
+
+    async def resolve_claims(
+        self, claims: dict[str, Any]
+    ) -> Caller[dict[str, Any]] | None:
+        return Caller(str(claims.get("sub") or "-"), claims)
+
+
+user_tokens = UserTokens()
+_purpose_tokens = _PurposeTokens()
+
+# Every private action names one of these.
+signed_in = Access(auth=user_tokens)
+admin = Access(auth=user_tokens, permissions=[Permission.ADMIN])
+
+
+def _jti() -> str:
+    return uuid.uuid4().hex
+
+
+def issue_tokens(user: User) -> dict[str, Any]:
+    """A fresh access/refresh pair bound to the user's current session version."""
+    settings = get_settings()
+    # Tokens carry the stored email: assets are owned by that exact string.
+    claims = {"sub": user.email, "ver": user.session_version or 0}
+    access_seconds = settings.jwt_access_token_expire_minutes * 60
+    refresh_seconds = settings.jwt_refresh_token_expire_days * 86400
+    return {
+        "access_token": user_tokens.issue(
+            {**claims, "jti": _jti(), "type": "access"}, ttl=access_seconds
+        ),
+        "refresh_token": user_tokens.issue(
+            {**claims, "jti": _jti(), "type": "refresh"}, ttl=refresh_seconds
+        ),
+        "token_type": "bearer",
+        "expires_in": access_seconds,
+    }
+
+
+def token_matches_session(claims: dict[str, Any], user: User) -> bool:
+    """False once the user's sessions were invalidated (password change/reset)."""
+    # Tokens issued before the "ver" claim existed belong to version 0.
+    return claims.get("ver", 0) == (user.session_version or 0)
+
+
+def sign_short_lived(data: dict[str, Any], purpose: str, seconds: int) -> str:
+    """A signed token for one internal ``purpose``; never valid as an access token."""
+    return _purpose_tokens.issue({**data, "type": purpose, "jti": _jti()}, ttl=seconds)
+
+
+async def verify_short_lived(token: str, purpose: str) -> dict[str, Any] | None:
+    """The claims of a valid, unexpired ``purpose`` token, else None."""
+    if not token:
+        return None
+    caller = await _purpose_tokens.resolve_token(token)
+    if caller is None or caller.user.get("type") != purpose:
+        return None
+    return dict(caller.user)
+
+
+async def verified_claims(token: str) -> dict[str, Any] | None:
+    """The claims of any token signed with our key and unexpired, else None."""
+    if not token:
+        return None
+    caller = await _purpose_tokens.resolve_token(token)
+    return None if caller is None else dict(caller.user)
+
+
+def token_expiry(claims: dict[str, Any]) -> datetime:
+    exp = claims.get("exp")
+    return datetime.fromtimestamp(exp, tz=UTC) if exp else datetime.now(UTC)

@@ -1,0 +1,164 @@
+"""User-scoped vulnerability findings: global summary and export.
+
+A "finding" is a CVE that affects one of the user's assets. Findings are read
+from the database, as stored by the last scan; ``refresh=true`` scans first.
+Suppressed ones (status fixed / false_positive / accepted_risk) are hidden by
+default.
+"""
+
+import csv
+import io
+import json
+from enum import StrEnum
+from typing import Annotated, Literal
+
+from hinoki import Caller, Field, RouteGroup, http
+from hinoki.porting import fastapi
+
+from cvewatcher.api.common import count_live_lookup
+from cvewatcher.apps.accounts.models import User
+from cvewatcher.apps.inventory.models import Asset
+from cvewatcher.schemas import FindingsSummary, FindingStatus, VulnerabilityResponse
+from cvewatcher.security import signed_in
+from cvewatcher.services.findingsquery import (
+    FindingFilters,
+    SortKey,
+    query_findings,
+    scan_state,
+)
+from cvewatcher.services.monitoring import CVEMonitoringService
+from cvewatcher.services.nvd import MAX_DATE_RANGE_DAYS
+from cvewatcher.services.scanning import scan_and_alert
+
+findings = RouteGroup(tags=("Findings",), access=signed_in)
+
+
+class SeverityFilter(StrEnum):
+    CRITICAL = "CRITICAL"
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+    UNKNOWN = "UNKNOWN"
+
+
+class SummaryQuery(fastapi.Schema):
+    days: Annotated[
+        int, Field(ge=0, le=MAX_DATE_RANGE_DAYS, description="0 = all time")
+    ] = 0
+    include_suppressed: bool = False
+    severity: SeverityFilter | None = None
+    status: FindingStatus | None = None
+    q: (
+        Annotated[
+            str,
+            Field(max_length=100, description="Search CVE id, asset name or ecosystem"),
+        ]
+        | None
+    ) = None
+    sort: (
+        Annotated[
+            SortKey, Field(description="Default: KEV, severity, EPSS, then newest")
+        ]
+        | None
+    ) = None
+    order: Literal["asc", "desc"] = "desc"
+    limit: Annotated[int, Field(ge=0, le=500, description="0 = counts only")] = 100
+    offset: Annotated[int, Field(ge=0)] = 0
+    refresh: Annotated[
+        bool, Field(description="Scan all your assets before reading")
+    ] = False
+
+
+class ExportQuery(fastapi.Schema):
+    format: Annotated[str, Field(max_length=4, pattern="^(json|csv)$")] = "json"
+    days: Annotated[int, Field(ge=0, le=MAX_DATE_RANGE_DAYS)] = 0
+    include_suppressed: bool = False
+
+
+_EXPORT_COLUMNS = [
+    "cve_id",
+    "asset_name",
+    "asset_version",
+    "asset_ecosystem",
+    "severity",
+    "score",
+    "kev",
+    "epss",
+    "status",
+    "publish_date",
+    "cve_url",
+    "summary",
+]
+
+
+@findings.get("/findings")
+async def findings_summary(
+    query: http.Query[SummaryQuery], caller: Caller[User]
+) -> FindingsSummary:
+    user_email = caller.user.email
+    if query.refresh:
+        count_live_lookup(user_email)
+        assets = await Asset.filter(user_email=user_email)
+        await scan_and_alert(CVEMonitoringService(), assets)
+
+    search = query.q.strip() if query.q and query.q.strip() else None
+    filters = FindingFilters(
+        days=query.days,
+        include_suppressed=query.include_suppressed,
+        severity=query.severity.value if query.severity else None,
+        status=query.status.value if query.status else None,
+        search=search,
+        sort=query.sort,
+        descending=query.order == "desc",
+    )
+    page = await query_findings(
+        user_email, filters, limit=query.limit, offset=query.offset
+    )
+    last_scan, unscanned, total_assets = await scan_state(user_email)
+    return FindingsSummary(
+        total=page.total,
+        kev=page.kev,
+        by_severity=page.by_severity,
+        by_status=page.by_status,
+        matched=page.matched,
+        limit=query.limit,
+        offset=query.offset,
+        last_scan=last_scan,
+        unscanned_assets=unscanned,
+        total_assets=total_assets,
+        findings=[VulnerabilityResponse(**f) for f in page.findings],
+    )
+
+
+@findings.get("/findings/export")
+async def export_findings(
+    query: http.Query[ExportQuery], caller: Caller[User]
+) -> http.Response:
+    page = await query_findings(
+        caller.user.email,
+        FindingFilters(days=query.days, include_suppressed=query.include_suppressed),
+    )
+    if query.format == "csv":
+        buffer = io.StringIO()
+        writer = csv.DictWriter(
+            buffer, fieldnames=_EXPORT_COLUMNS, extrasaction="ignore"
+        )
+        writer.writeheader()
+        for finding in page.findings:
+            writer.writerow({key: finding.get(key) for key in _EXPORT_COLUMNS})
+        return http.Response(
+            200,
+            buffer.getvalue(),
+            content_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": "attachment; filename=findings.csv"},
+        )
+
+    payload = [
+        {**finding, "asset_id": str(finding["asset_id"])} for finding in page.findings
+    ]
+    return http.Response(
+        200,
+        json.dumps(payload, indent=2),
+        content_type="application/json",
+        headers={"Content-Disposition": "attachment; filename=findings.json"},
+    )

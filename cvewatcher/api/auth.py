@@ -1,0 +1,285 @@
+"""Sign-up, sign-in, token refresh and emailed account links."""
+
+from hinoki import Caller, Public, RouteGroup, http
+
+from cvewatcher.api.common import client_ip, http_error, optional_body, too_many
+from cvewatcher.api.oidc import public_providers
+from cvewatcher.apps.accounts import emails
+from cvewatcher.apps.accounts.models import User
+from cvewatcher.config import get_settings
+from cvewatcher.schemas import (
+    ForgotPasswordRequest,
+    LoginResponse,
+    Message,
+    OidcProviderInfo,
+    PasswordResetRequest,
+    RefreshTokenRequest,
+    RegistrationResponse,
+    RegistrationStatus,
+    TokenPair,
+    UserLoginRequest,
+    UserRegistrationRequest,
+    UserSummary,
+    VerifyEmailRequest,
+)
+from cvewatcher.security import (
+    hash_password,
+    issue_tokens,
+    password_needs_rehash,
+    signed_in,
+    spend_password_check,
+    token_expiry,
+    token_matches_session,
+    verified_claims,
+    verify_password,
+)
+from cvewatcher.services.blocklist import is_token_revoked, revoke_token
+from cvewatcher.services.oidc.accounts import user_by_email
+from cvewatcher.utils.ratelimit import (
+    login_ip_rate_limiter,
+    login_rate_limiter,
+    registration_rate_limiter,
+    reset_email_rate_limiter,
+    reset_ip_rate_limiter,
+)
+
+auth = RouteGroup(tags=("auth",))
+
+_SIGN_IN = Public("signing in, signing up and account recovery precede a session")
+
+
+async def _registration_open() -> bool:
+    # The first account can always be created (bootstrap); afterwards
+    # registration must be explicitly enabled via REGISTRATION_ENABLED.
+    if not await User.all().aexists():
+        return True
+    return get_settings().registration_enabled
+
+
+@auth.get("/auth/registration-status", access=_SIGN_IN)
+async def registration_status() -> RegistrationStatus:
+    return RegistrationStatus(
+        open=await _registration_open(),
+        password_reset=emails.email_links_available(),
+        # One entry per single sign-on provider, in button order.
+        oidc=[
+            OidcProviderInfo(id=str(p["id"]), name=str(p["name"]), icon=p["icon"])
+            for p in public_providers()
+        ],
+    )
+
+
+def _limit_email_links(request: http.Request, email: str) -> None:
+    """429 once an address or an IP asked for too many emailed links."""
+    ip = client_ip(request)
+    retry_after = max(
+        reset_ip_rate_limiter.retry_after(ip),
+        reset_email_rate_limiter.retry_after(email),
+    )
+    if retry_after > 0:
+        raise too_many("Too many requests. Please try again later.", retry_after)
+    reset_ip_rate_limiter.record_failure(ip)
+    reset_email_rate_limiter.record_failure(email)
+
+
+@auth.post("/auth/register", access=_SIGN_IN, atomic=True)
+async def register_user(
+    request: http.Request, user: UserRegistrationRequest
+) -> RegistrationResponse:
+    if not await _registration_open():
+        raise http_error(403, "Registration is disabled")
+
+    ip = client_ip(request)
+    retry_after = registration_rate_limiter.retry_after(ip)
+    if retry_after > 0:
+        raise too_many(
+            "Too many registration attempts. Please try again later.", retry_after
+        )
+    registration_rate_limiter.record_failure(ip)
+
+    email = user.email.lower()
+    if (
+        await user_by_email(email) is not None
+        or await User.filter(username=user.username).aexists()
+    ):
+        raise http_error(400, "User already exists")
+
+    # With email set up, a new account stays inactive until its link is opened.
+    verify = emails.email_links_available()
+    db_user = await User.acreate(
+        username=user.username,
+        email=email,
+        password_hash=await hash_password(user.password),
+        email_verified=not verify,
+    )
+    if verify:
+        token = await emails.issue_verification_token(db_user)
+        await emails.send_verification_email(email, token)
+
+    return RegistrationResponse(
+        message=f"User {user.username} registered successfully",
+        email=email,
+        verification_required=verify,
+    )
+
+
+@auth.post("/auth/login", access=_SIGN_IN, atomic=True)
+async def login_user(request: http.Request, user: UserLoginRequest) -> LoginResponse:
+    ip = client_ip(request)
+    rate_limit_key = f"{user.email.lower()}:{ip}"
+
+    retry_after = max(
+        login_rate_limiter.retry_after(rate_limit_key),
+        login_ip_rate_limiter.retry_after(ip),
+    )
+    if retry_after > 0:
+        raise too_many(
+            "Too many failed login attempts. Please try again later.", retry_after
+        )
+
+    db_user = await user_by_email(user.email)
+    if db_user is None or db_user.password_hash is None:
+        await spend_password_check(user.password)
+    if db_user is None or not await verify_password(
+        user.password, db_user.password_hash
+    ):
+        login_rate_limiter.record_failure(rate_limit_key)
+        login_ip_rate_limiter.record_failure(ip)
+        raise http_error(401, "Invalid credentials")
+
+    # The per-IP counter is not reset: one valid account must not unlock spraying.
+    login_rate_limiter.reset(rate_limit_key)
+
+    # Checked after the password, so it can't reveal which addresses have accounts.
+    # Without email set up there is no way to confirm, so the check is skipped.
+    if not db_user.email_verified and emails.email_links_available():
+        raise http_error(
+            403, "Confirm your email address first: check your inbox for the link."
+        )
+
+    # 2.x PBKDF2 hashes (and weaker Argon2id ones) are replaced on sign-in.
+    if password_needs_rehash(db_user.password_hash):
+        db_user.password_hash = await hash_password(user.password)
+        await db_user.asave()
+
+    return LoginResponse(
+        message="Login successful",
+        **issue_tokens(db_user),
+        user=UserSummary(id=db_user.id, username=db_user.username, email=db_user.email),
+    )
+
+
+@auth.post("/auth/refresh", access=_SIGN_IN, atomic=True)
+async def refresh_access_token(body: RefreshTokenRequest) -> TokenPair:
+    payload = await verified_claims(body.refresh_token)
+    if payload is None:
+        raise http_error(401, "Invalid or expired refresh token")
+    if payload.get("type") != "refresh":
+        raise http_error(401, "Invalid token type")
+    user_email = payload.get("sub")
+    if not user_email:
+        raise http_error(401, "Invalid refresh token")
+    if await is_token_revoked(payload.get("jti")):
+        raise http_error(401, "Refresh token has been revoked")
+
+    db_user = await User.aget_or_none(email=user_email)
+    if db_user is None:
+        raise http_error(401, "User not found")
+    if not token_matches_session(payload, db_user):
+        raise http_error(401, "Session expired, please sign in again")
+
+    # Rotation: the presented refresh token is single-use.
+    await revoke_token(payload.get("jti"), token_expiry(payload))
+    return TokenPair(**issue_tokens(db_user))
+
+
+@auth.post("/auth/logout", access=signed_in, atomic=True)
+async def logout_user(request: http.Request, caller: Caller[User]) -> Message:
+    # The body is optional (an access token alone signs out), and Hinoki has no
+    # optional body parameter: read it by hand.
+    body = optional_body(request, RefreshTokenRequest)
+    claims = dict(caller.claims)
+    await revoke_token(claims.get("jti"), token_expiry(claims))
+
+    if body is not None and body.refresh_token:
+        refresh = await verified_claims(body.refresh_token)
+        # An invalid or already-expired refresh token does not block logout.
+        if (
+            refresh is not None
+            and refresh.get("type") == "refresh"
+            and refresh.get("sub") == claims.get("sub")
+        ):
+            await revoke_token(refresh.get("jti"), token_expiry(refresh))
+
+    return Message(message="Logout successful. Tokens revoked.")
+
+
+_RESET_SENT = "If an account exists for that email, a reset link is on its way."
+
+
+@auth.post("/auth/forgot-password", access=_SIGN_IN, atomic=True)
+async def forgot_password(
+    request: http.Request, body: ForgotPasswordRequest
+) -> Message:
+    if not emails.email_links_available():
+        raise http_error(503, "Password reset is not available")
+
+    email = body.email.lower()
+    _limit_email_links(request, email)
+
+    # Same answer whether or not the account exists; the email is queued and
+    # sent by the mail worker, so the SMTP round-trip doesn't give it away.
+    db_user = await user_by_email(email)
+    if db_user is not None:
+        token = await emails.issue_reset_token(db_user)
+        await emails.send_reset_email(db_user.email, token)
+    return Message(message=_RESET_SENT)
+
+
+@auth.post("/auth/reset-password", access=_SIGN_IN, atomic=True)
+async def reset_password(request: http.Request, body: PasswordResetRequest) -> Message:
+    db_user = await emails.consume_reset_token(body.token)
+    if db_user is None:
+        raise http_error(400, "This reset link is invalid or has expired")
+
+    db_user.password_hash = await hash_password(body.new_password)
+    db_user.session_version = (db_user.session_version or 0) + 1
+    # The link reached this inbox, which is what confirming the address proves.
+    db_user.email_verified = True
+    await db_user.asave()
+
+    login_rate_limiter.reset(f"{db_user.email.lower()}:{client_ip(request)}")
+    await emails.send_password_changed_notice(db_user.email)
+    return Message(message="Password reset. You can now sign in.")
+
+
+@auth.post("/auth/verify-email", access=_SIGN_IN, atomic=True)
+async def verify_email(body: VerifyEmailRequest) -> Message:
+    db_user = await emails.consume_verification_token(body.token)
+    if db_user is None:
+        raise http_error(400, "This confirmation link is invalid or has expired")
+    db_user.email_verified = True
+    await db_user.asave()
+    return Message(message="Email confirmed. You can now sign in.")
+
+
+_VERIFICATION_SENT = (
+    "If that account is waiting for confirmation, a new link is on its way."
+)
+
+
+@auth.post("/auth/resend-verification", access=_SIGN_IN, atomic=True)
+async def resend_verification(
+    request: http.Request, body: ForgotPasswordRequest
+) -> Message:
+    if not emails.email_links_available():
+        raise http_error(503, "Email is not available")
+
+    email = body.email.lower()
+    _limit_email_links(request, email)
+
+    db_user = await user_by_email(email)
+    if db_user is not None and not db_user.email_verified:
+        token = await emails.issue_verification_token(db_user)
+        await emails.send_verification_email(db_user.email, token)
+    return Message(message=_VERIFICATION_SENT)

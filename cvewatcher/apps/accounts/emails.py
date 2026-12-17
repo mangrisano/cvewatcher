@@ -1,0 +1,149 @@
+"""Emailed account links (password reset, sign-up confirmation) and notices.
+
+Messages go through Hinoki's email outbox (``hinoki.mailqueue``): the row is
+written in the request's transaction, so a link is mailed only if the token it
+carries was committed, and ``hinoki mail worker`` delivers it with retries. In
+2.x they were FastAPI background tasks, lost on a restart.
+"""
+
+import hashlib
+import secrets
+from datetime import UTC, datetime, timedelta
+
+from hinoki import mail
+from hinoki.mailqueue import EmailQueue
+
+from cvewatcher.apps.accounts.models import (
+    EmailVerificationToken,
+    PasswordResetToken,
+    User,
+)
+from cvewatcher.config import get_settings
+from cvewatcher.services.notifications import email_available, email_settings
+
+RESET_TOKEN_TTL = timedelta(minutes=30)
+VERIFY_TOKEN_TTL = timedelta(hours=24)
+
+TokenModel = type[PasswordResetToken] | type[EmailVerificationToken]
+
+
+def email_links_available() -> bool:
+    """Emailed links need an SMTP relay and a trusted base URL for the link."""
+    return email_available() and get_settings().base_url is not None
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+async def _issue(model: TokenModel, user: User, ttl: timedelta) -> str:
+    """A new single-use token for ``user``; older links of the user stop working.
+
+    Run it inside the request's transaction.
+    """
+    now = datetime.now(UTC)
+    await model.filter(user_id=user.id).adelete()
+    await model.filter(expires_at__lte=now).adelete()
+    token = secrets.token_urlsafe(32)
+    await model.acreate(token_hash=_hash(token), user_id=user.id, expires_at=now + ttl)
+    return token
+
+
+async def _consume(model: TokenModel, token: str) -> User | None:
+    """The user a valid token belongs to, spending it (in the caller's transaction)."""
+    token_hash = _hash(token)
+    row = await model.aget_or_none(token_hash=token_hash)
+    if row is None:
+        return None
+    # A conditional delete claims the token, so two concurrent uses can't both win.
+    claimed = await model.filter(
+        token_hash=token_hash, expires_at__gt=datetime.now(UTC)
+    ).adelete()
+    if not claimed:
+        await model.filter(token_hash=token_hash).adelete()
+        return None
+    await model.filter(user_id=row.user_id).adelete()
+    return await User.aget_or_none(id=row.user_id)
+
+
+async def issue_reset_token(user: User) -> str:
+    return await _issue(PasswordResetToken, user, RESET_TOKEN_TTL)
+
+
+async def consume_reset_token(token: str) -> User | None:
+    return await _consume(PasswordResetToken, token)
+
+
+async def issue_verification_token(user: User) -> str:
+    return await _issue(EmailVerificationToken, user, VERIFY_TOKEN_TTL)
+
+
+async def consume_verification_token(token: str) -> User | None:
+    return await _consume(EmailVerificationToken, token)
+
+
+def _link(fragment: str) -> str:
+    # The token goes in the fragment, which browsers never send to the server.
+    return f"{get_settings().base_url}/dashboard#{fragment}"
+
+
+async def _enqueue(email: str, subject: str, text: str, key: str) -> None:
+    """Queue one message in the active transaction (no-op without SMTP)."""
+    config = email_settings()
+    if config is None and not email_available():
+        return
+    queue = EmailQueue(config)
+    sender = None if config is not None else get_settings().notify_email_from
+    await queue.aenqueue(
+        mail.Message(to=(email,), subject=subject, text=text, sender=sender),
+        idempotency_key=key,
+    )
+
+
+async def send_reset_email(email: str, token: str) -> None:
+    minutes = int(RESET_TOKEN_TTL.total_seconds() // 60)
+    await _enqueue(
+        email,
+        "[CVE Watcher] Reset your password",
+        "Someone asked to reset the password of your CVE Watcher account "
+        f"({email}).\n\nTo choose a new password, open this link within "
+        f"{minutes} minutes:\n\n{_link(f'reset={token}')}\n\nIf you did not ask "
+        "for this, ignore this email: your password stays the same.",
+        f"reset:{_hash(token)[:40]}",
+    )
+
+
+async def send_verification_email(email: str, token: str) -> None:
+    hours = int(VERIFY_TOKEN_TTL.total_seconds() // 3600)
+    await _enqueue(
+        email,
+        "[CVE Watcher] Confirm your email address",
+        f"Welcome to CVE Watcher! To activate your account ({email}), open "
+        f"this link within {hours} hours:\n\n{_link(f'verify={token}')}\n\n"
+        "If you did not sign up, ignore this email: the account stays inactive.",
+        f"verify:{_hash(token)[:40]}",
+    )
+
+
+async def send_account_deleted_notice(email: str) -> None:
+    await _enqueue(
+        email,
+        "[CVE Watcher] Your account was deleted",
+        f"Your CVE Watcher account ({email}) and all of its assets and findings "
+        "have been deleted, as requested. If you did not do this, tell your "
+        "administrator.",
+        f"deleted:{secrets.token_hex(16)}",
+    )
+
+
+async def send_password_changed_notice(email: str) -> None:
+    when = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    await _enqueue(
+        email,
+        "[CVE Watcher] Your password was changed",
+        f"The password of your CVE Watcher account ({email}) was changed on "
+        f"{when}.\nEvery other session has been signed out.\n\n"
+        "If you did not do this, reset your password now and tell your "
+        "administrator.",
+        f"password:{secrets.token_hex(16)}",
+    )

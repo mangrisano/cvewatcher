@@ -1,52 +1,54 @@
 [project]
 name = "cvewatcher"
-version = "2.14.1"
-description = "A FastAPI-based application for monitoring and tracking CVE (Common Vulnerabilities and Exposures) vulnerabilities for your software assets."
+version = "3.0.0.dev0"
+description = "A Hinoki application for monitoring and tracking CVE (Common Vulnerabilities and Exposures) vulnerabilities for your software assets."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
-    "alembic~=1.20.0",
-    "apscheduler~=3.11.3",
-    "fastapi[standard]~=0.142.2",
-    "httpx~=0.28.1",
-    "packaging~=26.3",
-    "psycopg[binary]~=3.3.6",
-    "pydantic[email]~=2.13.5",
-    "pydantic-settings~=2.15.0",
-    "joserfc~=1.7.5",
+    "hinoki-api==0.1.0rc1",
+    # Fernet: notification secrets already stored by 2.x must stay readable.
     "cryptography~=50.0.1",
-    "redis~=8.1.0",
-    "sqlalchemy~=2.1.1",
-    "uvicorn[standard]~=0.54.0",
     "cvss~=3.6",
+    "packaging~=26.3",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
+# `hinoki dev` reloads on code changes with watchfiles.
+reload = ["watchfiles>=1.0"]
 dev = [
+    { include-group = "reload" },
+    "mypy>=1.14",
     "pytest>=8.0",
+    "pytest-asyncio>=1.0",
     "ruff>=0.5",
-    "pyright>=1.1.400",
 ]
-
-[tool.uv]
-dev-dependencies = [
-    "types-sqlalchemy>=1.4.53.38",
-]
-
-[tool.ruff]
-line-length = 88
-src = ["app", "tests"]
-
-[tool.ruff.lint]
-select = ["E4", "E7", "E9", "F"]
-
-[tool.pyright]
-include = ["app"]
-pythonVersion = "3.13"
-typeCheckingMode = "basic"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+python_files = ["test_*.py"]
+
+[tool.ruff]
+line-length = 88
+src = ["cvewatcher", "tests"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
+# 2.x code re-raises without chaining on purpose (the cause is logged).
+ignore = ["B904"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["cvewatcher"]
+
+[tool.mypy]
+plugins = ["hinoki.mypy_plugin"]
+packages = ["cvewatcher"]
+
+# cvss ships no type information.
+[[tool.mypy.overrides]]
+module = ["cvss", "cvss.*"]
+ignore_missing_imports = true
