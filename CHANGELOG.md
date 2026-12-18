@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Status change on several vulnerabilities.** The vulnerability list has a
   checkbox per row, plus one that selects the whole page; Shift+click selects
   a range. A bar then sets one status on every row selected, with Undo.
+- **Export with the list's filters.** CSV and JSON contain every
+  vulnerability the current search, severity, status, suppressed toggle and
+  asset match, all pages, in the list's order. `GET /findings/export` takes
+  the same filter and order parameters as `GET /findings` (`q`, `severity`,
+  `status`, `asset_id`, `sort`, `order`); without them it exports as before.
 - **The dashboard's URL follows the view**: `#/overview`, `#/assets` or
   `#/findings?…` with the vulnerability list's search, severity, status,
   suppressed toggle, asset, sort and page. Back and forward move between

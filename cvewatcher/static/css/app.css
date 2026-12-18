@@ -219,6 +219,9 @@ button, input, select, textarea { font-family: inherit; }
     transform: translateX(-50%) translateY(0);
 }
 [data-tip]:hover::before { opacity: 1; visibility: visible; }
+/* At the right edge: the tip opens leftwards, its arrow stays under the element. */
+[data-tip-end]::after { left: auto; right: 0; transform: translateY(var(--space-1)); }
+[data-tip-end]:hover::after { transform: translateY(0); }
 
 /* Login */
 .login { min-height: 100vh; display: grid; place-items: center; padding: var(--space-6); }

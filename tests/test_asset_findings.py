@@ -1,5 +1,7 @@
 """Findings of one asset: ``/findings?asset_id=`` and ``/assets/exposure``."""
 
+import json
+
 _CVES = ["CVE-2018-18074", "CVE-2023-32681"]
 
 
@@ -73,3 +75,42 @@ async def test_exposure_counts_each_asset(client):
     assert reply.body == {
         "assets": [{"asset_id": first, "total": 1, "kev": 0, "worst": "UNKNOWN"}]
     }
+
+
+async def test_export_applies_the_list_filters(client):
+    token = await _user(client, "grace")
+    first = await _asset_with(client, token, "requests", _CVES[0])
+    second = await _asset_with(client, token, "flask", _CVES[1])
+    reply = await client.patch(
+        f"/assets/{second}/vulnerabilities/{_CVES[1]}",
+        json={"status": "fixed"},
+        token=token,
+    )
+    assert reply.status == 200, reply.body
+
+    async def exported(query):
+        reply = await client.get(
+            "/findings/export", query="format=json&" + query, token=token
+        )
+        assert reply.status == 200, reply.body
+        return sorted(f["cve_id"] for f in json.loads(reply.raw))
+
+    assert await exported("include_suppressed=true") == _CVES
+    assert await exported(f"asset_id={first}") == [_CVES[0]]
+    assert await exported("include_suppressed=true&status=fixed") == [_CVES[1]]
+    assert await exported("include_suppressed=true&q=flask") == [_CVES[1]]
+    assert await exported("include_suppressed=true&severity=CRITICAL") == []
+
+
+async def test_export_follows_the_list_order(client):
+    token = await _user(client, "grace")
+    await _asset_with(client, token, "requests", _CVES[0])
+    await _asset_with(client, token, "flask", _CVES[1])
+    reply = await client.get(
+        "/findings/export",
+        query="format=csv&sort=asset_name&order=asc",
+        token=token,
+    )
+    assert reply.status == 200, reply.body
+    rows = reply.raw.decode().splitlines()[1:]
+    assert [row.split(",")[1] for row in rows] == ["flask", "requests"]

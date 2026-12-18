@@ -50,7 +50,9 @@ class SeverityFilter(StrEnum):
     UNKNOWN = "UNKNOWN"
 
 
-class SummaryQuery(fastapi.Schema):
+class FilterQuery(fastapi.Schema):
+    """The filters and order of the findings list, shared by its export."""
+
     days: Annotated[
         int, Field(ge=0, le=MAX_DATE_RANGE_DAYS, description="0 = all time")
     ] = 0
@@ -74,6 +76,9 @@ class SummaryQuery(fastapi.Schema):
     asset_id: (
         Annotated[UUID, Field(description="Only this asset's findings")] | None
     ) = None
+
+
+class SummaryQuery(FilterQuery):
     limit: Annotated[int, Field(ge=0, le=500, description="0 = counts only")] = 100
     offset: Annotated[int, Field(ge=0)] = 0
     refresh: Annotated[
@@ -81,10 +86,24 @@ class SummaryQuery(fastapi.Schema):
     ] = False
 
 
-class ExportQuery(fastapi.Schema):
+class ExportQuery(FilterQuery):
+    """Every finding the list's filters match, in its order, not one page."""
+
     format: Annotated[str, Field(max_length=4, pattern="^(json|csv)$")] = "json"
-    days: Annotated[int, Field(ge=0, le=MAX_DATE_RANGE_DAYS)] = 0
-    include_suppressed: bool = False
+
+
+def _filters(query: FilterQuery) -> FindingFilters:
+    search = query.q.strip() if query.q and query.q.strip() else None
+    return FindingFilters(
+        days=query.days,
+        include_suppressed=query.include_suppressed,
+        severity=query.severity.value if query.severity else None,
+        status=query.status.value if query.status else None,
+        search=search,
+        sort=query.sort,
+        descending=query.order == "desc",
+        asset_id=query.asset_id,
+    )
 
 
 _EXPORT_COLUMNS = [
@@ -113,19 +132,8 @@ async def findings_summary(
         assets = await Asset.filter(user_email=user_email)
         await scan_and_alert(CVEMonitoringService(), assets)
 
-    search = query.q.strip() if query.q and query.q.strip() else None
-    filters = FindingFilters(
-        days=query.days,
-        include_suppressed=query.include_suppressed,
-        severity=query.severity.value if query.severity else None,
-        status=query.status.value if query.status else None,
-        search=search,
-        sort=query.sort,
-        descending=query.order == "desc",
-        asset_id=query.asset_id,
-    )
     page = await query_findings(
-        user_email, filters, limit=query.limit, offset=query.offset
+        user_email, _filters(query), limit=query.limit, offset=query.offset
     )
     last_scan, unscanned, total_assets = await scan_state(user_email)
     return FindingsSummary(
@@ -178,10 +186,7 @@ async def set_findings_status(
 async def export_findings(
     query: http.Query[ExportQuery], caller: Caller[User]
 ) -> http.Response:
-    page = await query_findings(
-        caller.user.email,
-        FindingFilters(days=query.days, include_suppressed=query.include_suppressed),
-    )
+    page = await query_findings(caller.user.email, _filters(query))
     if query.format == "csv":
         buffer = io.StringIO()
         writer = csv.DictWriter(

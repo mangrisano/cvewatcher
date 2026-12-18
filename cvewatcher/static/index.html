@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=2">
-    <link rel="stylesheet" href="/static/css/app.css?v=31">
+    <link rel="stylesheet" href="/static/css/app.css?v=32">
 </head>
 
 <body>
@@ -346,8 +346,10 @@
                                 </svg>
                                 Rescan
                             </button>
-                            <button id="exportCsv" class="btn btn--sm">CSV</button>
-                            <button id="exportJson" class="btn btn--sm">JSON</button>
+                            <button id="exportCsv" class="btn btn--sm" data-tip-end
+                                data-tip="Download every vulnerability matching these filters, all pages">CSV</button>
+                            <button id="exportJson" class="btn btn--sm" data-tip-end
+                                data-tip="Download every vulnerability matching these filters, all pages">JSON</button>
                         </div>
                     </div>
                     <div id="findScanInfo" class="section-note muted hidden"></div>
@@ -625,7 +627,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=42"></script>
+    <script src="/static/js/app.js?v=43"></script>
 </body>
 
 </html>

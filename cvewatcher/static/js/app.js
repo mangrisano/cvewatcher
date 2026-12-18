@@ -971,11 +971,10 @@
         $("findSuppressed").checked = forced || suppressedChoice;
     }
 
-    function findingsQuery(refresh) {
+    // The list's filters and order: the page asks for them, and so does the export.
+    function findingsFilterParams() {
         const params = new URLSearchParams({
             include_suppressed: $("findSuppressed").checked || suppressedStatusChosen(),
-            limit: FIND_PAGE,
-            offset: findState.offset,
         });
         const q = ($("findSearch").value || "").trim();
         if (q) params.set("q", q);
@@ -986,6 +985,13 @@
             params.set("sort", findState.sort);
             params.set("order", findState.order);
         }
+        return params;
+    }
+
+    function findingsQuery(refresh) {
+        const params = findingsFilterParams();
+        params.set("limit", FIND_PAGE);
+        params.set("offset", findState.offset);
         if (refresh) params.set("refresh", "true");
         return "/findings?" + params;
     }
@@ -1591,12 +1597,12 @@
         return `<span class="${cls}">${pct}</span>`;
     }
 
+    // Every vulnerability the current filters match, every page, in the list's order.
     async function exportFindings(format) {
-        const inc = $("findSuppressed").checked;
-        const res = await apiFetch(
-            "/findings/export?format=" + format + "&include_suppressed=" + inc
-        );
-        if (!res.ok) {
+        const params = findingsFilterParams();
+        params.set("format", format);
+        const res = await apiFetch("/findings/export?" + params).catch(() => null);
+        if (!res || !res.ok) {
             showToast("Export failed.", { error: true });
             return;
         }
