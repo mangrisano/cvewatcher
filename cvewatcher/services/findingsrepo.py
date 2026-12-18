@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from hinoki import db
+from hinoki import UNSET, Unset, db
 
 from cvewatcher.apps.inventory.models import Asset, AssetCve, Cve
 from cvewatcher.schemas import FindingStatus
@@ -114,9 +114,12 @@ async def close_scan(asset: Asset, scanned_at: datetime) -> None:
 
 
 async def set_status(
-    asset_id: UUID, cve_id: str, status: str, notes: str | None
+    asset_id: UUID, cve_id: str, status: str, notes: str | None | Unset = UNSET
 ) -> AssetCve:
-    """Create or update the triage status of an (asset, CVE) finding."""
+    """Create or update the triage status of an (asset, CVE) finding.
+
+    ``notes`` left ``UNSET`` keeps the stored ones; ``None`` clears them.
+    """
     async with db.atomic():
         link = await AssetCve.aget_or_none(asset_id=asset_id, cve_id=cve_id)
         if link is None:
@@ -129,10 +132,11 @@ async def set_status(
                 cve_id=cve_id,
                 last_seen=datetime.now(UTC),
                 status=status,
-                notes=notes,
+                notes=None if notes is UNSET else notes,
             )
         link.status = status
-        link.notes = notes
+        if notes is not UNSET:
+            link.notes = notes
         link.updated_at = datetime.now(UTC)
         await link.asave()
         return link

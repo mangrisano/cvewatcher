@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=1">
-    <link rel="stylesheet" href="/static/css/app.css?v=26">
+    <link rel="stylesheet" href="/static/css/app.css?v=27">
 </head>
 
 <body>
@@ -359,6 +359,7 @@
                                     <th tabindex="0" data-sort="status" data-tip="Triage status for this finding">Status<span
                                             class="th-arrow"></span></th>
                                     <th>Summary</th>
+                                    <th><span class="visually-hidden">Details</span></th>
                                 </tr>
                             </thead>
                             <tbody id="findingsBody"></tbody>
@@ -516,6 +517,73 @@
                 </form>
             </div>
         </div>
+
+        <!-- Finding detail: the whole record and its triage, beside the list -->
+        <div id="panelBackdrop" class="panel-backdrop hidden"></div>
+        <aside id="findingPanel" class="panel hidden" role="dialog" aria-modal="true"
+            aria-labelledby="panelTitle">
+            <header class="panel__head">
+                <h2 id="panelTitle" class="panel__title" tabindex="-1"></h2>
+                <div class="panel__tools">
+                    <span id="panelPosition" class="panel__position muted"></span>
+                    <button type="button" id="panelPrev" class="icon-btn" aria-label="Previous vulnerability"
+                        data-tip="Previous">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m15 18-6-6 6-6" />
+                        </svg>
+                    </button>
+                    <button type="button" id="panelNext" class="icon-btn" aria-label="Next vulnerability"
+                        data-tip="Next">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m9 18 6-6-6-6" />
+                        </svg>
+                    </button>
+                    <button type="button" id="panelClose" class="modal__close" aria-label="Close">&times;</button>
+                </div>
+            </header>
+            <div class="panel__body">
+                <div id="panelBadges" class="panel__badges"></div>
+                <dl class="panel__facts">
+                    <dt>Asset</dt>
+                    <dd id="panelAsset"></dd>
+                    <dt>Published</dt>
+                    <dd id="panelPublished"></dd>
+                    <dt>Modified</dt>
+                    <dd id="panelModified"></dd>
+                    <dt>Why it matched</dt>
+                    <dd id="panelReason"></dd>
+                </dl>
+                <section class="panel__section">
+                    <h3 class="panel__heading">Summary</h3>
+                    <p id="panelSummary" class="panel__summary"></p>
+                </section>
+                <section class="panel__section">
+                    <h3 class="panel__heading">References</h3>
+                    <ul id="panelLinks" class="panel__links"></ul>
+                </section>
+                <form id="panelForm" class="panel__section form">
+                    <h3 class="panel__heading">Triage</h3>
+                    <label>Status
+                        <select id="panelStatus">
+                            <option value="open">Open</option>
+                            <option value="acknowledged">Acknowledged</option>
+                            <option value="fixed">Fixed</option>
+                            <option value="false_positive">False positive</option>
+                            <option value="accepted_risk">Accepted risk</option>
+                        </select>
+                    </label>
+                    <label>Notes
+                        <textarea id="panelNotes" rows="5" maxlength="10000"
+                            placeholder="Why this status: a ticket, a workaround, who decided&hellip;"></textarea>
+                    </label>
+                    <div class="form__actions">
+                        <button type="submit" id="panelSave" class="btn btn--primary" disabled>Save</button>
+                    </div>
+                </form>
+            </div>
+        </aside>
     </div>
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite">
@@ -523,7 +591,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=36"></script>
+    <script src="/static/js/app.js?v=37"></script>
 </body>
 
 </html>

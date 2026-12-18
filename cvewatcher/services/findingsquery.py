@@ -143,7 +143,7 @@ async def query_findings(
     if limit == 0:
         return page
     sql = (
-        "SELECT l.cve_id AS cve_id, l.status AS status,"
+        "SELECT l.cve_id AS cve_id, l.status AS status, l.notes AS notes,"
         " l.relevance_reason AS relevance_reason,"
         " a.id AS asset_id, a.name AS asset_name, a.version AS asset_version,"
         " a.ecosystem AS asset_ecosystem,"
@@ -267,6 +267,7 @@ def _as_finding(row: dict[str, Any]) -> dict[str, Any]:
         "kev": bool(row["kev"]),
         "epss": row["epss"],
         "status": row["status"] or _OPEN,
+        "notes": row["notes"],
     }
 
 

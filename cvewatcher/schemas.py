@@ -385,6 +385,7 @@ class VulnerabilityResponse(Schema):
     kev: bool = False
     epss: float | None = None
     status: str = "open"
+    notes: str | None = None
 
 
 class AssetVulnerabilitiesResponse(Schema):
@@ -431,8 +432,10 @@ class FindingsSummary(Schema):
 
 
 class FindingStatusUpdate(fastapi.Schema):
+    """Notes left out keep the ones stored; null clears them."""
+
     status: FindingStatus
-    notes: Annotated[str, Field(max_length=10_000)] | None = None
+    notes: Annotated[str, Field(max_length=10_000)] | None | Unset = UNSET
 
 
 class FindingStatusResponse(Schema):

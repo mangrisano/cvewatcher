@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Finding detail panel** in the dashboard. A click on a vulnerability row
+  opens a side panel showing the severity, CVSS, EPSS, KEV, the asset, the
+  dates, why the finding matched, the full summary, and links to the CVE
+  record, NVD, OSV and the CISA KEV catalog. The panel changes the status
+  and edits the triage notes, with Undo. Previous and next move through the
+  current page. Rows that have notes show an icon.
+- `/findings`, `/assets/{id}/vulnerabilities` and `/cves/{id}/vulnerabilities`
+  return each finding's triage `notes`. 2.x stored them but did not return
+  them.
+
+### Fixed
+
+- **A status change cleared the triage notes.** A `PATCH` without `notes`,
+  as sent by the dashboard's status select, saved them as empty. Notes left
+  out are now kept, and `"notes": null` clears them.
+
 ## [3.0.0] - unreleased (spike: port to Hinoki)
 
 ### Changed

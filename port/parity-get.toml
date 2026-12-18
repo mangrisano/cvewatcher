@@ -351,3 +351,27 @@ case = "slash-redirect-assets"
 id = "SLASH-LOCATION"
 reason = "the 307 Location is relative (/assets/); Starlette wrote it absolute from the Host header"
 aspects = ["header"]
+
+[[divergence]]
+case = "findings"
+id = "NOTES"
+reason = "3.0 returns each finding's triage notes (\"notes\"), which 2.x stored but never returned"
+aspects = ["body"]
+
+[[divergence]]
+case = "findings-filtered"
+id = "NOTES"
+reason = "3.0 returns each finding's triage notes (\"notes\"), which 2.x stored but never returned"
+aspects = ["body"]
+
+[[divergence]]
+case = "asset-vulns"
+id = "NOTES"
+reason = "3.0 returns each finding's triage notes (\"notes\"), which 2.x stored but never returned"
+aspects = ["body"]
+
+[[divergence]]
+case = "cves-vulns"
+id = "NOTES"
+reason = "3.0 returns each finding's triage notes (\"notes\"), which 2.x stored but never returned"
+aspects = ["body"]

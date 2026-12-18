@@ -42,6 +42,11 @@
     const TRASH_SVG =
         '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
 
+    const NOTE_SVG =
+        '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>';
+    const CHEVRON_SVG =
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+
     function esc(s) {
         return String(s).replace(
             /[&<>"']/g,
@@ -404,6 +409,7 @@
 
     // --- Section routing ---------------------------------------------------
     function showSection(name) {
+        if (!closePanel()) return;
         if (navIsOpen()) {
             setNavOpen(false);
             $("navToggle").focus();
@@ -894,7 +900,11 @@
         );
     }
 
+    // The page on screen, for the detail panel and its previous/next.
+    let shownFindings = [];
+
     function renderFindings(list) {
+        shownFindings = list;
         updateSortIndicators();
         renderPager(list.length);
         const body = $("findingsBody");
@@ -906,7 +916,7 @@
         $("findingsEmpty").classList.add("hidden");
         $("findingsTableWrap").classList.remove("hidden");
         body.innerHTML = list
-            .map((f) => {
+            .map((f, i) => {
                 const sevU = (f.severity || "UNKNOWN").toUpperCase();
                 const cve = f.cve_url
                     ? `<a href="${esc(f.cve_url)}" target="_blank" rel="noopener">${esc(f.cve_id)}</a>`
@@ -917,15 +927,20 @@
                     (f.asset_ecosystem
                         ? ` <span class="pill pill--eco">${esc(f.asset_ecosystem)}</span>`
                         : "");
-                return `<tr>
+                const flag = f.notes
+                    ? `<span class="note-flag" title="${esc(f.notes)}">${NOTE_SVG}<span class="visually-hidden">Has notes</span></span>`
+                    : "";
+                const selected = panelState && panelKey(f) === panelState.key ? " is-selected" : "";
+                return `<tr data-index="${i}" class="${selected.trim()}">
                     <td class="mono">${cve}</td>
                     <td>${asset}</td>
                     <td><span class="badge-sev ${SEV_CLASS[sevU] || "sev-unknown"}">${esc(sevU)}</span></td>
                     <td>${f.score != null ? esc(f.score) : '<span class="dash">\u2014</span>'}</td>
                     <td>${f.kev ? '<span class="kev-badge">KEV</span>' : '<span class="dash">\u2014</span>'}</td>
                     <td>${f.epss != null ? epssText(f.epss) : '<span class="dash">\u2014</span>'}</td>
-                    <td>${statusSelect(f)}</td>
-                    <td class="cell-summary" title="${esc(f.summary || "")}">${esc(f.summary || "")}</td>
+                    <td><span class="status-cell">${statusSelect(f)}${flag}</span></td>
+                    <td class="cell-summary">${esc(f.summary || "")}</td>
+                    <td class="cell-actions"><button type="button" class="icon-btn" data-detail="${i}" aria-label="Details of ${esc(f.cve_id)}">${CHEVRON_SVG}</button></td>
                 </tr>`;
             })
             .join("");
@@ -933,6 +948,7 @@
             sel.onchange = () =>
                 changeFindingStatus(sel.dataset.asset, sel.dataset.cve, sel);
         });
+        syncPanel();
     }
 
     function statusSelect(f) {
@@ -944,13 +960,15 @@
         return `<select class="status-select${cls}" data-asset="${esc(f.asset_id)}" data-cve="${esc(f.cve_id)}" data-current="${esc(cur)}" aria-label="Triage status of ${esc(f.cve_id)}">${opts}</select>`;
     }
 
-    async function patchFindingStatus(assetId, cveId, status) {
+    // Notes left undefined are not sent: the server keeps the stored ones.
+    async function patchFindingStatus(assetId, cveId, status, notes) {
+        const body = notes === undefined ? { status } : { status, notes };
         const res = await apiFetch(
             "/assets/" + assetId + "/vulnerabilities/" + encodeURIComponent(cveId),
             {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ status }),
+                body: JSON.stringify(body),
             }
         ).catch(() => null);
         return Boolean(res && res.ok);
@@ -977,6 +995,179 @@
                     showToast(`${cveId} is ${STATUS_LABELS[previous] || previous} again.`);
                 } else {
                     showToast(`Could not restore the status of ${cveId}.`, { error: true });
+                }
+                loadFindings();
+            },
+        });
+        loadFindings();
+    }
+
+    // --- Finding detail panel ---------------------------------------------
+    // panelState: the finding shown, its row position when opened and the
+    // element to return focus to. The list may reload underneath (a rescan,
+    // a status that filters the row out): the panel follows the finding by key.
+    let panelState = null;
+    const panelKey = (f) => f.asset_id + "|" + f.cve_id;
+    const panelIsOpen = () => !$("findingPanel").classList.contains("hidden");
+
+    function formatDate(value) {
+        if (!value) return "\u2014";
+        const date = new Date(value);
+        return isNaN(date) ? esc(value) : date.toLocaleDateString(undefined, { dateStyle: "medium" });
+    }
+
+    function panelLinks(f) {
+        const links = [];
+        if (f.cve_url) {
+            links.push([f.cve_url, f.cve_id.startsWith("CVE-") ? "CVE record (cve.org)" : "OSV advisory"]);
+        }
+        if (f.cve_id.startsWith("CVE-")) {
+            links.push([`https://nvd.nist.gov/vuln/detail/${encodeURIComponent(f.cve_id)}`, "NVD"]);
+            links.push([`https://osv.dev/vulnerability/${encodeURIComponent(f.cve_id)}`, "OSV"]);
+        }
+        if (f.kev) {
+            links.push([
+                `https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=${encodeURIComponent(f.cve_id)}`,
+                "CISA Known Exploited Vulnerabilities",
+            ]);
+        }
+        return links
+            .map(([href, label]) => `<li><a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)} \u2197</a></li>`)
+            .join("");
+    }
+
+    function fillPanel(f, { keepForm = false } = {}) {
+        const sevU = (f.severity || "UNKNOWN").toUpperCase();
+        $("panelTitle").textContent = f.cve_id;
+        $("panelBadges").innerHTML =
+            `<span class="badge-sev ${SEV_CLASS[sevU] || "sev-unknown"}">${esc(sevU)}</span>` +
+            (f.kev ? '<span class="kev-badge">KEV</span>' : "") +
+            `<span class="panel__metric">CVSS <strong>${f.score != null ? esc(f.score) : "\u2014"}</strong></span>` +
+            `<span class="panel__metric">EPSS <strong>${f.epss != null ? epssText(f.epss) : "\u2014"}</strong></span>`;
+        $("panelAsset").innerHTML =
+            esc(f.asset_name || "\u2014") +
+            (f.asset_version ? ` <span class="muted">v${esc(f.asset_version)}</span>` : "") +
+            (f.asset_ecosystem ? ` <span class="pill pill--eco">${esc(f.asset_ecosystem)}</span>` : "");
+        $("panelPublished").innerHTML = formatDate(f.publish_date);
+        $("panelModified").innerHTML = formatDate(f.modified_date);
+        $("panelReason").textContent = f.relevance_reason || "\u2014";
+        $("panelSummary").textContent = f.summary || "No summary published yet.";
+        $("panelLinks").innerHTML = panelLinks(f);
+        if (!keepForm) {
+            $("panelStatus").value = f.status || "open";
+            $("panelNotes").value = f.notes || "";
+        }
+        updatePanelDirty();
+    }
+
+    function panelDirty() {
+        if (!panelState) return false;
+        const f = panelState.finding;
+        return (
+            $("panelStatus").value !== (f.status || "open") ||
+            $("panelNotes").value.trim() !== (f.notes || "").trim()
+        );
+    }
+
+    function updatePanelDirty() {
+        $("panelSave").disabled = !panelDirty();
+    }
+
+    // Unsaved changes are lost only if the user agrees.
+    function mayLeavePanel() {
+        return !panelDirty() || confirm("Discard the changes to this vulnerability?");
+    }
+
+    function updatePanelNav() {
+        const at = shownFindings.findIndex((f) => panelKey(f) === panelState.key);
+        const prev = at >= 0 ? at - 1 : panelState.index - 1;
+        const next = at >= 0 ? at + 1 : panelState.index;
+        $("panelPrev").disabled = prev < 0;
+        $("panelNext").disabled = next >= shownFindings.length;
+        $("panelPosition").textContent =
+            at >= 0 ? `${formatCount(findState.offset + at + 1)} of ${formatCount(findState.matched)}` : "";
+        document.querySelectorAll("#findingsBody tr").forEach((tr) => {
+            tr.classList.toggle("is-selected", Number(tr.dataset.index) === at);
+        });
+    }
+
+    function openPanel(index, trigger) {
+        const f = shownFindings[index];
+        if (!f) return;
+        if (panelIsOpen() && !mayLeavePanel()) return;
+        panelState = { key: panelKey(f), index, finding: { ...f }, trigger };
+        fillPanel(panelState.finding);
+        $("findingPanel").classList.remove("hidden");
+        $("panelBackdrop").classList.remove("hidden");
+        updatePanelNav();
+        $("panelTitle").focus();
+    }
+
+    function stepPanel(step) {
+        const at = shownFindings.findIndex((f) => panelKey(f) === panelState.key);
+        const target = at >= 0 ? at + step : step > 0 ? panelState.index : panelState.index - 1;
+        const row = document.querySelector(`#findingsBody [data-detail="${target}"]`);
+        openPanel(target, row || panelState.trigger);
+    }
+
+    // Returns false when the user keeps unsaved changes and the panel stays.
+    function closePanel({ force = false } = {}) {
+        if (!panelIsOpen()) return true;
+        if (!force && !mayLeavePanel()) return false;
+        const key = panelState.key;
+        $("findingPanel").classList.add("hidden");
+        $("panelBackdrop").classList.add("hidden");
+        panelState = null;
+        document.querySelectorAll("#findingsBody tr.is-selected").forEach((tr) => tr.classList.remove("is-selected"));
+        // Back to the row's details button, found again if the list reloaded.
+        const at = shownFindings.findIndex((f) => panelKey(f) === key);
+        const button = at >= 0 && document.querySelector(`#findingsBody [data-detail="${at}"]`);
+        if (button) button.focus();
+        return true;
+    }
+
+    // After the list reloads: follow the finding, keep what the user is typing.
+    function syncPanel() {
+        if (!panelState || !panelIsOpen()) return;
+        const fresh = shownFindings.find((f) => panelKey(f) === panelState.key);
+        if (fresh) {
+            const dirty = panelDirty();
+            panelState.finding = { ...fresh };
+            fillPanel(panelState.finding, { keepForm: dirty });
+        }
+        updatePanelNav();
+    }
+
+    async function savePanel(event) {
+        event.preventDefault();
+        if (!panelState || !panelDirty()) return;
+        const f = panelState.finding;
+        const previous = { status: f.status || "open", notes: f.notes || null };
+        const status = $("panelStatus").value;
+        const notes = $("panelNotes").value.trim() || null;
+        $("panelSave").disabled = true;
+        const ok = await patchFindingStatus(f.asset_id, f.cve_id, status, notes);
+        if (!ok) {
+            updatePanelDirty();
+            showToast(`Could not save ${f.cve_id}.`, { error: true });
+            return;
+        }
+        f.status = status;
+        f.notes = notes;
+        $("panelNotes").value = notes || "";
+        updatePanelDirty();
+        showToast(`${f.cve_id} saved as ${STATUS_LABELS[status] || status}.`, {
+            action: "Undo",
+            onAction: async () => {
+                const restored = await patchFindingStatus(f.asset_id, f.cve_id, previous.status, previous.notes);
+                showToast(
+                    restored ? `${f.cve_id} restored.` : `Could not restore ${f.cve_id}.`,
+                    { error: !restored }
+                );
+                if (restored && panelState && panelState.key === panelKey(f)) {
+                    panelState.finding.status = previous.status;
+                    panelState.finding.notes = previous.notes;
+                    fillPanel(panelState.finding);
                 }
                 loadFindings();
             },
@@ -1388,6 +1579,10 @@
     });
     document.addEventListener("keydown", (event) => {
         if (event.key !== "Escape") return;
+        if (panelIsOpen() && !document.querySelector(".modal-overlay:not(.hidden)")) {
+            closePanel();
+            return;
+        }
         const open = Object.keys(MODAL_CLOSERS).find((id) => !$(id).classList.contains("hidden"));
         if (open) MODAL_CLOSERS[open]();
         else if (!$("userMenu").classList.contains("hidden")) $("userMenu").classList.add("hidden");
@@ -1416,6 +1611,21 @@
     on("overviewRefresh", "click", refreshOverview);
     on("overviewRetry", "click", () => loadOverview());
     on("navToggle", "click", () => setNavOpen(!navIsOpen()));
+    // A row opens its details, unless the click was on its link or select.
+    on("findingsBody", "click", (event) => {
+        const detail = event.target.closest("[data-detail]");
+        if (!detail && event.target.closest("a, select, button, input")) return;
+        const row = event.target.closest("tr[data-index]");
+        if (!row) return;
+        openPanel(Number(row.dataset.index), row.querySelector("[data-detail]"));
+    });
+    on("panelClose", "click", () => closePanel());
+    on("panelBackdrop", "click", () => closePanel());
+    on("panelPrev", "click", () => stepPanel(-1));
+    on("panelNext", "click", () => stepPanel(1));
+    on("panelForm", "submit", savePanel);
+    on("panelStatus", "change", updatePanelDirty);
+    on("panelNotes", "input", updatePanelDirty);
     on("sidebarBackdrop", "click", () => setNavOpen(false));
     // Widening the window past the drawer breakpoint leaves no drawer to close.
     window.matchMedia("(min-width: 901px)").addEventListener("change", (event) => {
