@@ -1,3 +1,7 @@
+# Named outright: the default would be the folder's name, "docker", which
+# other stacks share, and Compose would then mix up their containers.
+name: cvewatcher
+
 x-app: &app
   build:
     context: ..
