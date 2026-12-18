@@ -439,6 +439,63 @@
         return (await res.json()).findings || [];
     }
 
+    // Status counts with the closed findings (fixed, false positive, accepted
+    // risk) too: the summary above leaves them out, as the lists do.
+    async function fetchTriage() {
+        const res = await apiFetch("/findings?include_suppressed=true&limit=0").catch(() => null);
+        if (!res || !res.ok) return null;
+        return (await res.json()).by_status || {};
+    }
+
+    const TRIAGE_ORDER = ["open", "acknowledged", "fixed", "false_positive", "accepted_risk"];
+    const TRIAGE_CLOSED = new Set(["fixed", "false_positive", "accepted_risk"]);
+
+    function renderTriage(byStatus) {
+        const counts = TRIAGE_ORDER.map((k) => [k, byStatus[k] || 0]);
+        const total = counts.reduce((sum, [, n]) => sum + n, 0);
+        if (!total) {
+            $("triageSummary").textContent = "No vulnerabilities to triage.";
+            $("triageBar").innerHTML = "";
+            $("triageLegend").innerHTML = "";
+            return;
+        }
+        const pct = (n) => {
+            const p = (n / total) * 100;
+            return p > 0 && p < 1 ? "<1%" : Math.round(p) + "%";
+        };
+        const triaged = total - (byStatus.open || 0);
+        $("triageSummary").innerHTML =
+            `<strong>${pct(triaged)}</strong>triaged: ${formatCount(triaged)} of ${formatCount(total)} have a status`;
+        const color = (k) => `var(--st-${k.replace("_", "-")})`;
+        $("triageBar").innerHTML = counts
+            .filter(([, n]) => n)
+            .map(([k, n]) => `<span class="triage__seg" style="flex:${n};background:${color(k)}"></span>`)
+            .join("");
+        const row = ([k, n]) => `<li><button type="button" class="triage__row" data-status="${k}">
+                <span class="triage__dot" style="background:${color(k)}"></span>
+                <span>${esc(STATUS_LABELS[k] || k)}</span>
+                <span class="triage__count">${formatCount(n)}</span>
+                <span class="triage__pct">${pct(n)}</span>
+            </button></li>`;
+        const active = counts.filter(([k]) => !TRIAGE_CLOSED.has(k)).map(row).join("");
+        const closed = counts.filter(([k]) => TRIAGE_CLOSED.has(k)).map(row).join("");
+        $("triageLegend").innerHTML =
+            active +
+            '<li class="triage__group" aria-hidden="true">Closed &middot; hidden from the lists</li>' +
+            closed;
+    }
+
+    // Opens the vulnerability list on one status, with the other filters cleared.
+    function showFindingsWithStatus(status) {
+        $("findStatus").value = status;
+        $("findSeverity").value = "";
+        $("findSearch").value = "";
+        syncSuppressedToggle();
+        findState.sort = null;
+        findState.offset = 0;
+        showSection("findings");
+    }
+
     // quiet: refresh in place (after a save in the panel), no loading state.
     async function loadOverview(force = false, { quiet = false } = {}) {
         const btn = $("overviewRefresh");
@@ -451,6 +508,7 @@
         // A failed request must not read as "0 vulnerabilities".
         let summary = null;
         let urgent = null;
+        let triage = null;
         try {
             const url = "/findings?include_suppressed=false&limit=0";
             let res = await apiFetch(url + (force ? "&refresh=true" : ""));
@@ -458,7 +516,7 @@
             if (res.status === 429) res = await apiFetch(url);
             if (res.ok) summary = await res.json();
             // After the counts: a rescan (force) has refreshed the findings.
-            if (summary) urgent = await fetchUrgent();
+            if (summary) [urgent, triage] = await Promise.all([fetchUrgent(), fetchTriage()]);
         } catch (_) {
             /* shown as an error below */
         } finally {
@@ -470,6 +528,7 @@
             return;
         }
         renderOverview(summary);
+        renderTriage(triage || summary.by_status || {});
         renderUrgent(urgent);
         $("overviewGrid").classList.remove("hidden");
     }
@@ -507,7 +566,6 @@
 
     function renderOverview(summary) {
         const bySev = summary.by_severity || {};
-        const byStatus = summary.by_status || {};
         $("statFindings").textContent = formatCount(summary.total);
         $("statKev").textContent = formatCount(summary.kev);
         $("statCritHigh").textContent = formatCount((bySev.CRITICAL || 0) + (bySev.HIGH || 0));
@@ -526,13 +584,6 @@
                 })
                 .join("") || '<span class="muted">No vulnerabilities</span>';
 
-        $("statusChips").innerHTML =
-            Object.entries(byStatus)
-                .map(
-                    ([k, v]) =>
-                        `<span class="chip">${esc(STATUS_LABELS[k] || k)}: ${esc(formatCount(v))}</span>`
-                )
-                .join("") || '<span class="muted">No vulnerabilities</span>';
     }
 
     // --- Assets ------------------------------------------------------------
@@ -1700,14 +1751,10 @@
         const row = event.target.closest("[data-detail]");
         if (row) openPanel("urgent", Number(row.dataset.detail), row);
     });
-    on("urgentAll", "click", () => {
-        $("findStatus").value = "open";
-        $("findSeverity").value = "";
-        $("findSearch").value = "";
-        syncSuppressedToggle();
-        findState.sort = null;
-        findState.offset = 0;
-        showSection("findings");
+    on("urgentAll", "click", () => showFindingsWithStatus("open"));
+    on("triageLegend", "click", (event) => {
+        const row = event.target.closest("[data-status]");
+        if (row) showFindingsWithStatus(row.dataset.status);
     });
     on("panelClose", "click", () => closePanel());
     on("panelBackdrop", "click", () => closePanel());
