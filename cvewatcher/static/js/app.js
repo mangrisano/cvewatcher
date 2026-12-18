@@ -22,7 +22,7 @@
         HIGH: "--sev-high",
         MEDIUM: "--sev-medium",
         LOW: "--sev-low",
-        UNKNOWN: "--text-muted",
+        UNKNOWN: "--sev-unknown",
     };
     const STATUS_LABELS = {
         open: "Open",
@@ -453,7 +453,7 @@
                     const pct = Math.round((bySev[k] / sevTotal) * 100);
                     return `<div class="bar-row">
                         <span class="bar-row__label"><span class="badge-sev ${SEV_CLASS[k]}">${k}</span></span>
-                        <span class="bar"><span class="bar__fill" style="width:${pct}%;background:var(${SEV_VAR[k]})"></span></span>
+                        <span class="bar"><span class="bar__fill${k === "MEDIUM" ? " bar__fill--medium" : ""}" style="width:${pct}%;background:var(${SEV_VAR[k]})"></span></span>
                         <span class="bar-row__count">${formatCount(bySev[k])}</span>
                     </div>`;
                 })

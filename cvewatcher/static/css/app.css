@@ -20,14 +20,30 @@
     --on-accent: #06202a;
     /* Destructive actions; white on it is 6.3:1. */
     --danger: #be123c;
-    --sev-critical: #f43f5e;
-    --sev-critical-bg: rgba(244, 63, 94, 0.14);
-    --sev-high: #fb923c;
-    --sev-high-bg: rgba(251, 146, 60, 0.14);
-    --sev-medium: #facc15;
-    --sev-medium-bg: rgba(250, 204, 21, 0.14);
-    --sev-low: #34d399;
-    --sev-low-bg: rgba(52, 211, 153, 0.14);
+    /* Errors, KEV and other alarms: 5.6:1 or more on their tint and the surfaces. */
+    --danger-text: #fb7185;
+    --danger-bg: rgba(244, 63, 94, 0.14);
+
+    /* Severity: light text on a 16% tint of itself. Each passes 4.5:1 inside
+       its badge, and adjacent levels stay apart for red-green colour blindness
+       (low is blue, not green, which would read as "safe"). */
+    --sev-critical: #fda4af;
+    --sev-critical-bg: rgba(253, 164, 175, 0.16);
+    --sev-critical-fg: #fda4af;
+    --sev-high: #f97316;
+    --sev-high-bg: rgba(249, 115, 22, 0.16);
+    --sev-high-fg: #f97316;
+    --sev-medium: #fef08a;
+    --sev-medium-bg: rgba(254, 240, 138, 0.16);
+    --sev-medium-fg: #fef08a;
+    --sev-low: #93c5fd;
+    --sev-low-bg: rgba(147, 197, 253, 0.16);
+    --sev-low-fg: #93c5fd;
+    --sev-unknown: #9aa4b8;
+    --sev-unknown-bg: var(--surface-2);
+    --sev-unknown-fg: #9aa4b8;
+    /* Badge edge; only light medium needs one, to stand off the background. */
+    --sev-medium-edge: transparent;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
@@ -45,14 +61,30 @@
     --accent-weak: rgba(14, 116, 144, 0.12);
     --on-accent: #ffffff;
     --danger: #be123c;
-    --sev-critical: #e11d48;
-    --sev-critical-bg: rgba(225, 29, 72, 0.10);
-    --sev-high: #ea580c;
-    --sev-high-bg: rgba(234, 88, 12, 0.10);
-    --sev-medium: #ca8a04;
-    --sev-medium-bg: rgba(202, 138, 4, 0.12);
-    --sev-low: #059669;
-    --sev-low-bg: rgba(5, 150, 105, 0.10);
+    /* 5.5:1 or more on its tint and the surfaces. */
+    --danger-text: #be123c;
+    --danger-bg: rgba(190, 18, 60, 0.10);
+
+    /* Severity: solid badges. A tinted badge cannot be both 4.5:1 and
+       distinguishable for colour-blind users on a light background. Text
+       contrast: critical 8.0, high 5.2, medium 10.4, low 6.7, unknown 4.8. */
+    --sev-critical: #9f1239;
+    --sev-critical-bg: #9f1239;
+    --sev-critical-fg: #ffffff;
+    --sev-high: #c2410c;
+    --sev-high-bg: #c2410c;
+    --sev-high-fg: #ffffff;
+    --sev-medium: #facc15;
+    --sev-medium-bg: #facc15;
+    --sev-medium-fg: #1a2233;
+    --sev-low: #1d4ed8;
+    --sev-low-bg: #1d4ed8;
+    --sev-low-fg: #ffffff;
+    --sev-unknown: #64748b;
+    --sev-unknown-bg: #64748b;
+    --sev-unknown-fg: #ffffff;
+    /* Yellow on white is 1.5:1: an amber edge outlines it. */
+    --sev-medium-edge: #a16207;
     --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 8px 24px rgba(16, 24, 40, 0.06);
 }
 
@@ -185,8 +217,8 @@ input {
 }
 input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
 .alert--error {
-    background: var(--sev-critical-bg);
-    color: var(--sev-critical);
+    background: var(--danger-bg);
+    color: var(--danger-text);
     border-radius: var(--radius-sm);
     padding: 8px 12px;
     font-size: 13px;
@@ -322,7 +354,7 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-we
     color: var(--text-muted);
 }
 .stat__value { font-size: 30px; font-weight: 700; margin-top: 6px; }
-.stat--danger .stat__value { color: var(--sev-critical); }
+.stat--danger .stat__value { color: var(--danger-text); }
 /* Stat cards open the matching list. */
 button.stat {
     display: block; width: 100%; text-align: left; color: var(--text);
@@ -361,11 +393,13 @@ button.stat .stat__label, button.stat .stat__value { display: block; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--surface-2); color: var(--text-muted); }
 .badge-sev { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; }
-.sev-critical { background: var(--sev-critical-bg); color: var(--sev-critical); }
-.sev-high { background: var(--sev-high-bg); color: var(--sev-high); }
-.sev-medium { background: var(--sev-medium-bg); color: var(--sev-medium); }
-.sev-low { background: var(--sev-low-bg); color: var(--sev-low); }
-.sev-unknown { background: var(--surface-2); color: var(--text-muted); }
+.sev-critical { background: var(--sev-critical-bg); color: var(--sev-critical-fg); }
+.sev-high { background: var(--sev-high-bg); color: var(--sev-high-fg); }
+.sev-medium { background: var(--sev-medium-bg); color: var(--sev-medium-fg); box-shadow: inset 0 0 0 1px var(--sev-medium-edge); }
+.sev-low { background: var(--sev-low-bg); color: var(--sev-low-fg); }
+.sev-unknown { background: var(--sev-unknown-bg); color: var(--sev-unknown-fg); }
+/* Severity bars: the medium fill gets the same edge as its badge. */
+.bar__fill--medium { box-shadow: inset 0 0 0 1px var(--sev-medium-edge); }
 
 .placeholder {
     display: grid;
@@ -417,8 +451,8 @@ button.stat .stat__label, button.stat .stat__value { display: block; }
 .pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; }
 .pill--eco { background: var(--accent-weak); color: var(--accent); }
 .pill--cpe { background: var(--surface-2); color: var(--text-muted); }
-.kev-badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; line-height: 1; background: var(--sev-critical-bg); color: var(--sev-critical); }
-.epss-strong { color: var(--sev-critical); font-weight: 600; }
+.kev-badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; line-height: 1; background: var(--danger-bg); color: var(--danger-text); }
+.epss-strong { color: var(--danger-text); font-weight: 600; }
 .dash { color: var(--text-muted); }
 
 /* Triage status select */
@@ -435,10 +469,10 @@ button.stat .stat__label, button.stat .stat__value { display: block; }
     border: 1px solid var(--border); background: var(--surface); color: var(--text-muted); cursor: pointer; transition: var(--transition);
 }
 .icon-btn:hover { color: var(--text); border-color: var(--accent); }
-.icon-btn--danger:hover { color: var(--sev-critical); border-color: var(--sev-critical); }
+.icon-btn--danger:hover { color: var(--danger-text); border-color: var(--danger-text); }
 .btn--danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn--danger:hover { filter: brightness(1.1); }
-.menu-item--danger { color: var(--sev-critical); }
+.menu-item--danger { color: var(--danger-text); }
 
 /* Modal */
 .modal-overlay { position: fixed; inset: 0; background: rgba(2, 6, 23, 0.55); display: grid; place-items: center; padding: 20px; z-index: 50; }
