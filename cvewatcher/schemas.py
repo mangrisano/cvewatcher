@@ -446,6 +446,33 @@ class FindingStatusResponse(Schema):
     updated_at: datetime | None = None
 
 
+# CVE ids plus OSV ids (GHSA-…, PYSEC-…, GO-…, RUSTSEC-…); 64 = cves.id column size.
+FINDING_ID_PATTERN = r"^[A-Z][A-Z0-9]{1,15}-[A-Za-z0-9-]+$"
+FINDING_ID_MAX_LENGTH = 64
+# The largest page of GET /findings.
+MAX_BULK_FINDINGS = 500
+
+
+class FindingRef(fastapi.Schema):
+    asset_id: UUID
+    cve_id: Annotated[
+        str, Field(max_length=FINDING_ID_MAX_LENGTH, pattern=FINDING_ID_PATTERN)
+    ]
+
+
+class FindingStatusBulkUpdate(fastapi.Schema):
+    """One status for many findings; their notes are kept."""
+
+    status: FindingStatus
+    findings: Annotated[
+        list[FindingRef], Field(min_length=1, max_length=MAX_BULK_FINDINGS)
+    ]
+
+
+class FindingStatusBulkResponse(Schema):
+    updated: list[FindingStatusResponse]
+
+
 class CVEResponse(Schema):
     cve_id: str
     summary: str | None

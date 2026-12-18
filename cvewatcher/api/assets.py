@@ -17,6 +17,8 @@ from cvewatcher.apps.accounts.models import User
 from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.jobs import scan_later
 from cvewatcher.schemas import (
+    FINDING_ID_MAX_LENGTH,
+    FINDING_ID_PATTERN,
     AssetCreate,
     AssetResponse,
     AssetUpdate,
@@ -39,9 +41,6 @@ from cvewatcher.services.scanning import scan_and_alert
 logger = logging.getLogger(__name__)
 
 assets = RouteGroup(tags=("Assets",), access=signed_in)
-
-# CVE ids plus OSV ids (GHSA-…, PYSEC-…, GO-…, RUSTSEC-…); 64 = cves.id column size.
-_FINDING_ID_PATTERN = r"^[A-Z][A-Z0-9]{1,15}-[A-Za-z0-9-]+$"
 
 # Fields that decide which CVEs match an asset.
 _IDENTITY_FIELDS = ("name", "version", "cpe", "ecosystem")
@@ -80,12 +79,12 @@ class ReportQuery(fastapi.Schema):
     days: Annotated[int, Field(ge=1, le=MAX_DATE_RANGE_DAYS)] = 7
 
 
-_FINDING_ID = re.compile(_FINDING_ID_PATTERN)
+_FINDING_ID = re.compile(FINDING_ID_PATTERN)
 
 
 def _check_finding_id(cve_id: str) -> None:
     """Hinoki enforces no constraint on a path parameter: check it here."""
-    if len(cve_id) > 64 or not _FINDING_ID.match(cve_id):
+    if len(cve_id) > FINDING_ID_MAX_LENGTH or not _FINDING_ID.match(cve_id):
         raise http_error(422, "Invalid finding id")
 
 

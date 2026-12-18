@@ -15,11 +15,19 @@ from typing import Annotated, Literal
 from hinoki import Caller, Field, RouteGroup, http
 from hinoki.porting import fastapi
 
-from cvewatcher.api.common import count_live_lookup
+from cvewatcher.api.common import count_live_lookup, http_error
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.apps.inventory.models import Asset
-from cvewatcher.schemas import FindingsSummary, FindingStatus, VulnerabilityResponse
+from cvewatcher.schemas import (
+    FindingsSummary,
+    FindingStatus,
+    FindingStatusBulkResponse,
+    FindingStatusBulkUpdate,
+    FindingStatusResponse,
+    VulnerabilityResponse,
+)
 from cvewatcher.security import signed_in
+from cvewatcher.services import findingsrepo
 from cvewatcher.services.findingsquery import (
     FindingFilters,
     SortKey,
@@ -128,6 +136,37 @@ async def findings_summary(
         total_assets=total_assets,
         findings=[VulnerabilityResponse(**f) for f in page.findings],
     )
+
+
+@findings.post("/findings/status", atomic=True)
+async def set_findings_status(
+    update: FindingStatusBulkUpdate, caller: Caller[User]
+) -> FindingStatusBulkResponse:
+    """Give many findings one triage status, in one transaction.
+
+    Their notes are kept. If any asset is missing or not the caller's, the
+    answer is 404 and nothing changes.
+    """
+    asset_ids = {ref.asset_id for ref in update.findings}
+    owned = await Asset.filter(
+        id__in=list(asset_ids), user_email=caller.user.email
+    ).acount()
+    if owned != len(asset_ids):
+        raise http_error(404, "Asset not found")
+    updated = []
+    seen = set()
+    for ref in update.findings:
+        if (ref.asset_id, ref.cve_id) in seen:
+            continue
+        seen.add((ref.asset_id, ref.cve_id))
+        link = await findingsrepo.set_status(
+            ref.asset_id, ref.cve_id, update.status.value
+        )
+        # from_model refuses a str column for a StrEnum field: pass it converted.
+        updated.append(
+            FindingStatusResponse.from_model(link, status=FindingStatus(link.status))
+        )
+    return FindingStatusBulkResponse(updated=updated)
 
 
 @findings.get("/findings/export")

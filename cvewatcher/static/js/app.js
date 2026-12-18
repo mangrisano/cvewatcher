@@ -998,15 +998,23 @@
 
     // The page on screen, for the detail panel and its previous/next.
     let shownFindings = [];
+    // Rows ticked for a status change, by panelKey; only rows on this page.
+    const selectedKeys = new Set();
+    let lastChecked = null;
 
     function renderFindings(list) {
         shownFindings = list;
         updateSortIndicators();
         renderPager(list.length);
         const body = $("findingsBody");
+        // Another page, filter or reload: keep only the rows still shown.
+        const onPage = new Set(list.map(panelKey));
+        for (const key of [...selectedKeys]) if (!onPage.has(key)) selectedKeys.delete(key);
+        lastChecked = null;
         if (!list.length) {
             $("findingsEmpty").classList.remove("hidden");
             $("findingsTableWrap").classList.add("hidden");
+            updateBulk();
             return;
         }
         $("findingsEmpty").classList.add("hidden");
@@ -1026,9 +1034,14 @@
                 const flag = f.notes
                     ? `<span class="note-flag" title="${esc(f.notes)}">${NOTE_SVG}<span class="visually-hidden">Has notes</span></span>`
                     : "";
-                const selected =
-                    panelState && panelState.source === "findings" && panelKey(f) === panelState.key ? " is-selected" : "";
-                return `<tr data-index="${i}" class="${selected.trim()}">
+                const classes = [];
+                if (panelState && panelState.source === "findings" && panelKey(f) === panelState.key) {
+                    classes.push("is-selected");
+                }
+                const checked = selectedKeys.has(panelKey(f));
+                if (checked) classes.push("is-checked");
+                return `<tr data-index="${i}" class="${classes.join(" ")}">
+                    <td class="cell-select"><input type="checkbox" data-check="${i}" aria-label="Select ${esc(f.cve_id)} on ${esc(f.asset_name || "")}"${checked ? " checked" : ""}></td>
                     <td class="mono">${cve}</td>
                     <td>${asset}</td>
                     <td><span class="badge-sev ${SEV_CLASS[sevU] || "sev-unknown"}">${esc(sevU)}</span></td>
@@ -1045,7 +1058,93 @@
             sel.onchange = () =>
                 changeFindingStatus(sel.dataset.asset, sel.dataset.cve, sel);
         });
+        updateBulk();
         syncPanel("findings");
+    }
+
+    // --- Several rows at once ----------------------------------------------
+    function updateBulk() {
+        const n = selectedKeys.size;
+        $("bulkBar").classList.toggle("hidden", n === 0);
+        $("bulkCount").textContent = n === 1 ? "1 selected" : `${formatCount(n)} selected`;
+        const all = $("selectPage");
+        all.checked = n > 0 && n === shownFindings.length;
+        all.indeterminate = n > 0 && n < shownFindings.length;
+        document.querySelectorAll("#findingsBody tr[data-index]").forEach((tr) => {
+            const f = shownFindings[Number(tr.dataset.index)];
+            const on = Boolean(f && selectedKeys.has(panelKey(f)));
+            tr.classList.toggle("is-checked", on);
+            const box = tr.querySelector("[data-check]");
+            if (box) box.checked = on;
+        });
+    }
+
+    // Shift+click ticks or unticks every row since the last one clicked.
+    function checkRow(index, on, range) {
+        const from = range && lastChecked !== null ? Math.min(lastChecked, index) : index;
+        const to = range && lastChecked !== null ? Math.max(lastChecked, index) : index;
+        for (let i = from; i <= to; i++) {
+            const key = panelKey(shownFindings[i]);
+            if (on) selectedKeys.add(key);
+            else selectedKeys.delete(key);
+        }
+        lastChecked = index;
+        updateBulk();
+    }
+
+    function selectPage(on) {
+        selectedKeys.clear();
+        if (on) shownFindings.forEach((f) => selectedKeys.add(panelKey(f)));
+        lastChecked = null;
+        updateBulk();
+    }
+
+    async function postStatus(status, list) {
+        const res = await apiFetch("/findings/status", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                status,
+                findings: list.map((f) => ({ asset_id: f.asset_id, cve_id: f.cve_id })),
+            }),
+        }).catch(() => null);
+        return Boolean(res && res.ok);
+    }
+
+    async function applyBulk() {
+        const chosen = shownFindings.filter((f) => selectedKeys.has(panelKey(f)));
+        if (!chosen.length) return;
+        const status = $("bulkStatus").value;
+        const label = STATUS_LABELS[status] || status;
+        const what = chosen.length === 1 ? "1 vulnerability" : `${formatCount(chosen.length)} vulnerabilities`;
+        $("bulkApply").classList.add("is-busy");
+        const ok = await postStatus(status, chosen);
+        $("bulkApply").classList.remove("is-busy");
+        if (!ok) {
+            showToast(`Could not change ${what}. Nothing was changed.`, { error: true });
+            return;
+        }
+        // Undo puts each one back to its own previous status.
+        const before = new Map();
+        for (const f of chosen) {
+            const prev = f.status || "open";
+            if (prev === status) continue;
+            if (!before.has(prev)) before.set(prev, []);
+            before.get(prev).push(f);
+        }
+        showToast(`${what} marked as ${label}.`, {
+            action: "Undo",
+            onAction: async () => {
+                const results = await Promise.all([...before].map(([prev, group]) => postStatus(prev, group)));
+                showToast(
+                    results.every(Boolean) ? `${what} restored.` : "Could not restore every status.",
+                    { error: !results.every(Boolean) }
+                );
+                loadFindings();
+            },
+        });
+        selectedKeys.clear();
+        loadFindings();
     }
 
     function statusSelect(f) {
@@ -1717,7 +1816,7 @@
         else if (navIsOpen()) {
             setNavOpen(false);
             $("navToggle").focus();
-        }
+        } else if (selectedKeys.size) selectPage(false);
     });
     document.addEventListener("click", (e) => {
         const menu = $("userMenu");
@@ -1741,6 +1840,14 @@
     on("navToggle", "click", () => setNavOpen(!navIsOpen()));
     // A row opens its details, unless the click was on its link or select.
     on("findingsBody", "click", (event) => {
+        const box = event.target.closest("[data-check]");
+        const cell = event.target.closest(".cell-select");
+        if (box || cell) {
+            const input = box || cell.querySelector("[data-check]");
+            if (!box) input.checked = !input.checked;
+            checkRow(Number(input.dataset.check), input.checked, event.shiftKey);
+            return;
+        }
         const detail = event.target.closest("[data-detail]");
         if (!detail && event.target.closest("a, select, button, input")) return;
         const row = event.target.closest("tr[data-index]");
@@ -1755,6 +1862,12 @@
     on("triageLegend", "click", (event) => {
         const row = event.target.closest("[data-status]");
         if (row) showFindingsWithStatus(row.dataset.status);
+    });
+    on("selectPage", "change", () => selectPage($("selectPage").checked));
+    on("bulkApply", "click", applyBulk);
+    on("bulkClear", "click", () => {
+        selectPage(false);
+        $("selectPage").focus();
     });
     on("panelClose", "click", () => closePanel());
     on("panelBackdrop", "click", () => closePanel());

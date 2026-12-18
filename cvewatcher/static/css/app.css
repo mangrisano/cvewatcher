@@ -581,6 +581,26 @@ h2.card__title { font-weight: var(--fw-normal); margin-top: 0; }
 #findingsBody tr { cursor: pointer; }
 #findingsBody tr.is-selected td { background: var(--accent-weak); }
 
+/* Several rows at once: a checkbox column and a bar that floats at the bottom */
+.table { --select-w: 40px; }
+/* Exactly --select-w wide: the sticky CVE column starts right after it. */
+.table .cell-select {
+    box-sizing: border-box; width: var(--select-w); min-width: var(--select-w); max-width: var(--select-w);
+    padding: 0 0 0 var(--space-3-5);
+}
+.cell-select input { width: 16px; height: 16px; margin: 0; vertical-align: middle; accent-color: var(--accent); cursor: pointer; }
+#findingsBody tr.is-checked td { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+#findingsBody tr.is-checked.is-selected td { background: var(--accent-weak); }
+.bulk-bar {
+    position: sticky; bottom: var(--space-4); z-index: var(--z-dropdown);
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3);
+    margin-top: var(--space-3); padding: var(--space-2-5) var(--space-4);
+    background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius);
+    box-shadow: var(--shadow-pop);
+}
+.bulk-bar__count { font-weight: var(--fw-semibold); font-size: var(--fs-sm); margin-right: auto; }
+.bulk-bar__field { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-muted); }
+
 /* Row actions */
 .row-actions { display: flex; gap: var(--space-1-5); justify-content: flex-end; }
 /* Edit and delete stay in view when a narrow table scrolls sideways. */
@@ -664,6 +684,11 @@ h2.card__title { font-weight: var(--fw-normal); margin-top: 0; }
     .table th:first-child, .table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
     .table thead th:first-child { background: var(--surface-2); }
     .table tbody tr:hover td:first-child { background: var(--surface-2); }
+    /* With a checkbox column, the CVE beside it stays put too. */
+    .table--select th:nth-child(2), .table--select td:nth-child(2) {
+        position: sticky; left: var(--select-w); z-index: 1; background: var(--surface);
+    }
+    .table--select thead th:nth-child(2) { background: var(--surface-2); }
     .topbar { padding: var(--space-3) var(--space-5); }
     .content { padding: var(--space-5); }
 }

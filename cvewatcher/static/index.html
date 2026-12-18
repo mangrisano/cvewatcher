@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=2">
-    <link rel="stylesheet" href="/static/css/app.css?v=29">
+    <link rel="stylesheet" href="/static/css/app.css?v=30">
 </head>
 
 <body>
@@ -352,9 +352,11 @@
                     <div id="findingsEmpty" class="placeholder hidden">No vulnerabilities match the current filters.
                     </div>
                     <div id="findingsTableWrap" class="table-wrap hidden">
-                        <table class="table">
+                        <table class="table table--select">
                             <thead>
                                 <tr>
+                                    <th class="cell-select"><input type="checkbox" id="selectPage"
+                                            aria-label="Select every vulnerability on this page"></th>
                                     <th tabindex="0" data-sort="cve_id">CVE<span class="th-arrow"></span></th>
                                     <th tabindex="0" data-sort="asset_name">Asset<span class="th-arrow"></span></th>
                                     <th tabindex="0" data-sort="severity">Severity<span class="th-arrow"></span></th>
@@ -374,6 +376,21 @@
                             </thead>
                             <tbody id="findingsBody"></tbody>
                         </table>
+                    </div>
+                    <div id="bulkBar" class="bulk-bar hidden" role="region" aria-label="Change several vulnerabilities">
+                        <span id="bulkCount" class="bulk-bar__count" aria-live="polite"></span>
+                        <label class="bulk-bar__field">
+                            <span>Set status to</span>
+                            <select id="bulkStatus" class="input-sm">
+                                <option value="open">Open</option>
+                                <option value="acknowledged">Acknowledged</option>
+                                <option value="fixed">Fixed</option>
+                                <option value="false_positive">False positive</option>
+                                <option value="accepted_risk">Accepted risk</option>
+                            </select>
+                        </label>
+                        <button type="button" id="bulkApply" class="btn btn--sm btn--primary">Apply</button>
+                        <button type="button" id="bulkClear" class="btn btn--sm btn--ghost">Clear selection</button>
                     </div>
                     <div id="findPager" class="pager hidden">
                         <span id="findRange" class="muted"></span>
@@ -601,7 +618,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=39"></script>
+    <script src="/static/js/app.js?v=40"></script>
 </body>
 
 </html>

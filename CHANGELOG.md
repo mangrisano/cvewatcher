@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   record, NVD, OSV and the CISA KEV catalog. The panel changes the status
   and edits the triage notes, with Undo. Previous and next move through the
   current page. Rows that have notes show an icon.
+- **Status change on several vulnerabilities.** The vulnerability list has a
+  checkbox per row, plus one that selects the whole page; Shift+click selects
+  a range. A bar then sets one status on every row selected, with Undo.
+- `POST /findings/status` sets one triage status on up to 500 findings
+  (`{"status": ..., "findings": [{"asset_id": ..., "cve_id": ...}]}`) in one
+  transaction, keeping their notes. If any asset is missing or belongs to
+  someone else, the answer is 404 and nothing changes.
 - `/findings`, `/assets/{id}/vulnerabilities` and `/cves/{id}/vulnerabilities`
   return each finding's triage `notes`. 2.x stored them but did not return
   them.
