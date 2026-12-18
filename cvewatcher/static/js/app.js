@@ -355,6 +355,7 @@
         localStorage.removeItem(TOKEN_KEY);
         localStorage.removeItem(REFRESH_KEY);
         localStorage.removeItem(EMAIL_KEY);
+        history.replaceState(null, "", location.pathname + location.search);
         setAuthMode("login");
         $("appView").classList.add("hidden");
         $("loginView").classList.remove("hidden");
@@ -367,7 +368,9 @@
         $("userEmail").textContent = email;
         $("userEmailFull").textContent = email;
         $("userAvatar").textContent = initials(email);
-        showSection("overview");
+        const route = readRoute();
+        if (route) applyRoute(route);
+        else showSection("overview", { replace: true });
         loadProfile();
     }
 
@@ -407,9 +410,113 @@
     }
     const navIsOpen = () => $("appView").classList.contains("nav-open");
 
+    // --- The URL: the section shown and the vulnerability list's filters ---
+    // #/overview, #/assets, #/findings?q=&severity=&status=&suppressed=1
+    // &asset=<id>&sort=&order=&page=. Back and forward move between views, and
+    // a copied link opens the same list. (#oidc=, #verify= and #reset= are
+    // read and removed before this runs.)
+    const SECTIONS = ["overview", "assets", "findings"];
+    let currentSection = null;
+    // The next URL change replaces the entry instead of adding one.
+    let replaceRoute = false;
+
+    function routeHash() {
+        if (currentSection !== "findings") return "#/" + currentSection;
+        const p = new URLSearchParams();
+        const q = ($("findSearch").value || "").trim();
+        if (q) p.set("q", q);
+        if ($("findSeverity").value) p.set("severity", $("findSeverity").value);
+        if ($("findStatus").value) p.set("status", $("findStatus").value);
+        if (suppressedChoice && !suppressedStatusChosen()) p.set("suppressed", "1");
+        if (findState.asset) p.set("asset", findState.asset.id);
+        if (findState.sort) {
+            p.set("sort", findState.sort);
+            p.set("order", findState.order);
+        }
+        const page = Math.floor(findState.offset / FIND_PAGE) + 1;
+        if (page > 1) p.set("page", String(page));
+        const query = p.toString();
+        return "#/findings" + (query ? "?" + query : "");
+    }
+
+    function writeRoute() {
+        const replace = replaceRoute;
+        replaceRoute = false;
+        if (!currentSection) return;
+        const hash = routeHash();
+        if (location.hash === hash) return;
+        history[replace ? "replaceState" : "pushState"](null, "", location.pathname + location.search + hash);
+    }
+
+    function readRoute() {
+        const match = location.hash.match(/^#\/([a-z]+)(?:\?(.*))?$/);
+        if (!match || !SECTIONS.includes(match[1])) return null;
+        return { section: match[1], params: new URLSearchParams(match[2] || "") };
+    }
+
+    // A value the select offers, else none: a hand-edited URL cannot break the list.
+    function optionOr(select, value) {
+        return [...$(select).options].some((o) => o.value === value) ? value : "";
+    }
+
+    // The URL is already the one wanted: the entry is replaced, never added.
+    function applyRoute(route) {
+        // Unsaved changes in the panel, kept: put the URL back on this view.
+        if (!closePanel()) {
+            history.pushState(null, "", location.pathname + location.search + routeHash());
+            return;
+        }
+        if (route.section === "findings") {
+            const p = route.params;
+            clearTimeout(findSearchTimer);
+            $("findSearch").value = (p.get("q") || "").slice(0, 100);
+            $("findSeverity").value = optionOr("findSeverity", p.get("severity") || "");
+            $("findStatus").value = optionOr("findStatus", p.get("status") || "");
+            suppressedChoice = p.get("suppressed") === "1";
+            syncSuppressedToggle();
+            const asset = p.get("asset");
+            const known = asset && assets.find((a) => String(a.id) === asset);
+            findState.asset = /^[0-9a-f-]{36}$/i.test(asset || "")
+                ? { id: asset, label: known ? assetLabel(known.name, known.version) : "\u2026" }
+                : null;
+            if (findState.asset && !known) resolveAssetLabel(findState.asset);
+            const sortable = [...document.querySelectorAll("th[data-sort]")].map((th) => th.dataset.sort);
+            findState.sort = sortable.includes(p.get("sort")) ? p.get("sort") : null;
+            findState.order = p.get("order") === "asc" ? "asc" : "desc";
+            const page = parseInt(p.get("page") || "1", 10);
+            findState.offset = page > 1 && page < 100000 ? (page - 1) * FIND_PAGE : 0;
+        }
+        // Normalises the URL in place (an invalid value dropped, say).
+        showSection(route.section, { replace: true });
+    }
+
+    // The chip of an asset opened from a link: its name, asked for.
+    async function resolveAssetLabel(target) {
+        const res = await apiFetch("/assets/" + encodeURIComponent(target.id)).catch(() => null);
+        if (findState.asset !== target) return;
+        if (res && res.ok) {
+            const a = await res.json();
+            target.label = assetLabel(a.name, a.version);
+        } else {
+            target.label = "unknown asset";
+        }
+        renderAssetChip();
+    }
+
+    window.addEventListener("popstate", () => {
+        if ($("appView").classList.contains("hidden")) return;
+        const route = readRoute();
+        if (route) applyRoute(route);
+    });
+
     // --- Section routing ---------------------------------------------------
-    function showSection(name) {
+    // replace: the URL entry is replaced, not added (first load, back/forward).
+    function showSection(name, { replace = false } = {}) {
         if (!closePanel()) return;
+        currentSection = name;
+        if (replace) replaceRoute = true;
+        // findings writes its URL once the filters are applied, in loadFindings.
+        if (name !== "findings") writeRoute();
         if (navIsOpen()) {
             setNavOpen(false);
             $("navToggle").focus();
@@ -899,6 +1006,7 @@
     async function loadFindings(refresh = false, carriedNotice = "") {
         const request = ++findRequest;
         renderAssetChip();
+        if (currentSection === "findings") writeRoute();
         if (refresh) scansRunning++;
         showFindingsLoading();
         $("findingsError").classList.add("hidden");
@@ -938,6 +1046,7 @@
             // The results shrank below this page: go to the last page that exists.
             findState.offset = matched ? Math.floor((matched - 1) / FIND_PAGE) * FIND_PAGE : 0;
             if (matched) {
+                replaceRoute = true;
                 loadFindings(false, notice);
                 return;
             }
@@ -961,9 +1070,13 @@
         loadFindings();
     }
 
+    // Typing replaces the URL entry instead of adding one per pause.
     function searchFindings() {
         clearTimeout(findSearchTimer);
-        findSearchTimer = setTimeout(reloadFindings, 300);
+        findSearchTimer = setTimeout(() => {
+            replaceRoute = true;
+            reloadFindings();
+        }, 300);
     }
 
     function pageFindings(step) {

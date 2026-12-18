@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Status change on several vulnerabilities.** The vulnerability list has a
   checkbox per row, plus one that selects the whole page; Shift+click selects
   a range. A bar then sets one status on every row selected, with Undo.
+- **The dashboard's URL follows the view**: `#/overview`, `#/assets` or
+  `#/findings?…` with the vulnerability list's search, severity, status,
+  suppressed toggle, asset, sort and page. Back and forward move between
+  views and filters, a reload keeps them, and a copied link opens the same
+  list. Typing a search replaces the entry rather than adding one per pause;
+  invalid values in a hand-edited URL are dropped.
 - **From an asset to its vulnerabilities.** The asset list shows each
   asset's active vulnerabilities (worst severity, count, KEV); a click opens
   the vulnerability list filtered on that asset, shown as a chip that clears
