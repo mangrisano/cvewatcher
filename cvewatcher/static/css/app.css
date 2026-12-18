@@ -7,6 +7,7 @@
 }
 
 [data-theme="dark"] {
+    color-scheme: dark;
     --bg: #0b0f19;
     --surface: #121826;
     --surface-2: #1a2233;
@@ -15,6 +16,10 @@
     --text-muted: #9aa4b8;
     --accent: #22d3ee;
     --accent-weak: rgba(34, 211, 238, 0.15);
+    /* Text on an accent background: 9.3:1 on #22d3ee. */
+    --on-accent: #06202a;
+    /* Destructive actions; white on it is 6.3:1. */
+    --danger: #be123c;
     --sev-critical: #f43f5e;
     --sev-critical-bg: rgba(244, 63, 94, 0.14);
     --sev-high: #fb923c;
@@ -27,14 +32,19 @@
 }
 
 [data-theme="light"] {
+    color-scheme: light;
     --bg: #f6f7fb;
     --surface: #ffffff;
     --surface-2: #f1f3f9;
     --border: #e3e7ef;
     --text: #1a2233;
-    --text-muted: #64748b;
-    --accent: #0891b2;
-    --accent-weak: rgba(8, 145, 178, 0.12);
+    /* 5.3:1 on --surface-2, where table headers and chips sit. */
+    --text-muted: #55657e;
+    /* 5.4:1 on white, so links and accent text pass WCAG AA. */
+    --accent: #0e7490;
+    --accent-weak: rgba(14, 116, 144, 0.12);
+    --on-accent: #ffffff;
+    --danger: #be123c;
     --sev-critical: #e11d48;
     --sev-critical-bg: rgba(225, 29, 72, 0.10);
     --sev-high: #ea580c;
@@ -56,6 +66,11 @@ body {
 }
 .hidden { display: none !important; }
 .muted { color: var(--text-muted); }
+/* Form controls use the browser's font unless told otherwise. */
+button, input, select, textarea { font-family: inherit; }
+/* One visible keyboard focus for every control. */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sidebar :focus-visible { outline-color: var(--side-active-text); }
 
 /* Buttons */
 .btn {
@@ -75,7 +90,7 @@ body {
 .btn--primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: #06202a;
+    color: var(--on-accent);
     font-weight: 600;
 }
 .btn--primary:hover { filter: brightness(1.08); }
@@ -223,6 +238,7 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-we
     padding: 10px 12px;
     border-radius: var(--radius-sm);
     color: var(--side-muted);
+    text-decoration: none;
     font-size: 14px;
     font-weight: 500;
     cursor: pointer;
@@ -260,7 +276,7 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-we
 .avatar {
     width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
     display: grid; place-items: center;
-    background: var(--accent); color: #06202a;
+    background: var(--accent); color: var(--on-accent);
     font-size: 12px; font-weight: 700; line-height: 1;
 }
 .usermenu__name { font-size: 13px; color: var(--text-muted); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -307,6 +323,14 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-we
 }
 .stat__value { font-size: 30px; font-weight: 700; margin-top: 6px; }
 .stat--danger .stat__value { color: var(--sev-critical); }
+/* Stat cards open the matching list. */
+button.stat {
+    display: block; width: 100%; text-align: left; color: var(--text);
+    cursor: pointer; transition: var(--transition);
+}
+button.stat:hover { border-color: var(--accent); }
+button.stat .stat__label, button.stat .stat__value { display: block; }
+.stat__value { font-variant-numeric: tabular-nums; }
 
 .cards-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
 .card {
@@ -328,8 +352,9 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-we
 .bar-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .bar-row:last-child { margin-bottom: 0; }
 .bar-row__label { width: 92px; }
-.bar { flex: 1; height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.12); }
-.bar__fill { height: 100%; border-radius: 999px; }
+.bar { display: block; flex: 1; height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.12); }
+/* A span: without display:block its width and height are ignored. */
+.bar__fill { display: block; height: 100%; border-radius: 999px; }
 .bar-row__count { width: 32px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--text-muted); }
 
 /* Chips & badges */
@@ -360,12 +385,13 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-we
 }
 .input-sm:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
 .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); cursor: pointer; }
-.section-note { margin-bottom: 14px; }
+.section-note { margin-bottom: 14px; font-size: 13px; }
+.load-error { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; font-size: 13px; }
 .pager .btn:disabled { opacity: 0.4; pointer-events: none; }
 .pager__pages { display: flex; align-items: center; gap: 4px; }
 .pager__pages .btn { min-width: 32px; justify-content: center; }
-.pager__pages .btn.is-active { background: var(--accent); border-color: var(--accent); color: #fff; pointer-events: none; }
+.pager__pages .btn.is-active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); pointer-events: none; }
 .pager__gap { padding: 0 2px; color: var(--text-muted); }
 
 /* Table */
@@ -376,10 +402,10 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-we
     color: var(--text-muted); font-weight: 600; padding: 12px 14px; border-bottom: 1px solid var(--border);
     background: var(--surface-2); white-space: nowrap;
 }
-.table tbody td { padding: 11px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.table tbody td { padding: 8px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; font-variant-numeric: tabular-nums; }
 .table tbody tr:last-child td { border-bottom: none; }
 .table tbody tr:hover { background: var(--surface-2); }
-.table .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.table .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
 .table a { color: var(--accent); text-decoration: none; }
 .table a:hover { text-decoration: underline; }
 .cell-summary { color: var(--text-muted); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -393,7 +419,7 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-we
 .pill--cpe { background: var(--surface-2); color: var(--text-muted); }
 .kev-badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; line-height: 1; background: var(--sev-critical-bg); color: var(--sev-critical); }
 .epss-strong { color: var(--sev-critical); font-weight: 600; }
-.dash { color: var(--text-muted); opacity: 0.5; }
+.dash { color: var(--text-muted); }
 
 /* Triage status select */
 .status-select {
@@ -410,7 +436,7 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-we
 }
 .icon-btn:hover { color: var(--text); border-color: var(--accent); }
 .icon-btn--danger:hover { color: var(--sev-critical); border-color: var(--sev-critical); }
-.btn--danger { background: var(--sev-critical); border-color: var(--sev-critical); color: #fff; }
+.btn--danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn--danger:hover { filter: brightness(1.1); }
 .menu-item--danger { color: var(--sev-critical); }
 
@@ -437,3 +463,20 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-we
     padding: 8px 12px;
     font-size: 13px;
 }
+
+/* Toast: the outcome of an action, with an optional Undo */
+.toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 14px;
+    max-width: calc(100vw - 32px);
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    border-radius: var(--radius-sm); box-shadow: var(--shadow);
+    padding: 10px 14px; font-size: 13px; z-index: 70;
+}
+.toast--error { border-left-color: var(--danger); }
+.toast__action {
+    background: transparent; border: none; padding: 0;
+    color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.toast__action:hover { text-decoration: underline; }

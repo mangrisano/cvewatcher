@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
-    <link rel="stylesheet" href="/static/css/app.css?v=21">
+    <link rel="stylesheet" href="/static/css/app.css?v=22">
 </head>
 
 <body>
@@ -26,6 +26,8 @@
             <label>Password
                 <input id="loginPassword" type="password" autocomplete="current-password" required>
             </label>
+            <p id="regPasswordHint" class="hint hidden">At least 8 characters, with a lowercase letter, an
+                uppercase letter and a digit.</p>
             <a href="#" id="forgotLink" class="forgot-link hidden">Forgot password?</a>
             <button id="authSubmit" class="btn btn--primary btn--block" type="submit">Sign in</button>
             <div id="oidcBlock" class="oidc-block hidden">
@@ -89,7 +91,7 @@
             </span>
 
             <nav class="nav">
-                <a class="nav__item is-active" data-section="overview">
+                <a href="#" class="nav__item is-active" data-section="overview">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
                         stroke-linejoin="round">
                         <rect x="3" y="3" width="7" height="7" />
@@ -99,7 +101,7 @@
                     </svg>
                     <span>Overview</span>
                 </a>
-                <a class="nav__item" data-section="assets">
+                <a href="#" class="nav__item" data-section="assets">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
                         stroke-linejoin="round">
                         <path
@@ -109,7 +111,7 @@
                     </svg>
                     <span>Assets</span>
                 </a>
-                <a class="nav__item" data-section="findings">
+                <a href="#" class="nav__item" data-section="findings">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
                         stroke-linejoin="round">
                         <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
@@ -203,25 +205,31 @@
                         </div>
                     </div>
                     <div id="overviewLoading" class="muted">Loading security posture&hellip;</div>
+                    <div id="overviewError" class="alert alert--error load-error hidden">
+                        <span>Could not load your security posture.</span>
+                        <button type="button" id="overviewRetry" class="btn btn--sm">Try again</button>
+                    </div>
                     <div id="overviewGrid" class="hidden">
                         <div class="stats">
-                            <div class="stat">
-                                <div class="stat__label">Vulnerabilities</div>
-                                <div id="statFindings" class="stat__value">0</div>
-                            </div>
-                            <div class="stat stat--danger"
+                            <button type="button" class="stat" data-go="findings"
+                                data-tip="Open the vulnerability list">
+                                <span class="stat__label">Vulnerabilities</span>
+                                <span id="statFindings" class="stat__value">0</span>
+                            </button>
+                            <button type="button" class="stat stat--danger" data-go="findings" data-sort-by="kev"
                                 data-tip="Findings in the CISA Known Exploited Vulnerabilities catalog">
-                                <div class="stat__label">KEV &middot; exploited</div>
-                                <div id="statKev" class="stat__value">0</div>
-                            </div>
-                            <div class="stat" data-tip="Open findings rated Critical or High">
-                                <div class="stat__label">Critical + High</div>
-                                <div id="statCritHigh" class="stat__value">0</div>
-                            </div>
-                            <div class="stat">
-                                <div class="stat__label">Assets</div>
-                                <div id="statAssets" class="stat__value">0</div>
-                            </div>
+                                <span class="stat__label">KEV &middot; exploited</span>
+                                <span id="statKev" class="stat__value">0</span>
+                            </button>
+                            <button type="button" class="stat" data-go="findings" data-sort-by="severity"
+                                data-tip="Open findings rated Critical or High">
+                                <span class="stat__label">Critical + High</span>
+                                <span id="statCritHigh" class="stat__value">0</span>
+                            </button>
+                            <button type="button" class="stat" data-go="assets" data-tip="Open your assets">
+                                <span class="stat__label">Assets</span>
+                                <span id="statAssets" class="stat__value">0</span>
+                            </button>
                         </div>
                         <div class="cards-2">
                             <div class="card">
@@ -313,24 +321,28 @@
                     </div>
                     <div id="findScanInfo" class="section-note muted hidden"></div>
                     <div id="findingsLoading" class="muted">Loading vulnerabilities&hellip;</div>
+                    <div id="findingsError" class="alert alert--error load-error hidden">
+                        <span>Could not load the vulnerabilities.</span>
+                        <button type="button" id="findingsRetry" class="btn btn--sm">Try again</button>
+                    </div>
                     <div id="findingsEmpty" class="placeholder hidden">No vulnerabilities match the current filters.
                     </div>
                     <div id="findingsTableWrap" class="table-wrap hidden">
                         <table class="table">
                             <thead>
                                 <tr>
-                                    <th data-sort="cve_id">CVE<span class="th-arrow"></span></th>
-                                    <th data-sort="asset_name">Asset<span class="th-arrow"></span></th>
-                                    <th data-sort="severity">Severity<span class="th-arrow"></span></th>
-                                    <th data-sort="score" data-tip="CVSS base score (0-10)">Score<span
+                                    <th tabindex="0" data-sort="cve_id">CVE<span class="th-arrow"></span></th>
+                                    <th tabindex="0" data-sort="asset_name">Asset<span class="th-arrow"></span></th>
+                                    <th tabindex="0" data-sort="severity">Severity<span class="th-arrow"></span></th>
+                                    <th tabindex="0" data-sort="score" data-tip="CVSS base score (0-10)">Score<span
                                             class="th-arrow"></span></th>
-                                    <th data-sort="kev"
+                                    <th tabindex="0" data-sort="kev"
                                         data-tip="In CISA Known Exploited Vulnerabilities - actively exploited">KEV<span
                                             class="th-arrow"></span></th>
-                                    <th data-sort="epss"
+                                    <th tabindex="0" data-sort="epss"
                                         data-tip="Exploit Prediction Scoring System - probability of exploitation (FIRST.org)">
                                         EPSS<span class="th-arrow"></span></th>
-                                    <th data-sort="status" data-tip="Triage status for this finding">Status<span
+                                    <th tabindex="0" data-sort="status" data-tip="Triage status for this finding">Status<span
                                             class="th-arrow"></span></th>
                                     <th>Summary</th>
                                 </tr>
@@ -492,7 +504,12 @@
         </div>
     </div>
 
-    <script src="/static/js/app.js?v=32"></script>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite">
+        <span id="toastText"></span>
+        <button type="button" id="toastAction" class="toast__action hidden"></button>
+    </div>
+
+    <script src="/static/js/app.js?v=33"></script>
 </body>
 
 </html>

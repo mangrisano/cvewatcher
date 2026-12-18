@@ -58,6 +58,33 @@
         return data.detail || fallback;
     }
 
+    const formatCount = (n) => Number(n || 0).toLocaleString();
+
+    // --- Toast -------------------------------------------------------------
+    // One message at a time, at the bottom of the screen; an optional action
+    // (e.g. Undo) keeps it up for longer.
+    let toastTimer = null;
+    function showToast(text, { error = false, action = null, onAction = null } = {}) {
+        const box = $("toast");
+        const btn = $("toastAction");
+        clearTimeout(toastTimer);
+        $("toastText").textContent = text;
+        box.className = "toast" + (error ? " toast--error" : "");
+        btn.classList.toggle("hidden", !action);
+        btn.textContent = action || "";
+        btn.onclick = action
+            ? () => {
+                  hideToast();
+                  onAction();
+              }
+            : null;
+        toastTimer = setTimeout(hideToast, action ? 8000 : 5000);
+    }
+    function hideToast() {
+        clearTimeout(toastTimer);
+        $("toast").classList.add("hidden");
+    }
+
     // --- Theme -------------------------------------------------------------
     function applyTheme(theme) {
         document.documentElement.setAttribute("data-theme", theme);
@@ -122,7 +149,9 @@
         authMode = mode;
         const register = mode === "register";
         $("usernameField").classList.toggle("hidden", !register);
+        $("regPasswordHint").classList.toggle("hidden", !register);
         $("regUsername").required = register;
+        $("loginPassword").autocomplete = register ? "new-password" : "current-password";
         $("authSubtitle").textContent = register
             ? "Create your CVE Watcher account"
             : "Sign in to your security dashboard";
@@ -381,8 +410,10 @@
         const btn = $("overviewRefresh");
         if (btn) btn.classList.add("is-busy");
         $("overviewLoading").classList.remove("hidden");
+        $("overviewError").classList.add("hidden");
         $("overviewGrid").classList.add("hidden");
-        let summary = { total: 0, kev: 0, by_severity: {}, by_status: {} };
+        // A failed request must not read as "0 vulnerabilities".
+        let summary = null;
         try {
             const url = "/findings?include_suppressed=false&limit=0";
             let res = await apiFetch(url + (force ? "&refresh=true" : ""));
@@ -390,12 +421,16 @@
             if (res.status === 429) res = await apiFetch(url);
             if (res.ok) summary = await res.json();
         } catch (_) {
-            /* best effort */
+            /* shown as an error below */
         } finally {
             if (btn) btn.classList.remove("is-busy");
         }
-        renderOverview(summary);
         $("overviewLoading").classList.add("hidden");
+        if (!summary) {
+            $("overviewError").classList.remove("hidden");
+            return;
+        }
+        renderOverview(summary);
         $("overviewGrid").classList.remove("hidden");
     }
 
@@ -406,10 +441,10 @@
     function renderOverview(summary) {
         const bySev = summary.by_severity || {};
         const byStatus = summary.by_status || {};
-        $("statFindings").textContent = summary.total || 0;
-        $("statKev").textContent = summary.kev || 0;
-        $("statCritHigh").textContent = (bySev.CRITICAL || 0) + (bySev.HIGH || 0);
-        $("statAssets").textContent = summary.total_assets || 0;
+        $("statFindings").textContent = formatCount(summary.total);
+        $("statKev").textContent = formatCount(summary.kev);
+        $("statCritHigh").textContent = formatCount((bySev.CRITICAL || 0) + (bySev.HIGH || 0));
+        $("statAssets").textContent = formatCount(summary.total_assets);
 
         const sevTotal = Object.values(bySev).reduce((a, b) => a + b, 0) || 1;
         $("sevBars").innerHTML =
@@ -419,14 +454,17 @@
                     return `<div class="bar-row">
                         <span class="bar-row__label"><span class="badge-sev ${SEV_CLASS[k]}">${k}</span></span>
                         <span class="bar"><span class="bar__fill" style="width:${pct}%;background:var(${SEV_VAR[k]})"></span></span>
-                        <span class="bar-row__count">${bySev[k]}</span>
+                        <span class="bar-row__count">${formatCount(bySev[k])}</span>
                     </div>`;
                 })
                 .join("") || '<span class="muted">No vulnerabilities</span>';
 
         $("statusChips").innerHTML =
             Object.entries(byStatus)
-                .map(([k, v]) => `<span class="chip">${esc(k)}: ${esc(v)}</span>`)
+                .map(
+                    ([k, v]) =>
+                        `<span class="chip">${esc(STATUS_LABELS[k] || k)}: ${esc(formatCount(v))}</span>`
+                )
                 .join("") || '<span class="muted">No vulnerabilities</span>';
     }
 
@@ -577,6 +615,7 @@
         $("assetCpe").value = editing ? editing.cpe || "" : "";
         $("assetDescription").value = editing ? editing.description || "" : "";
         $("assetModal").classList.remove("hidden");
+        $("assetName").focus();
     }
 
     function closeAssetModal() {
@@ -611,8 +650,19 @@
     }
 
     async function deleteAsset(id) {
-        if (!confirm("Delete this asset?")) return;
-        await apiFetch("/assets/" + id, { method: "DELETE" });
+        const asset = assets.find((a) => a.id === id);
+        const name = asset
+            ? asset.name + (asset.version ? " " + asset.version : "")
+            : "this asset";
+        if (!confirm(`Delete ${name}? Its vulnerabilities and their triage status go with it.`)) {
+            return;
+        }
+        const res = await apiFetch("/assets/" + id, { method: "DELETE" }).catch(() => null);
+        if (!res || !res.ok) {
+            showToast(`Could not delete ${name}.`, { error: true });
+            return;
+        }
+        showToast(`Deleted ${name}.`);
         loadAssets();
     }
 
@@ -622,9 +672,24 @@
     const findState = { offset: 0, matched: 0, sort: null, order: "desc" };
     let findSearchTimer = null;
 
+    // Asking for a suppressed status (fixed, false positive, accepted risk)
+    // implies showing suppressed findings, or the list is always empty.
+    function suppressedStatusChosen() {
+        return SUPPRESSED.has($("findStatus").value);
+    }
+
+    // What the user chose, restored once the status filter no longer forces it.
+    let suppressedChoice = false;
+
+    function syncSuppressedToggle() {
+        const forced = suppressedStatusChosen();
+        $("findSuppressed").disabled = forced;
+        $("findSuppressed").checked = forced || suppressedChoice;
+    }
+
     function findingsQuery(refresh) {
         const params = new URLSearchParams({
-            include_suppressed: $("findSuppressed").checked,
+            include_suppressed: $("findSuppressed").checked || suppressedStatusChosen(),
             limit: FIND_PAGE,
             offset: findState.offset,
         });
@@ -657,7 +722,9 @@
         const request = ++findRequest;
         if (refresh) scansRunning++;
         showFindingsLoading();
-        let data = { findings: [], matched: 0 };
+        $("findingsError").classList.add("hidden");
+        // A failed request must not read as "no vulnerabilities match".
+        let data = null;
         let notice = carriedNotice;
         try {
             let res = await apiFetch(findingsQuery(refresh));
@@ -666,12 +733,25 @@
                 res = await apiFetch(findingsQuery(false));
             }
             if (res.ok) data = await res.json();
+        } catch (_) {
+            /* shown as an error below */
         } finally {
             if (refresh) scansRunning--;
         }
         if (request !== findRequest) {
             // A newer request owns the table; re-read it once the scan is done.
             if (refresh) loadFindings(false, notice);
+            return;
+        }
+        if (!data) {
+            if (scansRunning === 0) {
+                $("findingsLoading").classList.add("hidden");
+                $("findRefresh")?.classList.remove("is-busy");
+            }
+            $("findingsEmpty").classList.add("hidden");
+            $("findingsTableWrap").classList.add("hidden");
+            $("findPager").classList.add("hidden");
+            $("findingsError").classList.remove("hidden");
             return;
         }
         const matched = data.matched || 0;
@@ -845,13 +925,10 @@
             .map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`)
             .join("");
         const cls = SUPPRESSED.has(cur) ? " is-suppressed" : "";
-        return `<select class="status-select${cls}" data-asset="${esc(f.asset_id)}" data-cve="${esc(f.cve_id)}">${opts}</select>`;
+        return `<select class="status-select${cls}" data-asset="${esc(f.asset_id)}" data-cve="${esc(f.cve_id)}" data-current="${esc(cur)}" aria-label="Triage status of ${esc(f.cve_id)}">${opts}</select>`;
     }
 
-    async function changeFindingStatus(assetId, cveId, sel) {
-        if (!assetId) return;
-        const status = sel.value;
-        sel.disabled = true;
+    async function patchFindingStatus(assetId, cveId, status) {
         const res = await apiFetch(
             "/assets/" + assetId + "/vulnerabilities/" + encodeURIComponent(cveId),
             {
@@ -859,10 +936,35 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ status }),
             }
-        );
+        ).catch(() => null);
+        return Boolean(res && res.ok);
+    }
+
+    async function changeFindingStatus(assetId, cveId, sel) {
+        if (!assetId) return;
+        const previous = sel.dataset.current || "open";
+        const status = sel.value;
+        sel.disabled = true;
+        const ok = await patchFindingStatus(assetId, cveId, status);
         sel.disabled = false;
-        if (!res.ok) return;
-        // The new status may move the row out of the current filters.
+        if (!ok) {
+            sel.value = previous;
+            showToast(`Could not change the status of ${cveId}.`, { error: true });
+            return;
+        }
+        // The new status may move the row out of the current filters: say what
+        // happened, and let the user take it back.
+        showToast(`${cveId} marked as ${STATUS_LABELS[status] || status}.`, {
+            action: "Undo",
+            onAction: async () => {
+                if (await patchFindingStatus(assetId, cveId, previous)) {
+                    showToast(`${cveId} is ${STATUS_LABELS[previous] || previous} again.`);
+                } else {
+                    showToast(`Could not restore the status of ${cveId}.`, { error: true });
+                }
+                loadFindings();
+            },
+        });
         loadFindings();
     }
 
@@ -878,7 +980,7 @@
             "/findings/export?format=" + format + "&include_suppressed=" + inc
         );
         if (!res.ok) {
-            alert("Export failed.");
+            showToast("Export failed.", { error: true });
             return;
         }
         const blob = await res.blob();
@@ -905,7 +1007,9 @@
     function renderChannel(channel, configured) {
         $(`notif_${channel}_state`).textContent = configured
             ? "(configured — enter new values to replace it)"
-            : "(not set)";
+            : clearedChannels.has(channel)
+              ? "(will be removed when you save)"
+              : "(not set)";
         $(`notif_${channel}_clear`).classList.toggle("hidden", !configured);
     }
 
@@ -929,8 +1033,11 @@
     async function openNotifications() {
         $("userMenu").classList.add("hidden");
         $("notifMsg").className = "hidden";
-        const res = await apiFetch("/user/notifications");
-        if (!res.ok) return;
+        const res = await apiFetch("/user/notifications").catch(() => null);
+        if (!res || !res.ok) {
+            showToast("Could not load your notification settings.", { error: true });
+            return;
+        }
         fillNotifications(await res.json());
         $("notifModal").classList.remove("hidden");
     }
@@ -1222,13 +1329,52 @@
     applyTheme(localStorage.getItem(THEME_KEY) || "dark");
     checkRegistration();
     document.querySelectorAll(".nav__item").forEach((item) => {
-        item.addEventListener("click", () => showSection(item.dataset.section));
+        item.addEventListener("click", (event) => {
+            event.preventDefault();
+            showSection(item.dataset.section);
+        });
     });
     document.querySelectorAll("#themeSegment [data-theme-set]").forEach((b) => {
         b.addEventListener("click", () => setTheme(b.dataset.themeSet));
     });
     document.querySelectorAll("#section-findings th[data-sort]").forEach((th) => {
         th.addEventListener("click", () => sortFindingsBy(th.dataset.sort));
+        th.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                sortFindingsBy(th.dataset.sort);
+            }
+        });
+    });
+    // Overview cards open the matching list, sorted to put it first.
+    document.querySelectorAll("#section-overview [data-go]").forEach((card) => {
+        card.addEventListener("click", () => {
+            if (card.dataset.sortBy) {
+                findState.sort = card.dataset.sortBy;
+                findState.order = "desc";
+                findState.offset = 0;
+            }
+            showSection(card.dataset.go);
+        });
+    });
+
+    // Modals close with Escape or a click on the backdrop.
+    const MODAL_CLOSERS = {
+        assetModal: closeAssetModal,
+        notifModal: closeNotifications,
+        pwdModal: closePassword,
+        deleteModal: closeDeleteAccount,
+    };
+    Object.entries(MODAL_CLOSERS).forEach(([id, close]) => {
+        $(id).addEventListener("mousedown", (event) => {
+            if (event.target === event.currentTarget) close();
+        });
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        const open = Object.keys(MODAL_CLOSERS).find((id) => !$(id).classList.contains("hidden"));
+        if (open) MODAL_CLOSERS[open]();
+        else if (!$("userMenu").classList.contains("hidden")) $("userMenu").classList.add("hidden");
     });
     document.addEventListener("click", (e) => {
         const menu = $("userMenu");
@@ -1248,14 +1394,22 @@
     on("userMenuBtn", "click", toggleUserMenu);
     on("logoutBtn", "click", () => logout());
     on("overviewRefresh", "click", refreshOverview);
+    on("overviewRetry", "click", () => loadOverview());
+    on("findingsRetry", "click", () => loadFindings());
     on("assetFilter", "input", renderAssets);
     on("assetAddBtn", "click", () => openAssetModal());
     on("sbomImportBtn", "click", () => $("sbomFile").click());
     on("sbomFile", "change", importSbom);
     on("findSearch", "input", searchFindings);
     on("findSeverity", "change", reloadFindings);
-    on("findStatus", "change", reloadFindings);
-    on("findSuppressed", "change", reloadFindings);
+    on("findStatus", "change", () => {
+        syncSuppressedToggle();
+        reloadFindings();
+    });
+    on("findSuppressed", "change", () => {
+        suppressedChoice = $("findSuppressed").checked;
+        reloadFindings();
+    });
     on("findRefresh", "click", refreshFindings);
     on("findPrev", "click", () => pageFindings(-1));
     on("findNext", "click", () => pageFindings(1));
