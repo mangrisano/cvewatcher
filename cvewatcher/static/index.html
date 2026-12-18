@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=2">
-    <link rel="stylesheet" href="/static/css/app.css?v=30">
+    <link rel="stylesheet" href="/static/css/app.css?v=31">
 </head>
 
 <body>
@@ -291,6 +291,8 @@
                                 <tr>
                                     <th>Name</th>
                                     <th>Version</th>
+                                    <th data-tip="Active vulnerabilities: worst severity, how many, how many in KEV">
+                                        Vulnerabilities</th>
                                     <th data-tip="Package ecosystem (enables OSV.dev matching)">Ecosystem</th>
                                     <th data-tip="How CVEs are matched: by CPE identifier or product-name keyword">
                                         Matching</th>
@@ -324,6 +326,11 @@
                                 <option value="false_positive">False positive</option>
                                 <option value="accepted_risk">Accepted risk</option>
                             </select>
+                            <span id="findAssetChip" class="filter-chip hidden">
+                                <span>Asset: <strong id="findAssetName"></strong></span>
+                                <button type="button" id="findAssetClear" class="filter-chip__clear"
+                                    aria-label="Show the vulnerabilities of every asset">&times;</button>
+                            </span>
                             <label class="check"
                                 data-tip="Show findings marked fixed, false positive or accepted risk"><input
                                     type="checkbox" id="findSuppressed"> include
@@ -618,7 +625,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=40"></script>
+    <script src="/static/js/app.js?v=41"></script>
 </body>
 
 </html>

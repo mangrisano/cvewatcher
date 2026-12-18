@@ -169,6 +169,30 @@ async def query_findings(
     return page
 
 
+async def exposure_by_asset(user_email: str) -> dict[UUID, dict[str, Any]]:
+    """Per asset with active findings: how many, how many in KEV, the worst band."""
+    active = _active(user_email, _NO_FILTERS)
+    rows = await _fetch(
+        "SELECT l.asset_id AS asset_id, c.severity AS severity, c.kev AS kev,"
+        f" COUNT(*) AS n{_FROM}{active.sql}"
+        " GROUP BY l.asset_id, c.severity, c.kev",
+        active.params,
+    )
+    exposure: dict[UUID, dict[str, Any]] = {}
+    for row in rows:
+        entry = exposure.setdefault(
+            _uuid(row["asset_id"]), {"total": 0, "kev": 0, "worst": "UNKNOWN"}
+        )
+        count = int(row["n"])
+        entry["total"] += count
+        if row["kev"]:
+            entry["kev"] += count
+        band = severity_band(row["severity"])
+        if band_rank(band) > band_rank(entry["worst"]):
+            entry["worst"] = band
+    return exposure
+
+
 async def scan_state(user_email: str) -> tuple[datetime | None, int, int]:
     """Last full scan of the user's assets, how many never had one, and the total."""
     rows = await _fetch(

@@ -487,6 +487,7 @@
 
     // Opens the vulnerability list on one status, with the other filters cleared.
     function showFindingsWithStatus(status) {
+        clearAssetFilter();
         $("findStatus").value = status;
         $("findSeverity").value = "";
         $("findSearch").value = "";
@@ -603,11 +604,63 @@
         }
     }
 
+    // Active findings per asset (count, KEV, worst severity); null if unknown.
+    let exposureById = null;
+
+    async function fetchExposure() {
+        const res = await apiFetch("/assets/exposure").catch(() => null);
+        if (!res || !res.ok) return null;
+        const data = await res.json();
+        return new Map((data.assets || []).map((e) => [String(e.asset_id), e]));
+    }
+
+    function assetLabel(name, version) {
+        return (name || "") + (version ? ` v${version}` : "");
+    }
+
+    function exposureCell(a) {
+        if (!exposureById) return '<span class="dash">\u2014</span>';
+        const e = exposureById.get(String(a.id));
+        if (!e) return '<span class="exposure__none">None</span>';
+        const sevU = (e.worst || "UNKNOWN").toUpperCase();
+        const what = e.total === 1 ? "1 vulnerability" : `${formatCount(e.total)} vulnerabilities`;
+        return `<button type="button" class="exposure" data-findings="${esc(a.id)}" aria-label="${esc(what)} on ${esc(assetLabel(a.name, a.version))}, worst ${esc(sevU)}${e.kev ? `, ${e.kev} in KEV` : ""}">
+            <span class="badge-sev ${SEV_CLASS[sevU] || "sev-unknown"}">${esc(sevU)}</span>
+            <span class="exposure__count">${formatCount(e.total)}</span>
+            ${e.kev ? `<span class="kev-badge">KEV ${formatCount(e.kev)}</span>` : ""}
+        </button>`;
+    }
+
+    // The vulnerability list narrowed to one asset, other filters cleared.
+    function showAssetFindings(id, label) {
+        if (!closePanel()) return;
+        findState.asset = { id: String(id), label };
+        $("findStatus").value = "";
+        $("findSeverity").value = "";
+        $("findSearch").value = "";
+        syncSuppressedToggle();
+        findState.sort = null;
+        findState.offset = 0;
+        showSection("findings");
+    }
+
+    function clearAssetFilter() {
+        findState.asset = null;
+        findState.offset = 0;
+    }
+
+    function renderAssetChip() {
+        $("findAssetChip").classList.toggle("hidden", !findState.asset);
+        $("findAssetName").textContent = findState.asset ? findState.asset.label : "";
+    }
+
     async function loadAssets() {
         $("assetsLoading").classList.remove("hidden");
         $("assetsTableWrap").classList.add("hidden");
         $("assetsEmpty").classList.add("hidden");
-        assets = await fetchAllAssets();
+        const [list, exposure] = await Promise.all([fetchAllAssets(), fetchExposure()]);
+        assets = list;
+        exposureById = exposure;
         $("assetsLoading").classList.add("hidden");
         renderAssets();
     }
@@ -687,6 +740,7 @@
                 return `<tr>
                     <td class="mono">${esc(a.name)}</td>
                     <td>${a.version ? esc(a.version) : '<span class="dash">\u2014</span>'}</td>
+                    <td>${exposureCell(a)}</td>
                     <td>${eco}</td>
                     <td>${match}</td>
                     <td class="cell-summary">${a.description ? esc(a.description) : '<span class="dash">\u2014</span>'}</td>
@@ -702,6 +756,10 @@
         });
         body.querySelectorAll("[data-del]").forEach((b) => {
             b.onclick = () => deleteAsset(b.dataset.del);
+        });
+        body.querySelectorAll("[data-findings]").forEach((b) => {
+            const a = assets.find((x) => String(x.id) === b.dataset.findings);
+            b.onclick = () => showAssetFindings(b.dataset.findings, assetLabel(a && a.name, a && a.version));
         });
     }
 
@@ -787,7 +845,8 @@
     // --- Findings ----------------------------------------------------------
     // The server filters, sorts and pages: the browser holds one page only.
     const FIND_PAGE = 50;
-    const findState = { offset: 0, matched: 0, sort: null, order: "desc" };
+    // asset: { id, label } when the list shows one asset's findings.
+    const findState = { offset: 0, matched: 0, sort: null, order: "desc", asset: null };
     let findSearchTimer = null;
 
     // Asking for a suppressed status (fixed, false positive, accepted risk)
@@ -815,6 +874,7 @@
         if (q) params.set("q", q);
         if ($("findSeverity").value) params.set("severity", $("findSeverity").value);
         if ($("findStatus").value) params.set("status", $("findStatus").value);
+        if (findState.asset) params.set("asset_id", findState.asset.id);
         if (findState.sort) {
             params.set("sort", findState.sort);
             params.set("order", findState.order);
@@ -838,6 +898,7 @@
 
     async function loadFindings(refresh = false, carriedNotice = "") {
         const request = ++findRequest;
+        renderAssetChip();
         if (refresh) scansRunning++;
         showFindingsLoading();
         $("findingsError").classList.add("hidden");
@@ -1263,6 +1324,15 @@
             esc(f.asset_name || "\u2014") +
             (f.asset_version ? ` <span class="muted">v${esc(f.asset_version)}</span>` : "") +
             (f.asset_ecosystem ? ` <span class="pill pill--eco">${esc(f.asset_ecosystem)}</span>` : "");
+        const filtered = findState.asset && findState.asset.id === String(f.asset_id);
+        if (f.asset_id && !(filtered && panelState && panelState.source === "findings")) {
+            $("panelAsset").insertAdjacentHTML(
+                "beforeend",
+                '<button type="button" id="panelAssetFindings" class="link-btn link-btn--inline">All its vulnerabilities &rsaquo;</button>'
+            );
+            $("panelAssetFindings").onclick = () =>
+                showAssetFindings(f.asset_id, assetLabel(f.asset_name, f.asset_version));
+        }
         $("panelPublished").innerHTML = formatDate(f.publish_date);
         $("panelModified").innerHTML = formatDate(f.modified_date);
         $("panelReason").textContent = f.relevance_reason || "\u2014";
@@ -1783,6 +1853,8 @@
     // Overview cards open the matching list, sorted to put it first.
     document.querySelectorAll("#section-overview [data-go]").forEach((card) => {
         card.addEventListener("click", () => {
+            // The overview counts every asset: so does the list it opens.
+            if (card.dataset.go === "findings") clearAssetFilter();
             if (card.dataset.sortBy) {
                 findState.sort = card.dataset.sortBy;
                 findState.order = "desc";
@@ -1882,6 +1954,11 @@
         if (event.matches) setNavOpen(false);
     });
     on("findingsRetry", "click", () => loadFindings());
+    on("findAssetClear", "click", () => {
+        clearAssetFilter();
+        loadFindings();
+        $("findSearch").focus();
+    });
     on("assetFilter", "input", renderAssets);
     on("assetAddBtn", "click", () => openAssetModal());
     on("sbomImportBtn", "click", () => $("sbomFile").click());

@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Status change on several vulnerabilities.** The vulnerability list has a
   checkbox per row, plus one that selects the whole page; Shift+click selects
   a range. A bar then sets one status on every row selected, with Undo.
+- **From an asset to its vulnerabilities.** The asset list shows each
+  asset's active vulnerabilities (worst severity, count, KEV); a click opens
+  the vulnerability list filtered on that asset, shown as a chip that clears
+  it. The detail panel links to the other vulnerabilities of the same asset.
+- `GET /findings?asset_id=` limits the findings, and their counts, to one
+  asset. `GET /assets/exposure` returns, per asset with active findings,
+  their count, how many are in KEV and the worst severity.
 - `POST /findings/status` sets one triage status on up to 500 findings
   (`{"status": ..., "findings": [{"asset_id": ..., "cve_id": ...}]}`) in one
   transaction, keeping their notes. If any asset is missing or belongs to

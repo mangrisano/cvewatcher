@@ -20,6 +20,8 @@ from cvewatcher.schemas import (
     FINDING_ID_MAX_LENGTH,
     FINDING_ID_PATTERN,
     AssetCreate,
+    AssetExposure,
+    AssetExposureResponse,
     AssetResponse,
     AssetUpdate,
     AssetVulnerabilitiesResponse,
@@ -31,7 +33,11 @@ from cvewatcher.schemas import (
 )
 from cvewatcher.security import signed_in
 from cvewatcher.services import findingsrepo
-from cvewatcher.services.findingsquery import FindingFilters, query_findings
+from cvewatcher.services.findingsquery import (
+    FindingFilters,
+    exposure_by_asset,
+    query_findings,
+)
 from cvewatcher.services.monitoring import CVEMonitoringService
 from cvewatcher.services.nvd import MAX_DATE_RANGE_DAYS
 from cvewatcher.services.osv import OSV_ECOSYSTEMS
@@ -207,6 +213,20 @@ async def get_my_assets(
 async def list_ecosystems() -> list[str]:
     """OSV.dev ecosystem names; distributions take a release suffix (Debian:13)."""
     return sorted(OSV_ECOSYSTEMS, key=str.lower)
+
+
+@assets.get("/assets/exposure")
+async def asset_exposure(caller: Caller[User]) -> AssetExposureResponse:
+    """Active findings per asset, for the asset list: count, KEV, worst severity."""
+    exposure = await exposure_by_asset(caller.user.email)
+    return AssetExposureResponse(
+        assets=[
+            AssetExposure(asset_id=asset_id, **counts)
+            for asset_id, counts in sorted(
+                exposure.items(), key=lambda item: str(item[0])
+            )
+        ]
+    )
 
 
 @assets.get("/assets/{asset_id}")

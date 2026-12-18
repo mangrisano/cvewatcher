@@ -11,6 +11,7 @@ import io
 import json
 from enum import StrEnum
 from typing import Annotated, Literal
+from uuid import UUID
 
 from hinoki import Caller, Field, RouteGroup, http
 from hinoki.porting import fastapi
@@ -70,6 +71,9 @@ class SummaryQuery(fastapi.Schema):
         | None
     ) = None
     order: Literal["asc", "desc"] = "desc"
+    asset_id: (
+        Annotated[UUID, Field(description="Only this asset's findings")] | None
+    ) = None
     limit: Annotated[int, Field(ge=0, le=500, description="0 = counts only")] = 100
     offset: Annotated[int, Field(ge=0)] = 0
     refresh: Annotated[
@@ -118,6 +122,7 @@ async def findings_summary(
         search=search,
         sort=query.sort,
         descending=query.order == "desc",
+        asset_id=query.asset_id,
     )
     page = await query_findings(
         user_email, filters, limit=query.limit, offset=query.offset

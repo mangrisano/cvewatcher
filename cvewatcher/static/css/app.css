@@ -581,6 +581,30 @@ h2.card__title { font-weight: var(--fw-normal); margin-top: 0; }
 #findingsBody tr { cursor: pointer; }
 #findingsBody tr.is-selected td { background: var(--accent-weak); }
 
+/* Asset to vulnerabilities: the count in the asset list, the filter chip */
+.exposure {
+    display: inline-flex; align-items: center; gap: var(--space-2);
+    padding: var(--space-1) var(--space-2); margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
+    background: none; border: 0; border-radius: var(--radius-xs);
+    color: var(--text); font-size: var(--fs-sm); white-space: nowrap; cursor: pointer;
+}
+.exposure:hover { background: var(--accent-weak); }
+.exposure__count { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.exposure__none { color: var(--text-muted); font-size: var(--fs-sm); }
+.filter-chip {
+    display: inline-flex; align-items: center; gap: var(--space-1);
+    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2-5);
+    border: 1px solid var(--accent); border-radius: var(--radius-full);
+    background: var(--accent-weak); color: var(--text); font-size: var(--fs-sm); white-space: nowrap;
+}
+.filter-chip__clear {
+    display: grid; place-items: center; width: 22px; height: 22px;
+    border: 0; border-radius: var(--radius-full); background: none;
+    color: var(--text-muted); font-size: var(--fs-lg); line-height: var(--lh-tight); cursor: pointer;
+}
+.filter-chip__clear:hover { background: var(--surface-2); color: var(--text); }
+.link-btn--inline { margin-left: var(--space-2); font-size: var(--fs-xs); }
+
 /* Several rows at once: a checkbox column and a bar that floats at the bottom */
 .table { --select-w: 40px; }
 /* Exactly --select-w wide: the sticky CVE column starts right after it. */

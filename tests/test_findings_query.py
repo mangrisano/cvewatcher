@@ -112,3 +112,15 @@ async def test_scan_state(database) -> None:
     await asset.asave()
     last, unscanned, total = await fq.scan_state(EMAIL)
     assert (last, unscanned, total) == (when, 1, 2)
+
+
+async def test_exposure_by_asset(database) -> None:
+    asset = await _seed()
+    exposure = await fq.exposure_by_asset(EMAIL)
+    flask = next(a for a in await Asset.filter(user_email=EMAIL) if a.name == "flask")
+    # Suppressed findings (the false positive) do not count.
+    assert exposure == {
+        asset.id: {"total": 2, "kev": 1, "worst": "HIGH"},
+        flask.id: {"total": 1, "kev": 0, "worst": "CRITICAL"},
+    }
+    assert await fq.exposure_by_asset("nobody@example.com") == {}

@@ -358,6 +358,21 @@ class AssetResponse(Schema):
     created_at: datetime | None
 
 
+class AssetExposure(Schema):
+    """An asset's active findings (suppressed ones left out)."""
+
+    asset_id: UUID
+    total: int
+    kev: int
+    worst: Annotated[str, Field(description="Worst severity band, UNKNOWN if none")]
+
+
+class AssetExposureResponse(Schema):
+    """Only the assets with at least one active finding."""
+
+    assets: list[AssetExposure]
+
+
 class SbomImportResponse(Schema):
     project: str | None = None
     created: int
