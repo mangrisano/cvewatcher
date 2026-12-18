@@ -19,7 +19,7 @@ worker: ## Run background jobs (scans, monitoring and digest cycles)
 	PATH="$$HOME/.local/bin:$$PATH" uv run python -m cvewatcher.worker
 
 mail-worker: ## Deliver queued emails
-	PATH="$$HOME/.local/bin:$$PATH" uv run hinoki mail worker
+	PATH="$$HOME/.local/bin:$$PATH" uv run python -m cvewatcher.mailworker
 
 migrate: ## Apply database migrations
 	PATH="$$HOME/.local/bin:$$PATH" uv run python -m cvewatcher.migrate

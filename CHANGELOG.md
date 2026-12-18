@@ -20,8 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`python -m cvewatcher.migrate`: `hinoki migrations apply`, plus the reason
   when a migration fails). Scans of new assets and the monitoring and
   digest cycles run in the job worker (`python -m cvewatcher.worker`). Account
-  emails are queued in the database and sent by `hinoki mail worker`, so a
-  slow SMTP relay no longer delays the answer.
+  emails are queued in the database and sent by the mail worker
+  (`python -m cvewatcher.mailworker`: `hinoki mail worker`, exiting cleanly
+  without SMTP), so a slow SMTP relay no longer delays the answer. Compose
+  always starts the mail worker. Both workers poll their queue every 2 seconds
+  when idle, not Hinoki's 0.25.
 - **Settings** are `CVEWATCHER_<NAME>` (`CVEWATCHER_DATABASE__URL`,
   `CVEWATCHER_LOGGING__LEVEL`, `CVEWATCHER_SERVER__TRUSTED_PROXIES`, ...).
   The 2.x names are still read, with a warning that lists them.

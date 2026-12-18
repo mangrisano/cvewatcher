@@ -29,7 +29,9 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--queues", default="default")
     parser.add_argument("--concurrency", type=int, default=8)
-    parser.add_argument("--poll-interval", type=float, default=0.25)
+    # Hinoki polls every 0.25 s; the jobs here run every few hours, so an idle
+    # worker checks the queue every 2 s and spares the database 8 times the queries.
+    parser.add_argument("--poll-interval", type=float, default=2.0)
     parser.add_argument("--shutdown-timeout", type=float, default=15.0)
     return parser.parse_args(argv)
 

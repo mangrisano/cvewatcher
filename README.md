@@ -396,7 +396,10 @@ process:
 | migrations | `python -m cvewatcher.migrate` | Once per deployment, before the rest starts |
 | web | `hinoki serve` (the image's default) | The API and the dashboard |
 | job worker | `python -m cvewatcher.worker` | Scans of new assets, the monitoring and the digest cycles |
-| mail worker | `hinoki mail worker` | Password reset, verification and account emails (only with SMTP) |
+| mail worker | `python -m cvewatcher.mailworker` | Password reset, verification and account emails (exits at once without SMTP) |
+
+Both workers check their queue every 2 seconds when idle (Hinoki's default is
+0.25); pass `--poll-interval` to change it.
 
 The web server no longer applies migrations or runs the scheduler at startup.
 
@@ -407,13 +410,14 @@ first). It reads configuration from `.env` in the repo root — copy
 `.env.example` to `.env` before the first run.
 
 ```bash
-docker compose -f docker/docker-compose.yml up --build -d   # migrate, then start app + worker + database
+docker compose -f docker/docker-compose.yml up --build -d   # migrate, then start app + workers + database
 docker compose -f docker/docker-compose.yml logs -f app     # follow the application logs
 docker compose -f docker/docker-compose.yml down            # stop and remove the stack
 ```
 
-Add `--profile email` to `up` to start the mail worker as well, and
-`--profile oidc` to also start a development Keycloak for trying
+The mail worker always starts; without SMTP it exits at once, as there is
+nothing to deliver. Add `--profile oidc` to `up` to also start a development
+Keycloak for trying
 single sign-on (see
 [Authentication & Access Control](#authentication--access-control)).
 

@@ -45,12 +45,11 @@ services:
     command: ["python", "-m", "cvewatcher.worker"]
 
   # Queued emails (password reset, verification, account notices).
-  # Only needed when NOTIFY_EMAIL_HOST is set.
+  # Without SMTP it has nothing to deliver and exits cleanly.
   mail-worker:
     <<: *app
     container_name: cvewatcher_mail_worker
-    profiles: ["email"]
-    command: ["hinoki", "mail", "worker"]
+    command: ["python", "-m", "cvewatcher.mailworker"]
 
   db:
     image: postgres:16

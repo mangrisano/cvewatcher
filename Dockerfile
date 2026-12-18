@@ -45,5 +45,5 @@ EXPOSE 8000
 #   docker run --rm --env-file .env cvewatcher python -m cvewatcher.migrate
 # Background work runs in its own processes, from this same image:
 #   python -m cvewatcher.worker   (scans, monitoring and digest cycles)
-#   hinoki mail worker            (password reset, verification and notice emails)
+#   python -m cvewatcher.mailworker  (password reset, verification and notice emails)
 CMD ["hinoki", "serve"]
