@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=1">
-    <link rel="stylesheet" href="/static/css/app.css?v=27">
+    <link rel="stylesheet" href="/static/css/app.css?v=28">
 </head>
 
 <body>
@@ -244,6 +244,14 @@
                                 <span class="stat__label">Assets</span>
                                 <span id="statAssets" class="stat__value">0</span>
                             </button>
+                        </div>
+                        <div class="card urgent-card">
+                            <div class="card__head">
+                                <h2 class="card__title" id="urgentTitle">Most urgent &middot; open</h2>
+                                <button type="button" id="urgentAll" class="link-btn">View all open &rsaquo;</button>
+                            </div>
+                            <p class="card__hint">Not triaged yet. Exploited (KEV) first, then severity and exploit probability (EPSS).</p>
+                            <ul id="urgentList" class="urgent" aria-labelledby="urgentTitle"></ul>
                         </div>
                         <div class="cards-2">
                             <div class="card">
@@ -591,7 +599,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=37"></script>
+    <script src="/static/js/app.js?v=38"></script>
 </body>
 
 </html>

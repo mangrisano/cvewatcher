@@ -410,6 +410,43 @@ button.stat .stat__label, button.stat .stat__value { display: block; }
     margin-bottom: var(--space-3-5);
 }
 
+/* Most urgent: the open findings to look at first */
+.urgent-card { margin-top: var(--space-4); }
+.card__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+h2.card__title { font-weight: var(--fw-normal); margin-top: 0; }
+.card__head .card__title { margin-bottom: var(--space-1); }
+.card__hint { margin: 0 0 var(--space-3); font-size: var(--fs-xs); color: var(--text-muted); }
+.link-btn {
+    background: none; border: 0; padding: 0; cursor: pointer;
+    font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--accent);
+}
+.link-btn:hover { text-decoration: underline; }
+.urgent { list-style: none; margin: 0; padding: 0; }
+.urgent li + li { border-top: 1px solid var(--border); }
+.urgent__row {
+    display: grid;
+    grid-template-columns: 84px minmax(150px, max-content) 40px minmax(0, 1fr) max-content 16px;
+    align-items: center; gap: var(--space-3);
+    width: 100%; padding: var(--space-2-5) var(--space-2);
+    background: none; border: 0; border-radius: var(--radius-xs);
+    color: var(--text); text-align: left; cursor: pointer;
+    transition: background var(--transition);
+}
+.urgent__row:hover, .urgent__row.is-selected { background: var(--accent-weak); }
+.urgent__cve { font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--accent); white-space: nowrap; }
+.urgent__asset { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.urgent__epss { font-size: var(--fs-sm); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.urgent__epss strong { color: var(--text); font-weight: var(--fw-semibold); }
+.urgent__go { color: var(--text-muted); display: flex; }
+.urgent__empty { padding: var(--space-3) var(--space-2); color: var(--text-muted); font-size: var(--fs-sm); }
+@media (max-width: 600px) {
+    /* Two lines: badges and CVE, then the asset. */
+    .urgent__row { grid-template-columns: auto auto 1fr 16px; row-gap: var(--space-1); }
+    .urgent__asset { grid-column: 1 / 4; grid-row: 2; }
+    .urgent__epss { display: none; }
+    .urgent__go { grid-column: 4; grid-row: 1 / 3; }
+}
+
 /* Severity bars */
 .bar-row { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
 .bar-row:last-child { margin-bottom: 0; }

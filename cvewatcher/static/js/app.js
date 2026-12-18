@@ -428,20 +428,37 @@
     }
 
     // --- Overview ----------------------------------------------------------
-    async function loadOverview(force = false) {
+    // The open findings to look at first, in the API's default order:
+    // exploited (KEV), then severity, exploit probability and recency.
+    const URGENT_COUNT = 8;
+    let urgentFindings = [];
+
+    async function fetchUrgent() {
+        const res = await apiFetch(`/findings?status=open&limit=${URGENT_COUNT}`).catch(() => null);
+        if (!res || !res.ok) return null;
+        return (await res.json()).findings || [];
+    }
+
+    // quiet: refresh in place (after a save in the panel), no loading state.
+    async function loadOverview(force = false, { quiet = false } = {}) {
         const btn = $("overviewRefresh");
         if (btn) btn.classList.add("is-busy");
-        $("overviewLoading").classList.remove("hidden");
-        $("overviewError").classList.add("hidden");
-        $("overviewGrid").classList.add("hidden");
+        if (!quiet) {
+            $("overviewLoading").classList.remove("hidden");
+            $("overviewError").classList.add("hidden");
+            $("overviewGrid").classList.add("hidden");
+        }
         // A failed request must not read as "0 vulnerabilities".
         let summary = null;
+        let urgent = null;
         try {
             const url = "/findings?include_suppressed=false&limit=0";
             let res = await apiFetch(url + (force ? "&refresh=true" : ""));
             // Over the scan quota: still show the stored numbers.
             if (res.status === 429) res = await apiFetch(url);
             if (res.ok) summary = await res.json();
+            // After the counts: a rescan (force) has refreshed the findings.
+            if (summary) urgent = await fetchUrgent();
         } catch (_) {
             /* shown as an error below */
         } finally {
@@ -449,11 +466,39 @@
         }
         $("overviewLoading").classList.add("hidden");
         if (!summary) {
-            $("overviewError").classList.remove("hidden");
+            if (!quiet) $("overviewError").classList.remove("hidden");
             return;
         }
         renderOverview(summary);
+        renderUrgent(urgent);
         $("overviewGrid").classList.remove("hidden");
+    }
+
+    function renderUrgent(list) {
+        urgentFindings = list || [];
+        const box = $("urgentList");
+        if (!list) {
+            box.innerHTML = '<li class="urgent__empty">Could not load the most urgent vulnerabilities.</li>';
+        } else if (!list.length) {
+            box.innerHTML = '<li class="urgent__empty">Nothing left to triage: every vulnerability has a status.</li>';
+        } else {
+            box.innerHTML = list
+                .map((f, i) => {
+                    const sevU = (f.severity || "UNKNOWN").toUpperCase();
+                    const selected =
+                        panelState && panelState.source === "urgent" && panelKey(f) === panelState.key;
+                    return `<li><button type="button" class="urgent__row${selected ? " is-selected" : ""}" data-detail="${i}" data-index="${i}">
+                        <span><span class="badge-sev ${SEV_CLASS[sevU] || "sev-unknown"}">${esc(sevU)}</span></span>
+                        <span class="urgent__cve">${esc(f.cve_id)}</span>
+                        <span>${f.kev ? '<span class="kev-badge">KEV</span>' : ""}</span>
+                        <span class="urgent__asset">${esc(f.asset_name || "")}${f.asset_version ? ` <span class="muted">v${esc(f.asset_version)}</span>` : ""}</span>
+                        <span class="urgent__epss">${f.epss != null ? `EPSS <strong>${epssText(f.epss)}</strong>` : ""}</span>
+                        <span class="urgent__go">${CHEVRON_SVG}</span>
+                    </button></li>`;
+                })
+                .join("");
+        }
+        syncPanel("urgent");
     }
 
     function refreshOverview() {
@@ -930,7 +975,8 @@
                 const flag = f.notes
                     ? `<span class="note-flag" title="${esc(f.notes)}">${NOTE_SVG}<span class="visually-hidden">Has notes</span></span>`
                     : "";
-                const selected = panelState && panelKey(f) === panelState.key ? " is-selected" : "";
+                const selected =
+                    panelState && panelState.source === "findings" && panelKey(f) === panelState.key ? " is-selected" : "";
                 return `<tr data-index="${i}" class="${selected.trim()}">
                     <td class="mono">${cve}</td>
                     <td>${asset}</td>
@@ -948,7 +994,7 @@
             sel.onchange = () =>
                 changeFindingStatus(sel.dataset.asset, sel.dataset.cve, sel);
         });
-        syncPanel();
+        syncPanel("findings");
     }
 
     function statusSelect(f) {
@@ -1007,6 +1053,25 @@
     // element to return focus to. The list may reload underneath (a rescan,
     // a status that filters the row out): the panel follows the finding by key.
     let panelState = null;
+    // Where the panel opens from: the rows, the findings shown in them, their
+    // position in the whole list and how to reload them after a save.
+    const PANEL_SOURCES = {
+        findings: {
+            body: "findingsBody",
+            list: () => shownFindings,
+            first: () => findState.offset,
+            total: () => findState.matched,
+            reload: () => loadFindings(),
+        },
+        urgent: {
+            body: "urgentList",
+            list: () => urgentFindings,
+            first: () => 0,
+            total: () => urgentFindings.length,
+            reload: () => loadOverview(false, { quiet: true }),
+        },
+    };
+    const panelSource = () => PANEL_SOURCES[panelState.source];
     const panelKey = (f) => f.asset_id + "|" + f.cve_id;
     const panelIsOpen = () => !$("findingPanel").classList.contains("hidden");
 
@@ -1078,24 +1143,34 @@
         return !panelDirty() || confirm("Discard the changes to this vulnerability?");
     }
 
-    function updatePanelNav() {
-        const at = shownFindings.findIndex((f) => panelKey(f) === panelState.key);
-        const prev = at >= 0 ? at - 1 : panelState.index - 1;
-        const next = at >= 0 ? at + 1 : panelState.index;
-        $("panelPrev").disabled = prev < 0;
-        $("panelNext").disabled = next >= shownFindings.length;
-        $("panelPosition").textContent =
-            at >= 0 ? `${formatCount(findState.offset + at + 1)} of ${formatCount(findState.matched)}` : "";
-        document.querySelectorAll("#findingsBody tr").forEach((tr) => {
-            tr.classList.toggle("is-selected", Number(tr.dataset.index) === at);
+    function panelAt() {
+        return panelSource().list().findIndex((f) => panelKey(f) === panelState.key);
+    }
+
+    function markSelected(source, at) {
+        document.querySelectorAll(`#${PANEL_SOURCES[source].body} [data-index]`).forEach((row) => {
+            row.classList.toggle("is-selected", Number(row.dataset.index) === at);
         });
     }
 
-    function openPanel(index, trigger) {
-        const f = shownFindings[index];
+    function updatePanelNav() {
+        const source = panelSource();
+        const at = panelAt();
+        const prev = at >= 0 ? at - 1 : panelState.index - 1;
+        const next = at >= 0 ? at + 1 : panelState.index;
+        $("panelPrev").disabled = prev < 0;
+        $("panelNext").disabled = next >= source.list().length;
+        $("panelPosition").textContent =
+            at >= 0 ? `${formatCount(source.first() + at + 1)} of ${formatCount(source.total())}` : "";
+        markSelected(panelState.source, at);
+    }
+
+    function openPanel(sourceName, index, trigger) {
+        const f = PANEL_SOURCES[sourceName].list()[index];
         if (!f) return;
         if (panelIsOpen() && !mayLeavePanel()) return;
-        panelState = { key: panelKey(f), index, finding: { ...f }, trigger };
+        if (panelState && panelState.source !== sourceName) markSelected(panelState.source, -1);
+        panelState = { source: sourceName, key: panelKey(f), index, finding: { ...f }, trigger };
         fillPanel(panelState.finding);
         $("findingPanel").classList.remove("hidden");
         $("panelBackdrop").classList.remove("hidden");
@@ -1104,32 +1179,33 @@
     }
 
     function stepPanel(step) {
-        const at = shownFindings.findIndex((f) => panelKey(f) === panelState.key);
+        const at = panelAt();
         const target = at >= 0 ? at + step : step > 0 ? panelState.index : panelState.index - 1;
-        const row = document.querySelector(`#findingsBody [data-detail="${target}"]`);
-        openPanel(target, row || panelState.trigger);
+        const { body } = panelSource();
+        const row = document.querySelector(`#${body} [data-detail="${target}"]`);
+        openPanel(panelState.source, target, row || panelState.trigger);
     }
 
     // Returns false when the user keeps unsaved changes and the panel stays.
     function closePanel({ force = false } = {}) {
         if (!panelIsOpen()) return true;
         if (!force && !mayLeavePanel()) return false;
-        const key = panelState.key;
+        const { body } = panelSource();
+        const at = panelAt();
+        markSelected(panelState.source, -1);
         $("findingPanel").classList.add("hidden");
         $("panelBackdrop").classList.add("hidden");
         panelState = null;
-        document.querySelectorAll("#findingsBody tr.is-selected").forEach((tr) => tr.classList.remove("is-selected"));
         // Back to the row's details button, found again if the list reloaded.
-        const at = shownFindings.findIndex((f) => panelKey(f) === key);
-        const button = at >= 0 && document.querySelector(`#findingsBody [data-detail="${at}"]`);
+        const button = at >= 0 && document.querySelector(`#${body} [data-detail="${at}"]`);
         if (button) button.focus();
         return true;
     }
 
     // After the list reloads: follow the finding, keep what the user is typing.
-    function syncPanel() {
-        if (!panelState || !panelIsOpen()) return;
-        const fresh = shownFindings.find((f) => panelKey(f) === panelState.key);
+    function syncPanel(sourceName) {
+        if (!panelState || !panelIsOpen() || panelState.source !== sourceName) return;
+        const fresh = panelSource().list().find((f) => panelKey(f) === panelState.key);
         if (fresh) {
             const dirty = panelDirty();
             panelState.finding = { ...fresh };
@@ -1142,6 +1218,7 @@
         event.preventDefault();
         if (!panelState || !panelDirty()) return;
         const f = panelState.finding;
+        const { reload } = panelSource();
         const previous = { status: f.status || "open", notes: f.notes || null };
         const status = $("panelStatus").value;
         const notes = $("panelNotes").value.trim() || null;
@@ -1169,10 +1246,10 @@
                     panelState.finding.notes = previous.notes;
                     fillPanel(panelState.finding);
                 }
-                loadFindings();
+                reload();
             },
         });
-        loadFindings();
+        reload();
     }
 
     function epssText(epss) {
@@ -1617,7 +1694,20 @@
         if (!detail && event.target.closest("a, select, button, input")) return;
         const row = event.target.closest("tr[data-index]");
         if (!row) return;
-        openPanel(Number(row.dataset.index), row.querySelector("[data-detail]"));
+        openPanel("findings", Number(row.dataset.index), row.querySelector("[data-detail]"));
+    });
+    on("urgentList", "click", (event) => {
+        const row = event.target.closest("[data-detail]");
+        if (row) openPanel("urgent", Number(row.dataset.detail), row);
+    });
+    on("urgentAll", "click", () => {
+        $("findStatus").value = "open";
+        $("findSeverity").value = "";
+        $("findSearch").value = "";
+        syncSuppressedToggle();
+        findState.sort = null;
+        findState.offset = 0;
+        showSection("findings");
     });
     on("panelClose", "click", () => closePanel());
     on("panelBackdrop", "click", () => closePanel());
