@@ -1,0 +1,95 @@
+/* CVE Watcher design tokens, shared by the dashboard (app.css) and the
+   landing page. Primitives only: the themes in app.css give them meaning
+   (--surface, --accent, --sev-*). static/logo.svg is an image and cannot
+   read these, so it repeats the ink, brand and text values by hand. */
+:root {
+    /* Brand (cyan) */
+    --brand-100: #cffafe;
+    --brand-300: #67e8f9;
+    --brand-400: #22d3ee;
+    --brand-600: #0891b2;
+    --brand-700: #0e7490;
+    --brand-800: #155e75;
+    --brand-ink: #06202a;
+
+    /* Dark neutrals: backgrounds and surfaces of the dark theme and sidebar */
+    --ink-950: #0b0f19;
+    --ink-900: #0f1729;
+    --ink-850: #121826;
+    --ink-800: #1a2233;
+    --ink-700: #263047;
+    --ink-500: #8792a8;
+    --ink-400: #9aa4b8;
+    --ink-100: #e6e9f0;
+
+    /* Light neutrals: the light theme */
+    --paper-0: #ffffff;
+    --paper-50: #f6f7fb;
+    --paper-100: #f1f3f9;
+    --paper-200: #e3e7ef;
+    --paper-500: #64748b;
+    --paper-600: #55657e;
+
+    /* Severity and alarm hues (see the themes for where each is used) */
+    --rose-300: #fda4af;
+    --rose-400: #fb7185;
+    --rose-500: #f43f5e;
+    --rose-700: #be123c;
+    --rose-800: #9f1239;
+    --orange-500: #f97316;
+    --orange-700: #c2410c;
+    --yellow-200: #fef08a;
+    --yellow-400: #facc15;
+    --yellow-700: #a16207;
+    --blue-300: #93c5fd;
+    --blue-700: #1d4ed8;
+
+    /* Type */
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --fs-2xs: 11px;   /* uppercase labels, badges */
+    --fs-xs: 12px;    /* hints, small buttons */
+    --fs-sm: 13px;    /* tables, form labels */
+    --fs-md: 14px;    /* body UI */
+    --fs-lg: 16px;    /* modal titles, logo */
+    --fs-xl: 20px;    /* page titles */
+    --fs-2xl: 30px;   /* KPI numbers */
+    --fw-medium: 500;
+    --fw-semibold: 600;
+    --fw-bold: 700;
+    --lh-tight: 1;
+    --lh-snug: 1.35;
+    --tracking-caps: 0.04em;
+
+    /* Spacing: a 4px grid, with half steps for dense controls */
+    --space-0-5: 2px;
+    --space-1: 4px;
+    --space-1-5: 6px;
+    --space-2: 8px;
+    --space-2-5: 10px;
+    --space-3: 12px;
+    --space-3-5: 14px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-7: 28px;
+    --space-8: 32px;
+
+    /* Corners */
+    --radius-xs: 6px;    /* badges, small controls */
+    --radius-sm: 8px;    /* buttons, inputs */
+    --radius-md: 12px;   /* cards, tables, modals */
+    --radius-full: 999px;
+
+    /* Layers */
+    --z-topbar: 5;
+    --z-dropdown: 20;
+    --z-modal: 50;
+    --z-tooltip: 60;
+    --z-toast: 70;
+
+    /* Motion */
+    --duration-fast: 120ms;
+    --duration: 150ms;
+    --ease: ease;
+}

@@ -1,6 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" role="img" aria-label="cvewatcher">
   <title>cvewatcher</title>
-  <rect x="3" y="3" width="754" height="194" rx="30" fill="#0f172a" stroke="#1e293b" stroke-width="3"/>
+  <!-- Colours repeat static/css/tokens.css (an <img> cannot read CSS variables):
+       ink-900 #0f1729, ink-700 #263047, brand-400 #22d3ee, ink-100 #e6e9f0, ink-400 #9aa4b8. -->
+  <rect x="3" y="3" width="754" height="194" rx="30" fill="#0f1729" stroke="#263047" stroke-width="3"/>
   <!-- software bug (vulnerability) -->
   <g transform="translate(112,100)" fill="none" stroke="#22d3ee" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
     <!-- antennae -->
@@ -22,7 +24,7 @@
     <path d="M24,24 46,34"/>
   </g>
   <text x="212" y="106" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="62" font-weight="700">
-    <tspan fill="#22d3ee">cve</tspan><tspan fill="#e2e8f0">watcher</tspan>
+    <tspan fill="#22d3ee">cve</tspan><tspan fill="#e6e9f0">watcher</tspan>
   </text>
-  <text x="214" y="152" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="22" letter-spacing="2" fill="#94a3b8">scan · match · monitor</text>
+  <text x="214" y="152" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="22" letter-spacing="2" fill="#9aa4b8">scan · match · monitor</text>
 </svg>
