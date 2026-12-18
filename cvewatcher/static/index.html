@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=1">
-    <link rel="stylesheet" href="/static/css/app.css?v=24">
+    <link rel="stylesheet" href="/static/css/app.css?v=26">
 </head>
 
 <body>
@@ -72,7 +72,7 @@
 
     <!-- App shell -->
     <div id="appView" class="app hidden">
-        <aside class="sidebar">
+        <aside class="sidebar" id="sidebar" aria-label="Main navigation">
             <span class="logo">
                 <svg class="logo__mark" viewBox="-56 -64 112 112" width="26" height="26" fill="none" stroke="currentColor"
                     stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -123,10 +123,23 @@
                 </a>
             </nav>
         </aside>
+        <!-- Below 900px the sidebar is a drawer; this dims the page behind it. -->
+        <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
 
         <main class="main">
             <header class="topbar">
-                <h1 id="sectionTitle">Overview</h1>
+                <div class="topbar__title">
+                    <button type="button" id="navToggle" class="nav-toggle" aria-label="Open menu"
+                        aria-controls="sidebar" aria-expanded="false">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M4 6h16" />
+                            <path d="M4 12h16" />
+                            <path d="M4 18h16" />
+                        </svg>
+                    </button>
+                    <h1 id="sectionTitle">Overview</h1>
+                </div>
                 <div class="usermenu">
                     <button class="usermenu__trigger" id="userMenuBtn">
                         <span class="avatar" id="userAvatar">?</span>
@@ -510,7 +523,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=34"></script>
+    <script src="/static/js/app.js?v=36"></script>
 </body>
 
 </html>

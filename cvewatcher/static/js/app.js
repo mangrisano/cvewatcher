@@ -390,8 +390,24 @@
         $("userMenu").classList.toggle("hidden");
     }
 
+    // --- Navigation drawer (below 900px) ------------------------------------
+    function setNavOpen(open) {
+        $("appView").classList.toggle("nav-open", open);
+        $("navToggle").setAttribute("aria-expanded", String(open));
+        $("navToggle").setAttribute("aria-label", open ? "Close menu" : "Open menu");
+        if (open) {
+            const active = document.querySelector(".nav__item.is-active");
+            if (active) active.focus();
+        }
+    }
+    const navIsOpen = () => $("appView").classList.contains("nav-open");
+
     // --- Section routing ---------------------------------------------------
     function showSection(name) {
+        if (navIsOpen()) {
+            setNavOpen(false);
+            $("navToggle").focus();
+        }
         document
             .querySelectorAll(".nav__item")
             .forEach((n) => n.classList.toggle("is-active", n.dataset.section === name));
@@ -572,7 +588,7 @@
                     <td>${eco}</td>
                     <td>${match}</td>
                     <td class="cell-summary">${a.description ? esc(a.description) : '<span class="dash">\u2014</span>'}</td>
-                    <td><div class="row-actions">
+                    <td class="cell-actions"><div class="row-actions">
                         <button class="icon-btn" data-edit="${esc(a.id)}" title="Edit">${EDIT_SVG}</button>
                         <button class="icon-btn icon-btn--danger" data-del="${esc(a.id)}" title="Delete">${TRASH_SVG}</button>
                     </div></td>
@@ -1375,6 +1391,10 @@
         const open = Object.keys(MODAL_CLOSERS).find((id) => !$(id).classList.contains("hidden"));
         if (open) MODAL_CLOSERS[open]();
         else if (!$("userMenu").classList.contains("hidden")) $("userMenu").classList.add("hidden");
+        else if (navIsOpen()) {
+            setNavOpen(false);
+            $("navToggle").focus();
+        }
     });
     document.addEventListener("click", (e) => {
         const menu = $("userMenu");
@@ -1395,6 +1415,12 @@
     on("logoutBtn", "click", () => logout());
     on("overviewRefresh", "click", refreshOverview);
     on("overviewRetry", "click", () => loadOverview());
+    on("navToggle", "click", () => setNavOpen(!navIsOpen()));
+    on("sidebarBackdrop", "click", () => setNavOpen(false));
+    // Widening the window past the drawer breakpoint leaves no drawer to close.
+    window.matchMedia("(min-width: 901px)").addEventListener("change", (event) => {
+        if (event.matches) setNavOpen(false);
+    });
     on("findingsRetry", "click", () => loadFindings());
     on("assetFilter", "input", renderAssets);
     on("assetAddBtn", "click", () => openAssetModal());
