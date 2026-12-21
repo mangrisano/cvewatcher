@@ -7,14 +7,10 @@
     --radius: var(--radius-md);
     --focus-ring: 0 0 0 3px var(--accent-weak);
 
-    /* Fixed dark chrome, the same in both themes: sidebar and tooltips */
+    /* Fixed dark chrome, the same in both themes: tooltips */
     --chrome-bg: var(--ink-900);
     --chrome-text: var(--ink-100);
-    --chrome-muted: var(--ink-500);
     --chrome-border: var(--ink-700);
-    --chrome-line: rgb(255 255 255 / 0.06);
-    --chrome-active-bg: color-mix(in srgb, var(--brand-400) 14%, transparent);
-    --chrome-active-text: var(--brand-300);
     --overlay: rgb(2 6 23 / 0.55);
     --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.3);
 }
@@ -27,6 +23,15 @@
     --border: var(--ink-700);
     --text: var(--ink-100);
     --text-muted: var(--ink-400);
+    /* Sidebar: a shade darker than the page. */
+    --nav-bg: var(--ink-900);
+    --nav-border: rgb(255 255 255 / 0.06);
+    --nav-text: var(--ink-100);
+    --nav-muted: var(--ink-500);
+    --nav-hover-bg: rgb(255 255 255 / 0.06);
+    --nav-active-bg: color-mix(in srgb, var(--brand-400) 14%, transparent);
+    --nav-active-text: var(--brand-300);
+    --nav-brand: var(--brand-400);
     --accent: var(--brand-400);
     --accent-weak: color-mix(in srgb, var(--brand-400) 15%, transparent);
     /* Text on an accent background: 9.3:1 on --brand-400. */
@@ -79,6 +84,16 @@
     --text: var(--ink-800);
     /* 5.3:1 on --surface-2, where table headers and chips sit. */
     --text-muted: var(--paper-600);
+    /* Sidebar: white on the grey page. The brand cyan of the dark theme is
+       1.8:1 on white, so the logo and the active item use darker cyans. */
+    --nav-bg: var(--paper-0);
+    --nav-border: var(--paper-200);
+    --nav-text: var(--ink-800);
+    --nav-muted: var(--paper-600);
+    --nav-hover-bg: var(--paper-100);
+    --nav-active-bg: color-mix(in srgb, var(--brand-700) 10%, transparent);
+    --nav-active-text: var(--brand-800);
+    --nav-brand: var(--brand-700);
     /* 5.4:1 on white, so links and accent text pass WCAG AA. */
     --accent: var(--brand-700);
     --accent-weak: color-mix(in srgb, var(--brand-700) 12%, transparent);
@@ -138,7 +153,7 @@ body {
 button, input, select, textarea { font-family: inherit; }
 /* One visible keyboard focus for every control. */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sidebar :focus-visible { outline-color: var(--chrome-active-text); }
+.sidebar :focus-visible { outline-color: var(--nav-active-text); }
 
 /* Buttons */
 .btn {
@@ -285,10 +300,10 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.45; }
 /* App shell */
 .app { display: grid; grid-template-columns: var(--sidebar-w) 1fr; min-height: 100vh; }
 .sidebar {
-    /* Always-dark sidebar, independent of the app theme (OpenCVE-style) */
-    background: var(--chrome-bg);
-    color: var(--chrome-text);
-    border-right: 1px solid var(--chrome-line);
+    /* Follows the theme: dark in the dark theme, white in the light one */
+    background: var(--nav-bg);
+    color: var(--nav-text);
+    border-right: 1px solid var(--nav-border);
     padding: var(--space-6) var(--space-3-5);
     display: flex;
     flex-direction: column;
@@ -297,7 +312,8 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.45; }
     top: 0;
     height: 100vh;
 }
-.sidebar .logo { color: var(--chrome-text); margin-bottom: var(--space-6); padding: 0 var(--space-2); }
+.sidebar .logo { color: var(--nav-text); margin-bottom: var(--space-6); padding: 0 var(--space-2); }
+.sidebar .logo__mark, .sidebar .logo__cve { color: var(--nav-brand); }
 .nav { display: flex; flex-direction: column; gap: var(--space-1); }
 .nav__item {
     display: flex;
@@ -305,15 +321,27 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.45; }
     gap: var(--space-2-5);
     padding: var(--space-2-5) var(--space-3);
     border-radius: var(--radius-sm);
-    color: var(--chrome-muted);
+    color: var(--nav-muted);
     text-decoration: none;
     font-size: var(--fs-md);
     font-weight: var(--fw-medium);
     cursor: pointer;
     transition: var(--transition);
 }
-.nav__item:hover { background: var(--chrome-line); color: var(--chrome-text); }
-.nav__item.is-active { background: var(--chrome-active-bg); color: var(--chrome-active-text); }
+.nav__item:hover { background: var(--nav-hover-bg); color: var(--nav-text); }
+.nav__item.is-active { position: relative; background: var(--nav-active-bg); color: var(--nav-active-text); }
+/* A bar on the left edge, so the active item does not rely on its tint alone,
+   which in the light theme is close to the hover grey. */
+.nav__item.is-active::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: var(--space-2);
+    bottom: var(--space-2);
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--nav-active-text);
+}
 .nav__item svg { width: 18px; height: 18px; flex-shrink: 0; }
 
 .main { display: flex; flex-direction: column; min-width: 0; }

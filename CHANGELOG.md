@@ -46,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The dashboard's sidebar follows the theme.** It was dark in both; in the
+  light theme it is now white, with darker cyans for the logo and the active
+  item so that they keep 4.5:1. The active item also has a bar on its left
+  edge. The dark theme looks as before, apart from that bar.
 - **`make dev` also starts the mail worker**, so the sign-up confirmation and
   password-reset emails are sent during development instead of waiting in the
   outbox. Stopping the server (Ctrl-C) stops the worker too. `make
