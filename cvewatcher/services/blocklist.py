@@ -19,8 +19,6 @@ from datetime import UTC, datetime
 
 from hinoki import db
 from hinoki.cache import CacheError, RedisCache
-from hinoki.db import numbered_placeholders
-from hinoki.orm import current_database
 
 from cvewatcher.apps.accounts.models import RevokedToken
 from cvewatcher.config import get_settings
@@ -74,17 +72,15 @@ async def revoke_token(jti: str | None, expires_at: datetime) -> None:
 
     async with db.atomic():
         await RevokedToken.filter(expires_at__lt=datetime.now(UTC)).adelete()
-    # A concurrent request may revoke the same token first: keep its row.
-    # ON CONFLICT is atomic on SQLite and PostgreSQL; check-then-insert is not.
-    database = current_database()
-    await database.aexecute(
-        numbered_placeholders(
-            database.dialect,
-            "INSERT INTO revoked_tokens (jti, expires_at) VALUES (?, ?) "
-            "ON CONFLICT (jti) DO NOTHING",
-        ),
-        jti,
-        expires_at,
+    # A concurrent request may revoke the same token first: keep its row. An
+    # upsert that updates nothing is ON CONFLICT DO NOTHING, atomic on SQLite
+    # and PostgreSQL; check-then-insert is not.
+    await RevokedToken.aupsert(
+        jti=jti,
+        expires_at=expires_at,
+        conflict_target="jti",
+        update_fields=[],
+        returning=False,
     )
 
 
