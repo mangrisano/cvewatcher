@@ -51,6 +51,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   models refuse an email with capitals. Migrations `accounts 0002` and
   `inventory 0003` lowercase the emails, and the asset owners, a 2.x database
   may hold with capitals. Those users' open sessions end: they sign in again.
+- **The vulnerability list sorts on stored keys.** CVEs keep a severity rank,
+  a KEV flag, score and EPSS ranks and a "has publish date" flag, and assets
+  a lowercased name, all set on every save; the list, its counts and the
+  exposure by asset now come from the ORM instead of hand-written SQL. The
+  order and the results are unchanged on SQLite and PostgreSQL. Migration
+  `inventory 0004` adds the columns and fills them for existing rows.
 - **Findings are resolved, not deleted.** A finding that a complete scan no
   longer sees, or an untriaged one when the asset's name or version changes,
   gets a `resolved_at` time instead of being deleted, whatever its status. If

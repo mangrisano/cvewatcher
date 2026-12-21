@@ -19,15 +19,15 @@ from cvewatcher.services.severity import severity_band
 
 logger = logging.getLogger(__name__)
 
-# Links still current are the unresolved ones. "Seen in the asset's last
-# complete scan" needs no test of its own: close_scan resolves every link
-# that scan did not see (and migration inventory 0002 did the same for the
-# links hidden before it), so an unresolved link was seen in it.
-VISIBLE_LINK_SQL = "l.resolved_at IS NULL"
-
 
 def current_links() -> QuerySet[AssetCve]:
-    """The findings still current: not resolved by a scan or an identity change."""
+    """The findings still current: not resolved by a scan or an identity change.
+
+    "Seen in the asset's last complete scan" needs no test of its own:
+    close_scan resolves every link that scan did not see (and migration
+    inventory 0002 did the same for the links hidden before it), so an
+    unresolved link was seen in it.
+    """
     return AssetCve.filter(resolved_at__isnull=True)
 
 
@@ -80,10 +80,14 @@ async def record(
         values["kev"] = bool(finding.get("kev"))
     # 2.x stamped modified_date on every insert and update (SQL onupdate).
     values["modified_date"] = now
-    if await Cve.filter(id=cve_id).aexists():
-        await Cve.aupdate_where({"id": cve_id}, values, returning=False)
-    else:
+    # Saved as an instance, so Cve.before_save refreshes its sort keys.
+    cve = await Cve.aget_or_none(id=cve_id)
+    if cve is None:
         await Cve.acreate(id=cve_id, **values)
+    else:
+        for name, value in values.items():
+            setattr(cve, name, value)
+        await cve.asave()
 
     if link is None:
         link = await AssetCve.aget_or_none(asset_id=asset_id, cve_id=cve_id)

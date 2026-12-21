@@ -27,6 +27,11 @@ def band_rank(severity: str | None) -> int:
     return _RANK.get((severity or "").upper(), 0)
 
 
+def band_of_rank(rank: int) -> str:
+    """The band a ``band_rank`` stands for (``UNKNOWN`` for 0)."""
+    return next((name for name, value in _RANK.items() if value == rank), "UNKNOWN")
+
+
 def severity_band(severity: str | None) -> str:
     """The severity as one of the known bands, or ``UNKNOWN``."""
     band = (severity or "").upper()

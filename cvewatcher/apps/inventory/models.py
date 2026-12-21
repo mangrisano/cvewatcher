@@ -15,6 +15,7 @@ from hinoki.schema import JsonValue
 from hinoki.utils import utc_now
 
 from cvewatcher.apps.accounts.models import lowercase_email
+from cvewatcher.services.severity import band_rank
 
 
 @db.table("assets")
@@ -30,6 +31,12 @@ class Asset(Model):
     created_at: datetime | None = field(default_factory=utc_now)
     # Last scan in which every source answered; findings not seen then are gone.
     last_scanned_at: datetime | None = None
+    # Sort key, kept by before_save: the name lowercased, so lists sort by name
+    # whatever its case, the same on every database.
+    sort_name: str = field(max_length=100, default="")
+
+    def before_save(self) -> None:
+        self.sort_name = self.name.lower()
 
 
 @db.table("cves")
@@ -46,6 +53,23 @@ class Cve(Model, label="CVE", plural="CVEs"):
     affected_products: JsonValue | None = None
     kev: bool | None = None
     epss: float | None = None
+
+    # Sort keys, kept by before_save. SQLite and PostgreSQL place NULLs at
+    # opposite ends of an ordering, so the findings list sorts by these
+    # non-null copies: a missing score, EPSS or date sorts last when
+    # descending, an unknown KEV status as "not in KEV".
+    severity_rank: int = 0  # band_rank: 0 unknown, 1 LOW .. 4 CRITICAL
+    in_kev: bool = False
+    score_rank: float = -1.0
+    epss_rank: float = -1.0
+    has_publish_date: bool = False
+
+    def before_save(self) -> None:
+        self.severity_rank = band_rank(self.severity)
+        self.in_kev = self.kev is True
+        self.score_rank = self.score if self.score is not None else -1.0
+        self.epss_rank = self.epss if self.epss is not None else -1.0
+        self.has_publish_date = self.publish_date is not None
 
 
 @db.table("asset_cves")
