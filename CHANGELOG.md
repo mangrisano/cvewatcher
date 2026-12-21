@@ -70,6 +70,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A status change cleared the triage notes.** A `PATCH` without `notes`,
   as sent by the dashboard's status select, saved them as empty. Notes left
   out are now kept, and `"notes": null` clears them.
+- **The landing page promised what the app does not do.** "Compliance
+  Reports" (audit-ready reports for compliance frameworks) is now "Triage &
+  Export"; "Enterprise Security" no longer claims HTTPS enforcement, which is
+  left to the reverse proxy, and lists what is built in; "Cloud Ready" no
+  longer says it scales "from startup to enterprise".
 
 ## [3.0.0] - unreleased (spike: port to Hinoki)
 
