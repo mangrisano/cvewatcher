@@ -44,6 +44,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   return each finding's triage `notes`. 2.x stored them but did not return
   them.
 
+### Security
+
+- **The landing page has the dashboard's Content-Security-Policy.** It no
+  longer loads Tailwind from cdn.tailwindcss.com or Font Awesome from
+  cdnjs: its CSS is built once (`make landing-css`, Tailwind 3.4.17, into
+  `static/css/landing.css`), its icons are inline SVG (Font Awesome Free 6.0.0,
+  CC BY 4.0, credited in the page) and its script is `static/js/landing.js`.
+  The "Sign in" and "Try Interactive API Docs" buttons, which navigated from
+  inline `onclick` handlers, are links. The page looks the same.
+
 ### Fixed
 
 - **A status change cleared the triage notes.** A `PATCH` without `notes`,

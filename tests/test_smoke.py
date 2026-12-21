@@ -37,13 +37,11 @@ async def test_health(client):
 
 
 async def test_security_headers(client):
-    for path in ("/dashboard", "/static/index.html", "/health"):
+    for path in ("/", "/dashboard", "/static/index.html", "/health"):
         headers = (await client.get(path)).headers
         assert headers["x-content-type-options"] == "nosniff"
         assert headers["x-frame-options"] == "DENY"
         assert "script-src 'self';" in headers["content-security-policy"]
-    # The landing page loads CDN assets, so it is exempt from the CSP.
-    assert "content-security-policy" not in (await client.get("/")).headers
 
 
 async def test_dashboard_has_no_inline_event_handlers(client):

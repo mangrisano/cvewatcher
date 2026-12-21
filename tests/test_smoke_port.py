@@ -1,5 +1,7 @@
 """First end-to-end checks of the port; the 2.x suite follows in its own files."""
 
+import re
+
 
 async def _register(client, email="ada@example.com", password="Passw0rd!"):
     reply = await client.post(
@@ -19,7 +21,7 @@ async def test_health_and_pages(client):
     assert (reply.status, reply.body) == (200, {"status": "ok"})
     landing = await client.get("/")
     assert landing.status == 200
-    assert "content-security-policy" not in landing.headers
+    assert "script-src 'self';" in landing.headers["content-security-policy"]
     assert landing.headers["x-frame-options"] == "DENY"
     dashboard = await client.get("/dashboard")
     assert dashboard.status == 200
@@ -115,3 +117,14 @@ async def test_sign_up_confirmation_mail_goes_through_the_outbox(mail_app):
         "/auth/login", json={"email": "ada@example.com", "password": "Passw0rd!"}
     )
     assert login.status == 200, login.body
+
+
+async def test_the_landing_loads_nothing_from_elsewhere(client):
+    """Its CSS, icons and script are the app's own: the CSP would block a CDN."""
+    page = (await client.get("/")).raw.decode()
+    assert "https://cdn" not in page and "cdnjs" not in page
+    # script-src 'self' blocks inline scripts and inline event handlers.
+    assert "<script>" not in page
+    assert not re.search(r"\son[a-z]+=", page)
+    for asset in ("/static/css/landing.css", "/static/js/landing.js"):
+        assert (await client.get(asset)).status == 200

@@ -215,6 +215,12 @@ path = "/assets"
 headers = { authorization = { env = "PARITY_TOKEN", prefix = "Bearer " } }
 
 [[divergence]]
+case = "landing"
+id = "LANDING-NO-CDN"
+reason = "3.0 serves the landing's CSS, icons and script itself (no Tailwind or Font Awesome CDN), so it gets the dashboard's Content-Security-Policy"
+aspects = ["header", "body"]
+
+[[divergence]]
 case = "dashboard"
 id = "GAP-STATIC"
 reason = "hinoki http.File sends ETag/Last-Modified differently (2.x: Starlette FileResponse)"

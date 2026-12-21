@@ -21,8 +21,9 @@ CSP = "; ".join(
         "frame-ancestors 'none'",
     ]
 )
-# These pages load CDN assets and inline scripts, and show no user data.
-CSP_EXEMPT = {"/", "/docs", "/docs/oauth2-redirect", "/redoc"}
+# The API docs: Hinoki sends them with a CSP of their own, which this one
+# must not replace.
+CSP_EXEMPT = {"/docs", "/docs/oauth2-redirect", "/redoc"}
 
 
 class BrowserHeaders(Middleware):

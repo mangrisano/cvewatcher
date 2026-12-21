@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help dev start worker mail-worker migrate check install clean test
+.PHONY: help dev start worker mail-worker migrate check install clean test landing-css
 
 help: ## Show this help message
 	@echo "Available commands:"
@@ -23,6 +23,11 @@ mail-worker: ## Deliver queued emails
 
 migrate: ## Apply database migrations
 	PATH="$$HOME/.local/bin:$$PATH" uv run python -m cvewatcher.migrate
+
+landing-css: ## Rebuild the landing page's CSS after changing its classes (needs Node)
+	npx --yes tailwindcss@3.4.17 --config cvewatcher/pages/tailwind.config.js \
+		--input cvewatcher/pages/landing.tailwind.css \
+		--output cvewatcher/static/css/landing.css --minify
 
 check: ## Lint, format check and project rules
 	PATH="$$HOME/.local/bin:$$PATH" uv run ruff check cvewatcher tests
