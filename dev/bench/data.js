@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1790942735218,
+  "lastUpdate": 1797849490596,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2025,6 +2025,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000008030331635617064",
             "extra": "mean: 54.89402224292638 usec\nrounds: 11824"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "ded34faf1ec98bc3342492e987dca2d97eed50c8",
+          "message": "build: make dev also starts the mail worker\n\nWithout it, the confirmation email of a sign-up made on a dev server\nstayed pending in the outbox. The worker runs in the background and a\ntrap stops it when the server exits, Ctrl-C included.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-21T11:36:14+01:00",
+          "tree_id": "8d9124c4f57c0cfe698028811354f5a8b5a313fa",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/ded34faf1ec98bc3342492e987dca2d97eed50c8"
+        },
+        "date": 1797849490328,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 140131.88512871336,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000010890856380643155",
+            "extra": "mean: 7.136134642601034 usec\nrounds: 35999"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 93152.51448434734,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000013641786939072571",
+            "extra": "mean: 10.735083272153997 usec\nrounds: 24486"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 33907.396643044245,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000002147853950584443",
+            "extra": "mean: 29.492090192808703 usec\nrounds: 19292"
           }
         ]
       }
