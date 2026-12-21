@@ -96,9 +96,10 @@ async def test_findings_gone_from_a_complete_scan_disappear(database):
     source.findings = []
     await _scan(asset, source)
     assert await _ids() == []
-    # The untriaged link is deleted; the triaged one is kept, hidden.
-    kept = await AssetCve.filter(asset_id=asset.id)
-    assert [link.cve_id for link in kept] == ["CVE-2098-0004"]
+    # Both are kept, resolved and hidden (see test_finding_lifecycle.py).
+    kept = await AssetCve.filter(asset_id=asset.id).order_by("cve_id")
+    assert [link.cve_id for link in kept] == ["CVE-2098-0003", "CVE-2098-0004"]
+    assert all(link.resolved_at is not None for link in kept)
 
     # If it comes back, its triage status is still there.
     source.findings = [_finding("CVE-2098-0004")]

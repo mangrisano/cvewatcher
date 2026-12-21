@@ -197,7 +197,7 @@ class CVEMonitoringService:
             if not cve_id:
                 continue
             link = existing.get(cve_id)
-            if link is None:
+            if link is None or findingsrepo.returns_as_new(link):
                 new_vulnerabilities.append(vuln)
             else:
                 escalations.extend(alerts.observe(link, vuln, kev_known))

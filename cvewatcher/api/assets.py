@@ -298,9 +298,9 @@ async def update_asset(
     await asset.asave()
 
     if identity_changed:
-        # Untriaged findings belonged to the old identity; the rescan re-links
-        # those that still apply. Triaged ones keep their status.
-        await findingsrepo.drop_untriaged(asset.id)
+        # Untriaged findings belonged to the old identity: resolved; the rescan
+        # reopens those that still apply. Triaged ones keep their status.
+        await findingsrepo.resolve_untriaged(asset.id)
         await scan_later([asset.id])
     return _view(asset)
 

@@ -355,7 +355,7 @@ async def test_asset_patch_is_partial(client):
     assert duplicate.status == 400
 
 
-async def test_changing_asset_identity_drops_only_untriaged_findings(make_app):
+async def test_changing_asset_identity_resolves_only_untriaged_findings(make_app):
     from cvewatcher.apps.inventory.models import AssetCve, Cve
 
     async with make_app() as app:
@@ -375,7 +375,10 @@ async def test_changing_asset_identity_drops_only_untriaged_findings(make_app):
             )
 
         async def linked():
-            rows = await AssetCve.filter(asset_id=UUID(asset_id))
+            """The current (unresolved) links; resolved ones are kept apart."""
+            rows = await AssetCve.filter(
+                asset_id=UUID(asset_id), resolved_at__isnull=True
+            )
             return {row.cve_id: row.status for row in rows}
 
         url = f"/assets/{asset_id}"
@@ -387,6 +390,8 @@ async def test_changing_asset_identity_drops_only_untriaged_findings(make_app):
 
         await client.patch(url, token=token, json={"version": "1.26.0"})
         assert await linked() == {"CVE-2099-1002": "false_positive"}
+        # The untriaged one is kept, resolved, not deleted.
+        assert await AssetCve.filter(asset_id=UUID(asset_id)).acount() == 2
 
 
 async def test_waiting_on_nvd_does_not_block_other_requests(client, monkeypatch):

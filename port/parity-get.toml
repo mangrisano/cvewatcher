@@ -221,6 +221,12 @@ reason = "3.0 serves the landing's CSS, icons and script itself (no Tailwind or 
 aspects = ["header", "body"]
 
 [[divergence]]
+case = "cves-recent-paged"
+id = "RESOLVED-FINDINGS"
+reason = "3.0 keeps findings a complete scan no longer sees, as resolved, and leaves their CVEs out; 2.x still listed those of triaged findings"
+aspects = ["body"]
+
+[[divergence]]
 case = "dashboard"
 id = "GAP-STATIC"
 reason = "hinoki http.File sends ETag/Last-Modified differently (2.x: Starlette FileResponse)"

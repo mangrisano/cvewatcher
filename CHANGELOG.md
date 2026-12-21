@@ -46,6 +46,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Findings are resolved, not deleted.** A finding that a complete scan no
+  longer sees, or an untriaged one when the asset's name or version changes,
+  gets a `resolved_at` time instead of being deleted, whatever its status. If
+  it comes back it is reopened with its first `first_seen`; an untriaged one
+  is alerted again as new, as before. Lists, counts, digests and metrics are
+  unchanged; `GET /cves/recent` leaves out CVEs whose findings are all
+  resolved. Migration `inventory 0002` adds the column and marks as resolved
+  the findings that were already hidden, at the asset's last complete scan.
 - **The dashboard's sidebar follows the theme.** It was dark in both; in the
   light theme it is now white, with darker cyans for the logo and the active
   item so that they keep 4.5:1. The active item also has a bar on its left

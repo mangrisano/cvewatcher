@@ -18,12 +18,12 @@ from cvewatcher.services.severity import severity_band
 
 logger = logging.getLogger(__name__)
 
-# The SQL condition for links still current: seen in the asset's last full scan.
-# Assets never fully scanned show every link they have. Needs ``assets a`` and
-# ``asset_cves l`` in the statement.
+# The SQL condition for links still current: not resolved, and seen in the
+# asset's last full scan (assets never fully scanned show every unresolved
+# link). Needs ``assets a`` and ``asset_cves l`` in the statement.
 VISIBLE_LINK_SQL = (
-    "(a.last_scanned_at IS NULL"
-    " OR (l.last_seen IS NOT NULL AND l.last_seen >= a.last_scanned_at))"
+    "(l.resolved_at IS NULL AND (a.last_scanned_at IS NULL"
+    " OR (l.last_seen IS NOT NULL AND l.last_seen >= a.last_scanned_at)))"
 )
 
 
@@ -96,21 +96,34 @@ async def record(
     link.last_seen = seen_at or now
     link.relevance_reason = reason
     link.updated_at = now
+    # Back after being resolved: current again, first_seen unchanged.
+    link.resolved_at = None
     await link.asave()
     return link
 
 
-async def close_scan(asset: Asset, scanned_at: datetime) -> None:
-    """Mark a complete scan: findings it did not see are gone.
+def returns_as_new(link: AssetCve) -> bool:
+    """Whether a stored finding seen again counts as a new vulnerability.
 
-    Untriaged ones are deleted; triaged ones are kept (hidden by the visible-link
-    condition) so their status survives if they come back.
+    An untriaged one that had been resolved does, as when resolving deleted
+    it. A triaged one that comes back keeps its status and is not reported
+    again.
+    """
+    return link.resolved_at is not None and link.status == FindingStatus.OPEN.value
+
+
+async def close_scan(asset: Asset, scanned_at: datetime) -> None:
+    """Mark a complete scan: findings it did not see are resolved.
+
+    They are kept, with their triage status, so that how long they were open
+    can be measured and their status survives if they come back.
     """
     await Asset.aupdate_where({"id": asset.id}, {"last_scanned_at": scanned_at})
     asset.last_scanned_at = scanned_at
-    stale = AssetCve.filter(asset_id=asset.id, status=FindingStatus.OPEN.value)
-    await stale.filter(last_seen__isnull=True).adelete()
-    await stale.filter(last_seen__lt=scanned_at).adelete()
+    current = AssetCve.filter(asset_id=asset.id, resolved_at__isnull=True)
+    resolved = {"resolved_at": scanned_at, "updated_at": scanned_at}
+    await current.filter(last_seen__isnull=True).aupdate(resolved, returning=False)
+    await current.filter(last_seen__lt=scanned_at).aupdate(resolved, returning=False)
 
 
 async def set_status(
@@ -142,9 +155,16 @@ async def set_status(
         return link
 
 
-async def drop_untriaged(asset_id: UUID) -> None:
-    """Remove the asset's ``open`` links, within the caller's transaction."""
-    await AssetCve.filter(asset_id=asset_id, status=FindingStatus.OPEN.value).adelete()
+async def resolve_untriaged(asset_id: UUID) -> None:
+    """Resolve the asset's current ``open`` links, within the caller's transaction.
+
+    For a change of the asset's identity: they belonged to the old one, and
+    the rescan reopens those that still apply.
+    """
+    now = datetime.now(UTC)
+    await AssetCve.filter(
+        asset_id=asset_id, status=FindingStatus.OPEN.value, resolved_at__isnull=True
+    ).aupdate({"resolved_at": now, "updated_at": now}, returning=False)
 
 
 def parse_date(value: str | None) -> datetime | None:

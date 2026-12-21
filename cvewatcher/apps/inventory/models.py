@@ -66,3 +66,7 @@ class AssetCve(Model, label="Finding", plural="Findings"):
     severity: str | None = field(max_length=20, default=None)
     last_seen: datetime | None = None
     relevance_reason: str | None = None
+    # When a complete scan, or a change of the asset's name or version, stopped
+    # finding it; NULL while it is current. Cleared if it comes back, while
+    # first_seen stays: first_seen to resolved_at is how long it was exposed.
+    resolved_at: datetime | None = None

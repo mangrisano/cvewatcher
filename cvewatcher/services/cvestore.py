@@ -3,11 +3,9 @@ from datetime import UTC, datetime
 from typing import cast
 
 from hinoki import db
-from hinoki.db import numbered_placeholders
-from hinoki.orm import current_database
 from hinoki.schema import JsonValue
 
-from cvewatcher.apps.inventory.models import Cve
+from cvewatcher.apps.inventory.models import AssetCve, Cve
 from cvewatcher.services.nvd import CVEData, nist_client
 
 logger = logging.getLogger(__name__)
@@ -94,17 +92,12 @@ class CVEService:
     async def get_stored_cves(
         self, user_email: str, limit: int = 50, offset: int = 0
     ) -> list[Cve]:
-        """Stored CVEs linked to the user's assets, newest first."""
-        database = current_database()
-        rows = await database.afetch(
-            numbered_placeholders(
-                database.dialect,
-                "SELECT DISTINCT l.cve_id AS id FROM asset_cves l"
-                " JOIN assets a ON a.id = l.asset_id WHERE a.user_email = ?",
-            ),
-            user_email,
+        """Stored CVEs with a current (unresolved) finding on the user's assets,
+        newest first."""
+        links = await AssetCve.filter(
+            asset__user_email=user_email, resolved_at__isnull=True
         )
-        ids = [row["id"] for row in rows]
+        ids = sorted({link.cve_id for link in links})
         if not ids:
             return []
         # Newest first, undated last (as PostgreSQL sorted them in 2.x).
