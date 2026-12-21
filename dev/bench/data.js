@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797849490596,
+  "lastUpdate": 1797853793762,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2070,6 +2070,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000002147853950584443",
             "extra": "mean: 29.492090192808703 usec\nrounds: 19292"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": false,
+          "id": "63e3ed3577e3d2cf8b673b00d0a08fd989630a18",
+          "message": "feat(ui): the sidebar follows the light and dark themes\n\nThe sidebar used fixed dark \"chrome\" colours in both themes. It now reads\n--nav-* roles from each theme: unchanged in the dark one, white in the\nlight one, where the logo and the active item use darker cyans (5.4:1 and\n6.3:1). The active item gets a bar on its left edge, since its tint alone\nis close to the hover grey. Tooltips keep the dark chrome; the chrome\nvariables only the sidebar used are gone.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-21T12:13:29+01:00",
+          "tree_id": "7fe7f5ad19554fefea57dae25b4f2831e1d9c60e",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/63e3ed3577e3d2cf8b673b00d0a08fd989630a18"
+        },
+        "date": 1797853793447,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 87942.25825827746,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000011522273465557534",
+            "extra": "mean: 11.3710975793128 usec\nrounds: 30693"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 62061.22446480672,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000014338368855538971",
+            "extra": "mean: 16.11312069047354 usec\nrounds: 19637"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 22281.214812829065,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000029474051347915075",
+            "extra": "mean: 44.88085629084374 usec\nrounds: 14084"
           }
         ]
       }
