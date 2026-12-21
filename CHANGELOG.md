@@ -44,6 +44,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   return each finding's triage `notes`. 2.x stored them but did not return
   them.
 
+### Changed
+
+- **`make dev` also starts the mail worker**, so the sign-up confirmation and
+  password-reset emails are sent during development instead of waiting in the
+  outbox. Stopping the server (Ctrl-C) stops the worker too. `make
+  mail-worker` still runs it on its own.
+
 ### Security
 
 - **The landing page has the dashboard's Content-Security-Policy.** It no

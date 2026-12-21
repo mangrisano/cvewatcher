@@ -7,9 +7,12 @@ help: ## Show this help message
 	@echo "Available commands:"
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-dev: ## Start development server with auto-reload
-	@echo "🚀 Starting the server in development mode..."
-	PATH="$$HOME/.local/bin:$$PATH" uv run hinoki dev --host 0.0.0.0 --port 8000
+dev: ## Start development server with auto-reload, and the mail worker
+	@echo "🚀 Starting the server in development mode, with the mail worker..."
+	@export PATH="$$HOME/.local/bin:$$PATH"; \
+	uv run python -m cvewatcher.mailworker & mail_pid=$$!; \
+	trap 'kill $$mail_pid 2>/dev/null; wait $$mail_pid 2>/dev/null' EXIT; \
+	uv run hinoki dev --host 0.0.0.0 --port 8000
 
 start: ## Start production server
 	@echo "🚀 Starting the server in production mode..."
