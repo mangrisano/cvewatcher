@@ -11,6 +11,7 @@ from typing import Any
 from uuid import UUID
 
 from hinoki import UNSET, Unset, db
+from hinoki.orm import QuerySet
 
 from cvewatcher.apps.inventory.models import Asset, AssetCve, Cve
 from cvewatcher.schemas import FindingStatus
@@ -18,13 +19,16 @@ from cvewatcher.services.severity import severity_band
 
 logger = logging.getLogger(__name__)
 
-# The SQL condition for links still current: not resolved, and seen in the
-# asset's last full scan (assets never fully scanned show every unresolved
-# link). Needs ``assets a`` and ``asset_cves l`` in the statement.
-VISIBLE_LINK_SQL = (
-    "(l.resolved_at IS NULL AND (a.last_scanned_at IS NULL"
-    " OR (l.last_seen IS NOT NULL AND l.last_seen >= a.last_scanned_at)))"
-)
+# Links still current are the unresolved ones. "Seen in the asset's last
+# complete scan" needs no test of its own: close_scan resolves every link
+# that scan did not see (and migration inventory 0002 did the same for the
+# links hidden before it), so an unresolved link was seen in it.
+VISIBLE_LINK_SQL = "l.resolved_at IS NULL"
+
+
+def current_links() -> QuerySet[AssetCve]:
+    """The findings still current: not resolved by a scan or an identity change."""
+    return AssetCve.filter(resolved_at__isnull=True)
 
 
 async def statuses(asset_id: UUID, cve_ids: Iterable[str]) -> dict[str, str]:

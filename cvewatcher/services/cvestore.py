@@ -5,7 +5,8 @@ from typing import cast
 from hinoki import db
 from hinoki.schema import JsonValue
 
-from cvewatcher.apps.inventory.models import AssetCve, Cve
+from cvewatcher.apps.inventory.models import Cve
+from cvewatcher.services.findingsrepo import current_links
 from cvewatcher.services.nvd import CVEData, nist_client
 
 logger = logging.getLogger(__name__)
@@ -94,9 +95,7 @@ class CVEService:
     ) -> list[Cve]:
         """Stored CVEs with a current (unresolved) finding on the user's assets,
         newest first."""
-        links = await AssetCve.filter(
-            asset__user_email=user_email, resolved_at__isnull=True
-        )
+        links = await current_links().filter(asset__user_email=user_email)
         ids = sorted({link.cve_id for link in links})
         if not ids:
             return []

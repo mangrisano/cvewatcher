@@ -8,12 +8,12 @@ their active (non-suppressed) findings. Opt-in via ``DIGEST_ENABLED``.
 import logging
 from typing import Any
 
-from hinoki.db import numbered_placeholders
-from hinoki.orm import current_database
+from hinoki.orm import Count
 
+from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.config import get_settings
 from cvewatcher.schemas import SUPPRESSED_STATUSES
-from cvewatcher.services.findingsrepo import VISIBLE_LINK_SQL
+from cvewatcher.services.findingsrepo import current_links
 from cvewatcher.services.notifications import send_email
 
 logger = logging.getLogger(__name__)
@@ -34,9 +34,24 @@ def _format_digest(rows: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-async def _fetch(sql: str, *params: Any) -> list[dict[str, Any]]:
-    database = current_database()
-    return await database.afetch(numbered_placeholders(database.dialect, sql), *params)
+async def _active_findings(email: str) -> list[dict[str, Any]]:
+    """The user's current, non-suppressed findings, as rows for the digest."""
+    links = await (
+        current_links()
+        .filter(asset__user_email=email, status__not_in=sorted(SUPPRESSED_STATUSES))
+        .select_related("asset", "cve")
+        .order_by("cve_id")
+    )
+    return [
+        {
+            "cve_id": link.cve_id,
+            "severity": link.cve.severity,
+            "name": link.asset.name,
+            "version": link.asset.version,
+            "status": link.status,
+        }
+        for link in links
+    ]
 
 
 async def run_digest_cycle() -> int:
@@ -45,25 +60,10 @@ async def run_digest_cycle() -> int:
         return 0
 
     sent = 0
-    suppressed = sorted(SUPPRESSED_STATUSES)
-    marks = ", ".join("?" for _ in suppressed)
     try:
-        emails = [
-            row["user_email"]
-            for row in await _fetch("SELECT DISTINCT user_email FROM assets")
-        ]
-        for email in emails:
-            # A NULL status (none in 3.x) is left out, as NOT IN did in 2.x.
-            rows = await _fetch(
-                "SELECT c.id AS cve_id, c.severity AS severity, a.name AS name,"
-                " a.version AS version, l.status AS status"
-                " FROM asset_cves l JOIN cves c ON c.id = l.cve_id"
-                " JOIN assets a ON a.id = l.asset_id"
-                f" WHERE a.user_email = ? AND l.status NOT IN ({marks})"
-                f" AND {VISIBLE_LINK_SQL}",
-                email,
-                *suppressed,
-            )
+        owners = await Asset.all().group_by("user_email").aaggregate(n=Count())
+        for email in (row["user_email"] for row in owners):
+            rows = await _active_findings(email)
             if not rows:
                 continue
             subject = f"CVE Watcher digest: {len(rows)} active finding(s)"

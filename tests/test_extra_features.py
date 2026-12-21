@@ -214,7 +214,7 @@ def test_osv_record_covering_several_cves_yields_one_finding_each():
 
 
 def test_format_digest():
-    # Rows now come from one SQL join, not (link, cve, asset) ORM triples.
+    # One row per finding, built from the link and its asset and CVE.
     row = {
         "cve_id": "CVE-2024-1",
         "severity": "HIGH",
@@ -242,6 +242,79 @@ async def test_render_metrics_exposes_gauges(database):
     assert "cvewatcher_findings_total" in out
     assert 'severity="HIGH"' in out
     assert 'status="fixed"' in out
+
+
+async def test_digest_lists_each_users_active_findings(database, monkeypatch):
+    from datetime import UTC, datetime
+
+    from cvewatcher.services import digest
+
+    sent = []
+
+    async def fake_send(recipients, subject, body):
+        sent.append((recipients, subject, sorted(body.splitlines())))
+        return True
+
+    monkeypatch.setattr(digest, "digest_enabled", lambda: True)
+    monkeypatch.setattr(digest, "send_email", fake_send)
+    mine = await Asset.acreate(name="nginx", version="1.2", user_email="d1@example.com")
+    other = await Asset.acreate(name="redis", user_email="d2@example.com")
+    quiet = await Asset.acreate(name="idle", user_email="d3@example.com")
+    for cve_id in ("CVE-DIG-1", "CVE-DIG-2", "CVE-DIG-3", "CVE-DIG-4"):
+        await Cve.acreate(id=cve_id, severity="HIGH" if cve_id != "CVE-DIG-2" else None)
+    await AssetCve.acreate(asset_id=mine.id, cve_id="CVE-DIG-1", status="open")
+    await AssetCve.acreate(asset_id=mine.id, cve_id="CVE-DIG-2", status="acknowledged")
+    # Suppressed and resolved findings are left out.
+    await AssetCve.acreate(asset_id=mine.id, cve_id="CVE-DIG-3", status="fixed")
+    await AssetCve.acreate(
+        asset_id=mine.id,
+        cve_id="CVE-DIG-4",
+        status="open",
+        resolved_at=datetime.now(UTC),
+    )
+    await AssetCve.acreate(asset_id=other.id, cve_id="CVE-DIG-1", status="open")
+    await AssetCve.acreate(
+        asset_id=quiet.id, cve_id="CVE-DIG-3", status="false_positive"
+    )
+
+    assert await digest.run_digest_cycle() == 2
+    by_user = {recipients[0]: (subject, body) for recipients, subject, body in sent}
+    assert set(by_user) == {"d1@example.com", "d2@example.com"}
+    assert by_user["d1@example.com"] == (
+        "CVE Watcher digest: 2 active finding(s)",
+        [
+            "CVE-DIG-1 [HIGH] nginx v1.2 — status: open",
+            "CVE-DIG-2 [UNKNOWN] nginx v1.2 — status: acknowledged",
+        ],
+    )
+    assert by_user["d2@example.com"][1] == ["CVE-DIG-1 [HIGH] redis — status: open"]
+
+
+async def test_metrics_count_current_findings_of_every_user(database):
+    from datetime import UTC, datetime
+
+    first = await Asset.acreate(name="a", user_email="m1@example.com")
+    second = await Asset.acreate(name="b", user_email="m2@example.com")
+    for cve_id, severity in [("CVE-MET-10", "HIGH"), ("CVE-MET-11", None)]:
+        await Cve.acreate(id=cve_id, severity=severity)
+    await AssetCve.acreate(asset_id=first.id, cve_id="CVE-MET-10", status="open")
+    await AssetCve.acreate(asset_id=second.id, cve_id="CVE-MET-10", status="fixed")
+    await AssetCve.acreate(asset_id=second.id, cve_id="CVE-MET-11", status="open")
+    # Resolved: no longer current, so not counted.
+    await AssetCve.acreate(
+        asset_id=first.id,
+        cve_id="CVE-MET-11",
+        status="open",
+        resolved_at=datetime.now(UTC),
+    )
+
+    lines = set((await render_metrics()).splitlines())
+    assert "cvewatcher_assets_total 2" in lines
+    assert "cvewatcher_findings_total 3" in lines
+    assert 'cvewatcher_findings_by_severity{severity="HIGH"} 2' in lines
+    assert 'cvewatcher_findings_by_severity{severity="UNKNOWN"} 1' in lines
+    assert 'cvewatcher_findings_by_status{status="open"} 2' in lines
+    assert 'cvewatcher_findings_by_status{status="fixed"} 1' in lines
 
 
 async def test_osv_source_applies_the_publication_window():

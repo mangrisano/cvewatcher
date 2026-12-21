@@ -6,10 +6,11 @@ CVE Watcher 2.x: tokens carry the email and ownership is that exact string.
 """
 
 from datetime import datetime
+from typing import ClassVar
 from uuid import UUID, uuid4
 
 from hinoki import db
-from hinoki.orm import Model, OnDelete, field, foreign_key, pk
+from hinoki.orm import Model, OnDelete, Related, field, foreign_key, pk
 from hinoki.schema import JsonValue
 from hinoki.utils import utc_now
 
@@ -50,6 +51,10 @@ class Cve(Model, label="CVE", plural="CVEs"):
 @db.indexed("cve_id")
 class AssetCve(Model, label="Finding", plural="Findings"):
     """A CVE that affects an asset: the per-user finding and its triage state."""
+
+    # The loaded relations (``select_related("asset", "cve")``), typed.
+    asset: ClassVar[Related[Asset]]
+    cve: ClassVar[Related[Cve]]
 
     # 2.x keyed this table by (asset_id, cve_id); Hinoki models have one key.
     id: UUID = pk(default_factory=uuid4)
