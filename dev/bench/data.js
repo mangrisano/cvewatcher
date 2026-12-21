@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797853793762,
+  "lastUpdate": 1797868207887,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2115,6 +2115,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000029474051347915075",
             "extra": "mean: 44.88085629084374 usec\nrounds: 14084"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "c89e09b6107e37f21a6c8967e4c4655079314ed0",
+          "message": "feat: findings are resolved, not deleted\n\nA complete scan used to delete the untriaged findings it no longer saw\nand hide the triaged ones. Both now get resolved_at, kept with their\nstatus, so how long a finding was exposed (first_seen to resolved_at) can\nbe measured. A finding that comes back is reopened with its first\nfirst_seen; an untriaged one is alerted as new again, as when it was\ndeleted. A change of the asset's identity resolves its untriaged findings\ninstead of deleting them.\n\nThe visible-link condition also requires resolved_at IS NULL, so lists,\ncounts, digests and metrics are unchanged. GET /cves/recent leaves out\nCVEs whose findings are all resolved, through the ORM instead of raw SQL.\nMigration inventory 0002 adds the column and resolves the findings that\nwere already hidden, at their asset's last complete scan.",
+          "timestamp": "2026-12-21T16:38:24+01:00",
+          "tree_id": "7b1c71c563b7b0b4f95753b7b09a90c042c3593c",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/c89e09b6107e37f21a6c8967e4c4655079314ed0"
+        },
+        "date": 1797868207000,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 133047.24874506626,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000012913118710821535",
+            "extra": "mean: 7.516126860436733 usec\nrounds: 39910"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 87518.93925980358,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000010667375547455653",
+            "extra": "mean: 11.426098264644853 usec\nrounds: 23050"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 31654.28633462477,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000002387837356941485",
+            "extra": "mean: 31.591298234582485 usec\nrounds: 19089"
           }
         ]
       }
