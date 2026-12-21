@@ -12,11 +12,20 @@ from hinoki.orm import Model, OnDelete, field, foreign_key, pk
 from hinoki.utils import utc_now
 
 
+def lowercase_email(value: str) -> None:
+    """Field validator: emails are stored lowercased, so lookups need no LOWER().
+
+    Migrations accounts 0002 and inventory 0003 lowercased what 2.x stored.
+    """
+    if value != value.lower():
+        raise ValueError("email must be stored lowercase")
+
+
 @db.table("users")
 class User(Model):
     id: UUID = pk(default_factory=uuid4)
     username: str = field(max_length=50, unique=True)
-    email: str = field(max_length=100, unique=True)
+    email: str = field(max_length=100, unique=True, validators=(lowercase_email,))
     # None for accounts that only ever sign in through OpenID Connect.
     password_hash: str | None = field(max_length=255, default=None)
     created_at: datetime | None = field(default_factory=utc_now)

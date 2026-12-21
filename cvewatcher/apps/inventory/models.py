@@ -14,6 +14,8 @@ from hinoki.orm import Model, OnDelete, Related, field, foreign_key, pk
 from hinoki.schema import JsonValue
 from hinoki.utils import utc_now
 
+from cvewatcher.apps.accounts.models import lowercase_email
+
 
 @db.table("assets")
 @db.indexed("user_email")
@@ -23,7 +25,7 @@ class Asset(Model):
     version: str | None = field(max_length=50, default=None)
     cpe: str | None = field(max_length=255, default=None)
     ecosystem: str | None = field(max_length=50, default=None)
-    user_email: str = field(max_length=100)
+    user_email: str = field(max_length=100, validators=(lowercase_email,))
     description: str | None = None
     created_at: datetime | None = field(default_factory=utc_now)
     # Last scan in which every source answered; findings not seen then are gone.

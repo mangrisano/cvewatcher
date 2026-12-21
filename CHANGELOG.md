@@ -46,6 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Emails are stored lowercased.** Accounts are still found whatever the
+  case typed, now with a plain lookup instead of `LOWER(email)` in SQL; the
+  models refuse an email with capitals. Migrations `accounts 0002` and
+  `inventory 0003` lowercase the emails, and the asset owners, a 2.x database
+  may hold with capitals. Those users' open sessions end: they sign in again.
 - **Findings are resolved, not deleted.** A finding that a complete scan no
   longer sees, or an untriaged one when the asset's name or version changes,
   gets a `resolved_at` time instead of being deleted, whatever its status. If

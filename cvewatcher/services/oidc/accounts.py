@@ -4,8 +4,6 @@ import re
 from typing import Any
 
 from hinoki import db
-from hinoki.db import numbered_placeholders
-from hinoki.orm import current_database
 
 from cvewatcher.apps.accounts.models import User, UserIdentity
 from cvewatcher.services.oidc.client import OidcProvider
@@ -54,18 +52,12 @@ async def _linked_user(issuer: str, subject: str) -> User | None:
 
 
 async def user_by_email(email: str) -> User | None:
-    """The account with this email, case-insensitively (as 2.x matched)."""
-    # Both sides lowercased, as 2.x matched (func.lower(User.email) == email.lower()).
-    database = current_database()
-    rows = await database.afetch(
-        numbered_placeholders(
-            database.dialect, "SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1"
-        ),
-        email.lower(),
-    )
-    if not rows:
-        return None
-    return await User.aget_or_none(id=rows[0]["id"])
+    """The account with this email, case-insensitively (as 2.x matched).
+
+    Emails are stored lowercased (``lowercase_email``), so lowercasing the one
+    asked for is enough.
+    """
+    return await User.aget_or_none(email=email.strip().lower())
 
 
 def _verified_email(provider: OidcProvider, claims: dict[str, Any]) -> str:
