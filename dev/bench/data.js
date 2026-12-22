@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797950081604,
+  "lastUpdate": 1797950844714,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2610,6 +2610,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000028538420826932974",
             "extra": "mean: 43.52144430418978 usec\nrounds: 15046"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "ccf6032292d630b895f5df8eff738d613ed72968",
+          "message": "feat: CI check, fail a build on the vulnerabilities of its SBOM\n\ncheck.py, served at /static/ci/check.py, sends the project's SBOM to the new\nPOST /check/sbom and exits with 1 if a package has a known vulnerability of the\nchosen severity or above. A read-only API token is enough and nothing is\nstored. Accepted risks and false positives on the same version are left out.\nAn OSV.dev outage is an error, never a pass.",
+          "timestamp": "2026-12-22T15:47:04+01:00",
+          "tree_id": "1bfa322e13bf110d72d9a0f974d18b3b4f0a079a",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/ccf6032292d630b895f5df8eff738d613ed72968"
+        },
+        "date": 1797950844339,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 100524.73295377834,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000010710304704258538",
+            "extra": "mean: 9.947800612012607 usec\nrounds: 41176"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 70138.8083696599,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000067900139779594855",
+            "extra": "mean: 14.257442110074 usec\nrounds: 10900"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 25289.21363495444,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000050191201097335466",
+            "extra": "mean: 39.542550212704604 usec\nrounds: 16221"
           }
         ]
       }
