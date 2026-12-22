@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797953621797,
+  "lastUpdate": 1797957559086,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2790,6 +2790,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000027676327800864654",
             "extra": "mean: 43.75510858660893 usec\nrounds: 14965"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "a68cb3f8e5c6a07b9e1ce29a1c97dd2e1fc0e998",
+          "message": "feat: teams in the dashboard, with their own chat channels\n\nA team selector and a Team page: members, roles, invitations and every API\ntoken of the team. Invitation links open the sign-in or sign-up form, and who\nmay only read is not offered what they cannot do.",
+          "timestamp": "2026-12-22T17:38:54+01:00",
+          "tree_id": "041dd58a60b121c386c0f9a2a4110b535417b992",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/a68cb3f8e5c6a07b9e1ce29a1c97dd2e1fc0e998"
+        },
+        "date": 1797957558355,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 126864.10467546295,
+            "unit": "iter/sec",
+            "range": "stddev: 8.733761419226556e-7",
+            "extra": "mean: 7.882450300328427 usec\nrounds: 50946"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 90345.07080741532,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000003717812252309107",
+            "extra": "mean: 11.068672491625543 usec\nrounds: 24378"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 32184.468539642323,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000018844442453712914",
+            "extra": "mean: 31.07088746139393 usec\nrounds: 18447"
           }
         ]
       }
