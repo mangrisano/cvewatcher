@@ -27,6 +27,13 @@ class AuditQuery(fastapi.Schema):
         | None
     ) = None
     action: audit.Action | None = None
+    category: (
+        Annotated[
+            audit.Category,
+            Field(description="account covers sign-ins and passwords too"),
+        ]
+        | None
+    ) = None
     asset_id: UUID | None = None
     cve_id: Annotated[str, Field(max_length=64)] | None = None
     since: (
@@ -60,6 +67,7 @@ async def get_audit_log(
         audit.AuditFilters(
             user_email=user_email,
             action=query.action.value if query.action else None,
+            category=query.category,
             asset_id=query.asset_id,
             cve_id=query.cve_id,
             since=query.since,

@@ -36,6 +36,7 @@
         overview: "Overview",
         assets: "Assets",
         findings: "Vulnerabilities",
+        activity: "Activity",
     };
     const EDIT_SVG =
         '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
@@ -418,10 +419,10 @@
         $("userEmail").textContent = email;
         $("userEmailFull").textContent = email;
         $("userAvatar").textContent = initials(email);
+        profileReady = loadProfile().catch(() => {});
         const route = readRoute();
         if (route) applyRoute(route);
         else showSection("overview", { replace: true });
-        loadProfile();
         loadVersion();
     }
 
@@ -450,10 +451,16 @@
     // Single sign-on accounts have no password: no "Change password", and they
     // confirm deletion by typing their email instead.
     let hasPassword = true;
+    // Admins read every account's activity.
+    let isAdmin = false;
+    let profileReady = Promise.resolve();
     async function loadProfile() {
+        isAdmin = false;
         const res = await apiFetch("/user");
         if (!res.ok) return;
-        hasPassword = (await res.json()).has_password !== false;
+        const profile = await res.json();
+        hasPassword = profile.has_password !== false;
+        isAdmin = profile.admin === true;
         $("pwdBtn").classList.toggle("hidden", !hasPassword);
         $("deletePasswordField").classList.toggle("hidden", !hasPassword);
         $("deletePassword").required = hasPassword;
@@ -485,15 +492,16 @@
 
     // --- The URL: the section shown and the vulnerability list's filters ---
     // #/overview, #/assets, #/findings?q=&severity=&status=&suppressed=1
-    // &asset=<id>&sort=&order=&page=. Back and forward move between views, and
+    // &asset=<id>&sort=&order=&page=, #/activity?type=&from=&to=&user=&page=. Back and forward move between views, and
     // a copied link opens the same list. (#oidc=, #verify= and #reset= are
     // read and removed before this runs.)
-    const SECTIONS = ["overview", "assets", "findings"];
+    const SECTIONS = ["overview", "assets", "findings", "activity"];
     let currentSection = null;
     // The next URL change replaces the entry instead of adding one.
     let replaceRoute = false;
 
     function routeHash() {
+        if (currentSection === "activity") return activityHash();
         if (currentSection !== "findings") return "#/" + currentSection;
         const p = new URLSearchParams();
         const q = ($("findSearch").value || "").trim();
@@ -559,6 +567,7 @@
             const page = parseInt(p.get("page") || "1", 10);
             findState.offset = page > 1 && page < 100000 ? (page - 1) * FIND_PAGE : 0;
         }
+        if (route.section === "activity") readActivityRoute(route.params);
         // Normalises the URL in place (an invalid value dropped, say).
         showSection(route.section, { replace: true });
     }
@@ -588,8 +597,8 @@
         if (!closePanel()) return;
         currentSection = name;
         if (replace) replaceRoute = true;
-        // findings writes its URL once the filters are applied, in loadFindings.
-        if (name !== "findings") writeRoute();
+        // These two write their URL once the filters are applied, as they load.
+        if (name !== "findings" && name !== "activity") writeRoute();
         if (navIsOpen()) {
             setNavOpen(false);
             $("navToggle").focus();
@@ -605,6 +614,7 @@
         if (name === "overview") loadOverview();
         else if (name === "assets") loadAssets();
         else if (name === "findings") loadFindings();
+        else if (name === "activity") loadActivity();
     }
 
     // --- Overview ----------------------------------------------------------
@@ -1230,7 +1240,10 @@
 
         const current = Math.floor(findState.offset / FIND_PAGE);
         const total = Math.ceil(findState.matched / FIND_PAGE);
-        const pages = $("findPages");
+        renderPageButtons($("findPages"), current, total);
+    }
+
+    function renderPageButtons(pages, current, total) {
         pages.replaceChildren(
             ...pageWindow(current, total).map((i) => {
                 if (i === null) {
@@ -1604,6 +1617,181 @@
         const detected = history.events.some((e) => e.action === "finding.detected");
         if (!detected && history.first_seen) items.push(historyItem("First seen", history.first_seen));
         $("panelHistory").innerHTML = items.join("") || '<li class="muted">Nothing recorded yet.</li>';
+    }
+
+    // --- Activity (the audit log) -------------------------------------------
+    const ACTIVITY_PAGE = 50;
+    const activityState = { offset: 0, total: 0 };
+    // Only the latest request may render, as for the vulnerabilities.
+    let activityRequest = 0;
+
+    const ACCOUNT_EVENTS = {
+        "account.created": "Account created",
+        "account.email_verified": "Email address confirmed",
+        "account.sso_linked": "Single sign-on linked",
+        "auth.login": "Signed in",
+        "auth.login_failed": "Failed sign-in attempt",
+        "auth.logout": "Signed out",
+        "auth.password_changed": "Password changed",
+        "auth.password_reset_requested": "Password reset requested",
+        "auth.password_reset": "Password reset",
+        "asset.created": "Asset added",
+        "asset.deleted": "Asset deleted",
+    };
+
+    const words = (name) => esc(String(name).replaceAll("_", " "));
+
+    function activityText(event) {
+        const d = event.details || {};
+        if (event.action.startsWith("finding.")) return historyText(event);
+        if (event.action === "asset.updated") {
+            const value = (v) => (v ? `<strong>${esc(v)}</strong>` : "none");
+            const changes = Object.entries(d.changes || {}).map(
+                ([key, c]) => `${words(key)} from ${value(c.from)} to ${value(c.to)}`
+            );
+            return "Asset changed" + (changes.length ? `: ${changes.join(", ")}` : "");
+        }
+        if (event.action === "settings.notifications_changed") {
+            return "Notification settings changed" + (d.fields ? `: ${d.fields.map(words).join(", ")}` : "");
+        }
+        const how = d.provider || (d.method === "sso" ? "single sign-on" : "");
+        return esc(ACCOUNT_EVENTS[event.action] || event.action) + (how ? ` with ${esc(how)}` : "");
+    }
+
+    function activitySubject(event, own) {
+        if (!event.asset_name && !event.cve_id) return '<span class="dash">\u2014</span>';
+        let cve = "";
+        if (event.cve_id) {
+            // Resolved findings, and other accounts', are not in the list.
+            const listed = own && event.asset_id && event.action !== "finding.resolved";
+            const query = new URLSearchParams({ q: event.cve_id, suppressed: "1", asset: event.asset_id || "" });
+            cve = listed
+                ? `<a class="mono" href="#/findings?${esc(query)}">${esc(event.cve_id)}</a>`
+                : `<span class="mono">${esc(event.cve_id)}</span>`;
+        }
+        const asset = event.asset_name ? `<span class="asset-id">${esc(event.asset_name)}</span>` : "";
+        return cve && asset ? `${cve}<div class="muted">${asset}</div>` : cve + asset;
+    }
+
+    function activityActor(event, own) {
+        if (event.actor === "system") return "Scan";
+        if (event.actor === "anonymous") return "Not signed in";
+        return own ? "You" : "Account owner";
+    }
+
+    // A day in the user's time zone, as the instant it starts; "" if invalid.
+    function dayStart(value, days = 0) {
+        const date = new Date(value + "T00:00");
+        if (!value || isNaN(date)) return "";
+        date.setDate(date.getDate() + days);
+        return date.toISOString();
+    }
+
+    const activityUser = () => (isAdmin ? $("actUser").value.trim() : "");
+
+    function activityQuery() {
+        const params = new URLSearchParams({ limit: ACTIVITY_PAGE, offset: activityState.offset });
+        const type = $("actType").value;
+        if (type) params.set(type.includes(".") ? "action" : "category", type);
+        const since = dayStart($("actFrom").value);
+        // Until the end of the chosen day.
+        const until = dayStart($("actTo").value, 1);
+        if (since) params.set("since", since);
+        if (until) params.set("until", until);
+        if (activityUser()) params.set("user", activityUser());
+        return "/audit?" + params;
+    }
+
+    function activityHash() {
+        const p = new URLSearchParams();
+        if ($("actType").value) p.set("type", $("actType").value);
+        if ($("actFrom").value) p.set("from", $("actFrom").value);
+        if ($("actTo").value) p.set("to", $("actTo").value);
+        if (activityUser()) p.set("user", activityUser());
+        const page = activityState.offset / ACTIVITY_PAGE + 1;
+        if (page > 1) p.set("page", String(page));
+        const query = p.toString();
+        return "#/activity" + (query ? "?" + query : "");
+    }
+
+    function readActivityRoute(p) {
+        $("actType").value = optionOr("actType", p.get("type") || "");
+        // A date input drops a value that is not a date.
+        $("actFrom").value = p.get("from") || "";
+        $("actTo").value = p.get("to") || "";
+        $("actUser").value = (p.get("user") || "").slice(0, 100);
+        const page = parseInt(p.get("page") || "1", 10);
+        activityState.offset = page > 1 && page < 100000 ? (page - 1) * ACTIVITY_PAGE : 0;
+    }
+
+    async function loadActivity() {
+        const request = ++activityRequest;
+        $("activityLoading").classList.remove("hidden");
+        $("activityError").classList.add("hidden");
+        // Whether the account filter applies depends on the profile.
+        await profileReady;
+        if (request !== activityRequest || currentSection !== "activity") return;
+        $("actUser").classList.toggle("hidden", !isAdmin);
+        $("actAccountHead").classList.toggle("hidden", !isAdmin);
+        writeRoute();
+        const res = await apiFetch(activityQuery()).catch(() => null);
+        const data = res && res.ok ? await res.json().catch(() => null) : null;
+        if (request !== activityRequest) return;
+        if (data && activityState.offset > 0 && activityState.offset >= data.total) {
+            // The log is shorter than this page: go to the last page that exists.
+            activityState.offset = Math.floor(Math.max(data.total - 1, 0) / ACTIVITY_PAGE) * ACTIVITY_PAGE;
+            replaceRoute = true;
+            loadActivity();
+            return;
+        }
+        $("activityLoading").classList.add("hidden");
+        $("activityError").classList.toggle("hidden", !!data);
+        renderActivity(data);
+    }
+
+    function renderActivity(data) {
+        const events = data ? data.events : [];
+        const total = data ? data.total : 0;
+        const { offset } = activityState;
+        activityState.total = total;
+        $("activityEmpty").classList.toggle("hidden", !data || events.length > 0);
+        $("activityTableWrap").classList.toggle("hidden", !events.length);
+        $("actPager").classList.toggle("hidden", total <= ACTIVITY_PAGE);
+        $("actRange").textContent = `${offset + 1}\u2013${offset + events.length} of ${formatCount(total)}`;
+        $("actPrev").disabled = offset === 0;
+        $("actNext").disabled = offset + ACTIVITY_PAGE >= total;
+        renderPageButtons($("actPages"), offset / ACTIVITY_PAGE, Math.ceil(total / ACTIVITY_PAGE));
+        const me = (localStorage.getItem(EMAIL_KEY) || "").toLowerCase();
+        $("activityBody").innerHTML = events
+            .map((e) => {
+                const own = e.user_email === me;
+                const note = (e.details || {}).notes;
+                const time = new Date(e.occurred_at).toLocaleString(undefined, {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                });
+                return `<tr>
+                    <td class="cell-time"><time datetime="${esc(e.occurred_at)}">${esc(time)}</time></td>
+                    <td class="cell-event${e.action === "auth.login_failed" ? " cell-event--warn" : ""}">${activityText(e)}${note ? `<div class="history__note">${esc(note)}</div>` : ""}</td>
+                    <td>${activitySubject(e, own)}</td>
+                    ${isAdmin ? `<td>${esc(e.user_email)}</td>` : ""}
+                    <td class="cell-time">${activityActor(e, own)}</td>
+                    <td class="mono">${e.ip ? esc(e.ip) : '<span class="dash">\u2014</span>'}</td>
+                </tr>`;
+            })
+            .join("");
+    }
+
+    function reloadActivity() {
+        activityState.offset = 0;
+        loadActivity();
+    }
+
+    function goToActivityPage(index) {
+        const next = index * ACTIVITY_PAGE;
+        if (next < 0 || next >= activityState.total || next === activityState.offset) return;
+        activityState.offset = next;
+        loadActivity();
     }
 
     function panelDirty() {
@@ -2244,6 +2432,14 @@
     on("findPages", "click", (event) => {
         const btn = event.target.closest("button[data-page]");
         if (btn) goToFindingsPage(Number(btn.dataset.page));
+    });
+    ["actType", "actFrom", "actTo", "actUser"].forEach((id) => on(id, "change", reloadActivity));
+    on("activityRetry", "click", () => loadActivity());
+    on("actPrev", "click", () => goToActivityPage(activityState.offset / ACTIVITY_PAGE - 1));
+    on("actNext", "click", () => goToActivityPage(activityState.offset / ACTIVITY_PAGE + 1));
+    on("actPages", "click", (event) => {
+        const btn = event.target.closest("button[data-page]");
+        if (btn) goToActivityPage(Number(btn.dataset.page));
     });
     on("exportCsv", "click", () => exportFindings("csv"));
     on("exportJson", "click", () => exportFindings("json"));

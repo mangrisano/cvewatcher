@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Activity page** in the dashboard: the audit log as a table, filtered by
+  type of event and by date, with the filters in the URL (`#/activity?…`).
+  A CVE opens its finding. Admins see every account's events and can filter by
+  account. `GET /audit` takes a `category` (`account`, `settings`, `asset`,
+  `finding`), and `GET /user` returns `admin`.
 - **Show password.** Every password field has a button that shows what you
   typed; it is hidden again when the form is sent or closed.
 - **The version that fixes a vulnerability.** Each finding lists the versions

@@ -203,6 +203,8 @@ class UserProfile(Schema):
     created_at: datetime | None
     has_password: bool
     sso: bool
+    # Listed in ADMIN_EMAILS: may read every account's audit events.
+    admin: bool
 
 
 class AlertSeverity(StrEnum):

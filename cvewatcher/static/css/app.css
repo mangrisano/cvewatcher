@@ -622,6 +622,10 @@ h2.card__title { font-weight: var(--fw-normal); margin-top: 0; }
    does not fit. */
 .cell-summary { color: var(--text-muted); width: 100%; min-width: 8rem; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-id { white-space: nowrap; }
+.cell-time { white-space: nowrap; }
+.cell-event { width: 100%; min-width: 16rem; overflow-wrap: anywhere; }
+.cell-event--warn { color: var(--danger-text); }
+.date-filter { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: var(--fs-sm); }
 .table thead th[data-sort] { cursor: pointer; user-select: none; white-space: nowrap; }
 .table thead th[data-sort]:hover { color: var(--text); }
 .th-arrow { color: var(--accent); font-weight: var(--fw-bold); }
@@ -795,6 +799,9 @@ h2.card__title { font-weight: var(--fw-normal); margin-top: 0; }
     .section-head__filters, .section-head__actions { width: 100%; }
     .section-head__filters .input-sm { flex: 1 1 140px; min-width: 0; }
     .section-head__actions { justify-content: flex-end; }
+    #actType, #actUser { flex-basis: 100%; }
+    .date-filter { flex: 1 1 140px; min-width: 0; }
+    .cell-event { min-width: 11rem; }
 
     .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
     .stat { padding: var(--space-4); }
@@ -803,7 +810,7 @@ h2.card__title { font-weight: var(--fw-normal); margin-top: 0; }
     .bar-row__label { width: 84px; }
 
     .pager { flex-wrap: wrap; justify-content: center; }
-    .pager #findRange { width: 100%; text-align: center; }
+    .pager__range { width: 100%; text-align: center; }
 
     .login { padding: var(--space-4); }
     .login-card { padding: var(--space-6) var(--space-5); }

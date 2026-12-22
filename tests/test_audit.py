@@ -11,6 +11,7 @@ from cvewatcher.apps.audit.models import AuditEvent
 from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.jobs import AuditPurge
 from cvewatcher.services import audit, findingsrepo
+from cvewatcher.services.audit import Action, Category
 
 PASSWORD = "Password123"
 
@@ -214,6 +215,33 @@ async def test_users_see_their_events_and_admins_everyones(make_app):
         assert {e["user_email"] for e in everyone["events"]} == {ann, bob, boss}
         only_bob = await _log(client, boss_token, f"user={bob}")
         assert {e["user_email"] for e in only_bob["events"]} == {bob}
+
+
+async def test_the_log_is_filtered_by_category(client):
+    _, token = await _sign_in(client, "cat")
+    await client.post("/assets/", json={"name": "nginx"}, token=token)
+    assert await _actions(client, token, "category=asset") == ["asset.created"]
+    # Sign-ins belong to the account, though their actions start with "auth".
+    assert await _actions(client, token, "category=account") == [
+        "auth.login",
+        "account.created",
+    ]
+    assert await _actions(client, token, "category=finding") == []
+    unknown = await client.get("/audit", query="category=nope", token=token)
+    assert unknown.status == 422
+
+
+def test_every_action_has_one_category():
+    listed = [action for category in Category for action in category.actions]
+    assert sorted(listed) == sorted(action.value for action in Action)
+
+
+async def test_the_profile_says_who_is_an_admin(make_app):
+    async with make_app(admin_emails="boss@example.com") as app:
+        for name, expected in (("boss", True), ("ann", False)):
+            _, token = await _sign_in(app.client, name)
+            profile = await app.client.get("/user", token=token)
+            assert profile.body["admin"] is expected
 
 
 async def test_a_findings_history_is_its_owners_only(client):

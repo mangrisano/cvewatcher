@@ -84,7 +84,7 @@ A self-contained single-page dashboard is served at
 [`/dashboard`](http://localhost:8000/dashboard). It needs **no build step and no
 CDN** (vanilla JavaScript + hand-written CSS), keeps the JWT in `localStorage`,
 and has **light and dark** themes (toggle in the user menu). It is organised into
-three sections:
+four sections:
 
 - **Overview** — your security posture at a glance: total findings, KEV
   (actively exploited) count, Critical + High count and asset count, plus
@@ -97,6 +97,10 @@ three sections:
   asset, filter by severity/status, toggle suppressed findings, sort any column,
   page through the results (50 per page), **export** to CSV/JSON, and **Rescan**
   to scan all your assets now.
+- **Activity** — the [audit log](#audit-log), newest first: sign-ins, changes to
+  assets and settings, what scans found and who triaged it. Filter by type and
+  date; the URL keeps the filters. Admins (`ADMIN_EMAILS`) see every account
+  and can filter by one.
 
 The dashboard reads findings **from the database**, as stored by the last scan,
 so it stays fast with thousands of findings and keeps working when NVD or
@@ -362,7 +366,7 @@ empty when none is known.
 
 ### Audit Log
 
-- `GET /audit` - Who did what and when, newest first: `limit` ≤ 200, `offset`, filtered by `action`, `asset_id`, `cve_id`, `since`, `until` (times with an offset). You see your own account's events; admins (`ADMIN_EMAILS`) see every account's, or one with `user=<email>`
+- `GET /audit` - Who did what and when, newest first: `limit` ≤ 200, `offset`, filtered by `action` or `category` (`account`, `settings`, `asset`, `finding`), `asset_id`, `cve_id`, `since`, `until` (times with an offset). You see your own account's events; admins (`ADMIN_EMAILS`) see every account's, or one with `user=<email>`
 
 Recorded: sign-ins (failed ones too), sign-outs, password changes and resets,
 alert settings (which ones changed, never their values), assets added, changed
@@ -381,7 +385,7 @@ the job worker, and with the account when it is deleted.
 
 ### User & Health
 
-- `GET /user` - Get the current user's profile, including `has_password` and `sso` (linked to a single sign-on provider)
+- `GET /user` - Get the current user's profile, including `has_password`, `sso` (linked to a single sign-on provider) and `admin` (listed in `ADMIN_EMAILS`)
 - `POST /user/delete` - Delete your account with its assets, findings and settings: `{"password": "..."}`, or `{"confirm_email": "..."}` for an account without a password (single sign-on). Wrong confirmations are rate-limited; the owner gets an email when SMTP is configured
 - `POST /user/password` - Change your password: `current_password` + `new_password`. Signs out every other session and returns a fresh token pair for this one; the owner gets an email when SMTP is configured. Wrong current passwords are rate-limited (5 per 15 minutes)
 - `GET /user/notifications` - Your alert settings (webhook URLs and bot tokens are never returned, only whether they are set)

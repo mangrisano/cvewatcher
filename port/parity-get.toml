@@ -393,3 +393,9 @@ case = "health"
 id = "HEALTH-VERSION"
 reason = "3.0 adds the running version to /health, which the dashboard shows in the sidebar; 2.x answered only the status"
 aspects = ["body"]
+
+[[divergence]]
+case = "user"
+id = "USER-ADMIN"
+reason = "3.0 says whether the account is an admin (\"admin\"), which the dashboard's Activity page needs; 2.x did not"
+aspects = ["body"]

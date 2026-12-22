@@ -19,7 +19,13 @@ from cvewatcher.schemas import (
     TestResults,
     UserProfile,
 )
-from cvewatcher.security import hash_password, issue_tokens, signed_in, verify_password
+from cvewatcher.security import (
+    Permission,
+    hash_password,
+    issue_tokens,
+    signed_in,
+    verify_password,
+)
 from cvewatcher.services import audit
 from cvewatcher.services.alerts import AlertPreferences, personal_notifiers
 from cvewatcher.services.notifications import email_available
@@ -90,6 +96,7 @@ async def get_user_profile(caller: Caller[User]) -> UserProfile:
         created_at=account.created_at,
         has_password=account.password_hash is not None,
         sso=await UserIdentity.filter(user_id=account.id).aexists(),
+        admin=Permission.ADMIN.value in caller.permissions,
     )
 
 

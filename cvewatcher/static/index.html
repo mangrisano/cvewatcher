@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=2">
-    <link rel="stylesheet" href="/static/css/app.css?v=35">
+    <link rel="stylesheet" href="/static/css/app.css?v=36">
 </head>
 
 <body>
@@ -120,6 +120,13 @@
                         <path d="M12 16h.01" />
                     </svg>
                     <span>Vulnerabilities</span>
+                </a>
+                <a href="#/activity" class="nav__item" data-section="activity">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+                    </svg>
+                    <span>Activity</span>
                 </a>
             </nav>
             <span id="appVersion" class="sidebar__version"></span>
@@ -403,10 +410,74 @@
                         <button type="button" id="bulkClear" class="btn btn--sm btn--ghost">Clear selection</button>
                     </div>
                     <div id="findPager" class="pager hidden">
-                        <span id="findRange" class="muted"></span>
+                        <span id="findRange" class="pager__range muted"></span>
                         <button id="findPrev" class="btn btn--sm">&lsaquo; Prev</button>
                         <span id="findPages" class="pager__pages"></span>
                         <button id="findNext" class="btn btn--sm">Next &rsaquo;</button>
+                    </div>
+                </section>
+
+                <!-- Activity: the audit log -->
+                <section id="section-activity" class="section hidden">
+                    <div class="section-head">
+                        <div class="section-head__filters">
+                            <select id="actType" class="input-sm" aria-label="Type of activity">
+                                <option value="">All activity</option>
+                                <optgroup label="Account">
+                                    <option value="account">All account activity</option>
+                                    <option value="auth.login">Sign-ins</option>
+                                    <option value="auth.login_failed">Failed sign-ins</option>
+                                    <option value="auth.password_changed">Password changes</option>
+                                    <option value="settings">Notification settings</option>
+                                </optgroup>
+                                <optgroup label="Assets">
+                                    <option value="asset">All asset changes</option>
+                                    <option value="asset.created">Assets added</option>
+                                    <option value="asset.updated">Assets changed</option>
+                                    <option value="asset.deleted">Assets deleted</option>
+                                </optgroup>
+                                <optgroup label="Vulnerabilities">
+                                    <option value="finding">All vulnerability events</option>
+                                    <option value="finding.detected">Vulnerabilities detected</option>
+                                    <option value="finding.escalated">Severity raised or KEV</option>
+                                    <option value="finding.status_changed">Triage status changed</option>
+                                    <option value="finding.notes_changed">Triage notes changed</option>
+                                    <option value="finding.resolved">Vulnerabilities resolved</option>
+                                    <option value="finding.reopened">Vulnerabilities found again</option>
+                                </optgroup>
+                            </select>
+                            <label class="date-filter">From <input id="actFrom" type="date" class="input-sm"></label>
+                            <label class="date-filter">To <input id="actTo" type="date" class="input-sm"></label>
+                            <input id="actUser" type="search" class="input-sm hidden" maxlength="100"
+                                placeholder="Account email…" aria-label="Account email">
+                        </div>
+                    </div>
+                    <div id="activityLoading" class="muted">Loading activity&hellip;</div>
+                    <div id="activityError" class="alert alert--error load-error hidden">
+                        <span>Could not load the activity.</span>
+                        <button type="button" id="activityRetry" class="btn btn--sm">Try again</button>
+                    </div>
+                    <div id="activityEmpty" class="placeholder hidden">No activity matches the current filters.</div>
+                    <div id="activityTableWrap" class="table-wrap hidden">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Time</th>
+                                    <th>Event</th>
+                                    <th>Asset or CVE</th>
+                                    <th id="actAccountHead" class="hidden">Account</th>
+                                    <th>By</th>
+                                    <th>IP address</th>
+                                </tr>
+                            </thead>
+                            <tbody id="activityBody"></tbody>
+                        </table>
+                    </div>
+                    <div id="actPager" class="pager hidden">
+                        <span id="actRange" class="pager__range muted"></span>
+                        <button id="actPrev" class="btn btn--sm">&lsaquo; Prev</button>
+                        <span id="actPages" class="pager__pages"></span>
+                        <button id="actNext" class="btn btn--sm">Next &rsaquo;</button>
                     </div>
                 </section>
             </div>
@@ -634,7 +705,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=47"></script>
+    <script src="/static/js/app.js?v=48"></script>
 </body>
 
 </html>

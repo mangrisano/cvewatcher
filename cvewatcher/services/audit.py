@@ -48,6 +48,20 @@ class Action(StrEnum):
     FINDING_NOTES_CHANGED = "finding.notes_changed"
 
 
+class Category(StrEnum):
+    """Several actions at once, for the log's filter."""
+
+    ACCOUNT = "account"
+    SETTINGS = "settings"
+    ASSET = "asset"
+    FINDING = "finding"
+
+    @property
+    def actions(self) -> list[str]:
+        prefixes = {self.value, "auth"} if self is Category.ACCOUNT else {self.value}
+        return [a.value for a in Action if a.value.split(".")[0] in prefixes]
+
+
 def _event(
     action: Action,
     user_email: str,
@@ -134,6 +148,7 @@ class AuditFilters:
     # None: every account's events (admins).
     user_email: str | None
     action: str | None = None
+    category: Category | None = None
     asset_id: UUID | None = None
     cve_id: str | None = None
     since: datetime | None = None
@@ -149,6 +164,8 @@ async def query_events(
         matching = matching.filter(user_email=filters.user_email)
     if filters.action is not None:
         matching = matching.filter(action=filters.action)
+    if filters.category is not None:
+        matching = matching.filter(action__in=filters.category.actions)
     if filters.asset_id is not None:
         matching = matching.filter(asset_id=filters.asset_id)
     if filters.cve_id is not None:
