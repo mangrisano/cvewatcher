@@ -9,7 +9,10 @@ from hinoki import Schema, errors, http
 
 from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.schemas import FINDING_ID_MAX_LENGTH, FINDING_ID_PATTERN
+from cvewatcher.services.sbom import ParsedSbom, SbomError, parse_sbom
 from cvewatcher.utils import ratelimit
+
+MAX_SBOM_BYTES = 5 * 1024 * 1024
 
 _FINDING_ID = re.compile(FINDING_ID_PATTERN)
 
@@ -56,6 +59,23 @@ def count_live_lookup(user_email: str) -> None:
     if retry_after:
         raise too_many("Too many scans or searches, try again later", retry_after)
     limiter.record_failure(user_email)
+
+
+def sbom_from(request: http.Request) -> ParsedSbom:
+    """The SBOM sent as the request's body; 413 or 400 if it cannot be read."""
+    body = request.body
+    if len(body) > MAX_SBOM_BYTES:
+        raise http_error(413, "The SBOM is larger than 5 MB")
+    try:
+        document = json.loads(body)
+    except (ValueError, RecursionError):
+        raise http_error(400, "The SBOM is not valid JSON")
+    try:
+        return parse_sbom(document)
+    except SbomError as e:
+        raise http_error(400, str(e))
+    except RecursionError:
+        raise http_error(400, "The SBOM is nested too deeply")
 
 
 def json_ready(value: Any) -> Any:

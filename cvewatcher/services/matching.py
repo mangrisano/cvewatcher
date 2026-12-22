@@ -44,6 +44,23 @@ def finding_richness(vuln: dict[str, Any]) -> tuple[bool, bool]:
     return (vuln.get("severity") is not None, vuln.get("score") is not None)
 
 
+def merge_duplicates(findings: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One finding per CVE: the richest, with the fix any of them names."""
+    # The richest duplicate wins; it may be the one that names no fix.
+    fixed: dict[str, list[str]] = {}
+    merged: dict[str, dict[str, Any]] = {}
+    named = [f for f in findings if f.get("cve_id")]
+    for finding in named:
+        if finding.get("fixed_versions"):
+            fixed.setdefault(finding["cve_id"], finding["fixed_versions"])
+    for finding in sorted(named, key=finding_richness):
+        merged[finding["cve_id"]] = finding
+    for cve_id, finding in merged.items():
+        if not finding.get("fixed_versions"):
+            finding["fixed_versions"] = fixed.get(cve_id, [])
+    return list(merged.values())
+
+
 def identity_norms(vendor: str, product: str) -> set[str]:
     """Separator-insensitive identity tokens for a CPE vendor/product pair.
 

@@ -409,6 +409,36 @@ class SbomImportResponse(Schema):
     unsupported: list[str]
 
 
+class SbomVulnerability(Schema):
+    """A vulnerability of one package; ``blocking`` if it fails the check."""
+
+    package: str
+    version: str
+    ecosystem: str
+    cve_id: str
+    severity: str
+    score: float | None = None
+    summary: str | None = None
+    fixed_versions: list[str]
+    cve_url: str
+    blocking: bool
+
+
+class SbomCheckResponse(Schema):
+    """``dismissed`` counts the vulnerabilities left out because of your triage;
+    ``unversioned`` and ``unsupported`` list what could not be checked."""
+
+    passed: bool
+    fail_on: str
+    project: str | None = None
+    checked: int
+    by_severity: dict[str, int]
+    dismissed: int
+    vulnerabilities: list[SbomVulnerability]
+    unversioned: list[str]
+    unsupported: list[str]
+
+
 class VulnerabilityResponse(Schema):
     """A single CVE finding. The asset_* fields are set when a finding is returned
     outside a per-asset envelope (e.g. by ``GET /cves/vulnerabilities``)."""

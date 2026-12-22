@@ -236,7 +236,7 @@ async def test_no_action_that_writes_is_open_to_a_read_token(client):
     refused = 0
     for path, actions in schema["paths"].items():
         for method in {"post", "put", "patch", "delete"} & actions.keys():
-            if path in public:
+            if path in public | _READ_ONLY_POSTS:
                 continue
             url = re.sub(r"\{\w+\}", str(uuid4()), path)
             values = {} if method == "delete" else {"json": {}}
@@ -245,6 +245,9 @@ async def test_no_action_that_writes_is_open_to_a_read_token(client):
             refused += 1
     assert refused >= 12
 
+
+# They take a document and answer about it: nothing is stored.
+_READ_ONLY_POSTS = {"/check/sbom"}
 
 _PUBLIC_AUTH = (
     "register",

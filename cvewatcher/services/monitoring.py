@@ -269,21 +269,7 @@ class CVEMonitoringService:
                 "(NVD or OSV.dev) is unavailable."
             )
 
-        # The richest duplicate wins below; it may be the one that names no fix.
-        fixed: dict[str, list[str]] = {}
-        for vuln in vulnerabilities:
-            if vuln.get("cve_id") and vuln.get("fixed_versions"):
-                fixed.setdefault(vuln["cve_id"], vuln["fixed_versions"])
-        vulnerabilities_list = list(
-            {
-                vuln.get("cve_id"): vuln
-                for vuln in sorted(vulnerabilities, key=matching.finding_richness)
-                if vuln.get("cve_id")
-            }.values()
-        )
-        for vuln in vulnerabilities_list:
-            if not vuln.get("fixed_versions"):
-                vuln["fixed_versions"] = fixed.get(vuln["cve_id"], [])
+        vulnerabilities_list = matching.merge_duplicates(vulnerabilities)
 
         if severity_filter:
             severity_filter_upper = severity_filter.upper()

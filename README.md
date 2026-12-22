@@ -41,6 +41,7 @@ curl -s "$BASE/assets/$ASSET/vulnerabilities" -H "Authorization: Bearer $TOKEN" 
 
 - **Asset inventory** — track software with name, version, optional CPE, **ecosystem** and description, scoped per user.
 - **SBOM import** — upload a **CycloneDX** or **SPDX** JSON SBOM to create one asset per package in one go, each with its OSV.dev ecosystem taken from the package URL (purl).
+- **CI check** — one command fails a build when its SBOM has vulnerabilities at or above the severity you choose, minus those you accepted.
 - **Precise CVE matching** — NVD `cpeName` lookups evaluate version ranges server-side (no keyword 100-result cap).
 - **Automatic CPE resolution** — derive a CPE from a product name via the NVD CPE dictionary.
 - **Keyword fallback** — free-text NVD search with local product/version filtering to cut the noise.
@@ -350,7 +351,8 @@ curl -H "Authorization: Bearer cvw_..." "$BASE/findings?severity=CRITICAL"
 - `DELETE /user/tokens/{id}` - Revoke it, at once
 
 A token works on assets, vulnerabilities, CVEs, `/changes` and `/audit`, for its
-owner's data. With `read` it changes nothing and starts no scan. It never
+owner's data. With `read` it changes nothing and starts no scan of your
+assets; it can [check an SBOM](#failing-a-build-on-vulnerabilities). It never
 manages the account (password, notifications, tokens) and has no admin rights,
 even if its owner is an admin. A password **reset** by email revokes every token
 of the account; a password change keeps them.
@@ -363,6 +365,10 @@ of the account; a password change keeps them.
 - `GET /assets/{asset_id}` - Get specific asset details
 - `PATCH /assets/{asset_id}` - Update asset information
 - `DELETE /assets/{asset_id}` - Remove asset
+
+### CI Check
+
+- `POST /check/sbom?fail_on=high` - Look up every package of a CycloneDX or SPDX JSON SBOM on OSV.dev, without storing anything. `fail_on` is `critical`, `high` (default), `medium` or `low`; `passed` in the answer is the verdict. `503` if OSV.dev does not answer. Counts towards `LIVE_LOOKUPS_PER_HOUR`
 
 ### CVE Monitoring
 
@@ -607,6 +613,63 @@ with the matching ecosystem. The response lists what was skipped: packages you
 already track (same name and version), names or versions too long to store, and
 components without a supported purl. The new assets are scanned in the
 background right after the import (see `SCAN_NEW_ASSETS`).
+
+### Failing a build on vulnerabilities
+
+Your server offers a small command, `check.py` (Python 3.9+, no dependencies),
+that sends the project's SBOM and fails the build if a package has a known
+vulnerability of the chosen severity or above. Create a **read-only** API token
+and store it as a secret of your CI.
+
+```bash
+export CVEWATCHER_URL=https://cvw.example.com CVEWATCHER_TOKEN=cvw_...
+curl -fsSO "$CVEWATCHER_URL/static/ci/check.py"
+python3 check.py sbom.json --fail-on high
+```
+
+GitHub Actions, with `CVEWATCHER_TOKEN` among the repository's secrets:
+
+```yaml
+- uses: actions/checkout@v7
+- uses: anchore/sbom-action@v0
+  with:
+    format: cyclonedx-json
+    output-file: sbom.json
+- run: |
+    curl -fsSO "$CVEWATCHER_URL/static/ci/check.py"
+    python3 check.py sbom.json --fail-on high
+  env:
+    CVEWATCHER_URL: https://cvw.example.com
+    CVEWATCHER_TOKEN: ${{ secrets.CVEWATCHER_TOKEN }}
+```
+
+GitLab CI, with `CVEWATCHER_URL` and a masked `CVEWATCHER_TOKEN` among the
+project's variables, and an earlier job that leaves `sbom.json` as an artifact:
+
+```yaml
+vulnerabilities:
+  image: python:3.13-slim
+  script:
+    - python3 -c "import os, urllib.request as r; r.urlretrieve(os.environ['CVEWATCHER_URL'] + '/static/ci/check.py', 'check.py')"
+    - python3 check.py sbom.json --fail-on high
+```
+
+| Exit code | Meaning                                                                       |
+| --------- | ----------------------------------------------------------------------------- |
+| `0`       | Nothing at or above the severity                                              |
+| `1`       | Vulnerabilities found: each with its package and the nearest version that fixes it |
+| `2`       | Not checked: server or OSV.dev down, token expired, unreadable SBOM           |
+
+- Nothing is stored: a build adds no assets.
+- What you marked as _accepted risk_ or _false positive_ on an asset with the
+  same name, version and ecosystem does not fail the build. _Fixed_ is not
+  taken into account: the build still ships that version.
+- A package known to be malicious always fails; a vulnerability without a
+  published severity is counted but does not fail.
+- Packages without a version or of an unsupported type (such as Debian's) are
+  listed as not checked. If none can be checked, the exit code is `2`.
+- Each check counts as one live lookup (`LIVE_LOOKUPS_PER_HOUR`, 30 by default
+  per account).
 
 ## Development
 

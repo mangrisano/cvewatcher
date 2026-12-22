@@ -1,6 +1,5 @@
 """The user's assets: CRUD, SBOM import, findings per asset and live scans."""
 
-import json
 import logging
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -17,6 +16,7 @@ from cvewatcher.api.common import (
     http_error,
     json_ready,
     owned_asset,
+    sbom_from,
 )
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.apps.inventory.models import Asset
@@ -44,7 +44,6 @@ from cvewatcher.services.findingsquery import (
 from cvewatcher.services.monitoring import CVEMonitoringService
 from cvewatcher.services.nvd import MAX_DATE_RANGE_DAYS
 from cvewatcher.services.osv import OSV_ECOSYSTEMS
-from cvewatcher.services.sbom import SbomError, parse_sbom
 from cvewatcher.services.scanning import scan_and_alert
 
 logger = logging.getLogger(__name__)
@@ -54,7 +53,6 @@ assets = RouteGroup(tags=("Assets",), access=data_read)
 # Fields that decide which CVEs match an asset.
 _IDENTITY_FIELDS = ("name", "version", "cpe", "ecosystem")
 
-MAX_SBOM_BYTES = 5 * 1024 * 1024
 # Column sizes of assets.name and assets.version.
 _MAX_NAME_LENGTH = 100
 _MAX_VERSION_LENGTH = 50
@@ -137,19 +135,7 @@ async def import_sbom(
     request: http.Request, caller: Caller[User]
 ) -> SbomImportResponse:
     """Create one asset per package listed in the SBOM, then scan them."""
-    body = request.body
-    if len(body) > MAX_SBOM_BYTES:
-        raise http_error(413, "The SBOM is larger than 5 MB")
-    try:
-        document = json.loads(body)
-    except (ValueError, RecursionError):
-        raise http_error(400, "The SBOM is not valid JSON")
-    try:
-        sbom = parse_sbom(document)
-    except SbomError as e:
-        raise http_error(400, str(e))
-    except RecursionError:
-        raise http_error(400, "The SBOM is nested too deeply")
+    sbom = sbom_from(request)
 
     user_email = caller.user.email
     existing = {

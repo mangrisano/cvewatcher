@@ -19,6 +19,9 @@ from cvewatcher.services.severity import KNOWN_SEVERITIES, band_from_score
 logger = logging.getLogger(__name__)
 
 OSV_QUERY_URL = "https://api.osv.dev/v1/query"
+OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
+# More queries than this in one batch are refused.
+BATCH_SIZE = 1000
 # Distro packages such as Debian's "linux" span several pages of results.
 MAX_PAGES = 10
 
@@ -143,6 +146,36 @@ class OsvClient:
             for fixed in [osv_fixes(vuln, ecosystem, name, version)]
             for finding in self._to_findings(vuln)
         ]
+
+    async def affected(
+        self, packages: list[tuple[str, str, str]]
+    ) -> list[tuple[str, str, str]]:
+        """Those of the (ecosystem, name, version) with any vulnerability.
+
+        Many packages per request, but the answer names only the ids: ask
+        :meth:`search` for the details.
+        """
+        hits: list[tuple[str, str, str]] = []
+        for start in range(0, len(packages), BATCH_SIZE):
+            batch = packages[start : start + BATCH_SIZE]
+            queries = [
+                {"package": {"name": name, "ecosystem": ecosystem}, "version": version}
+                for ecosystem, name, version in batch
+            ]
+            try:
+                response = await _http_post(
+                    OSV_BATCH_URL, json={"queries": queries}, timeout=self.timeout
+                )
+                response.raise_for_status()
+                results = response.json().get("results") or []
+            except (HTTPClientError, ValueError) as e:
+                logger.warning("OSV batch query failed: %s", e)
+                raise OsvError("OSV.dev batch query failed") from e
+            if len(results) != len(batch):
+                raise OsvError("OSV.dev did not answer every query of the batch")
+            # A result is empty when the package has no known vulnerability.
+            hits += [p for p, found in zip(batch, results, strict=True) if found]
+        return hits
 
     @staticmethod
     def _to_findings(vuln: dict[str, Any]) -> list[dict[str, Any]]:

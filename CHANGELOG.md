@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **CI check.** `check.py`, served at `/static/ci/check.py`, sends a project's
+  SBOM and fails the build if a package has a known vulnerability of the chosen
+  severity or above, naming the version that fixes it. A read-only API token is
+  enough, nothing is stored, and what you marked as accepted risk or false
+  positive is left out. If OSV.dev or the server does not answer the result is
+  an error, never a pass. Also `POST /check/sbom`.
 - **API tokens** for scripts and CI, in the user menu: read-only or read and
   write, valid for up to a year, revoked at any time. They work on assets and
   vulnerabilities only, not on the account, and never have admin rights. A
