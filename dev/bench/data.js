@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797940870057,
+  "lastUpdate": 1797942260936,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2430,6 +2430,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000014745743621275805",
             "extra": "mean: 21.940833684524062 usec\nrounds: 21826"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "f030d9842e44c42e503adef60231ed8a74664fec",
+          "message": "build: update dependencies, GitHub Actions and Keycloak\n\n- hinoki-api 0.1.0rc2, cryptography 51.0.1, packaging 26.4,\n  pytest 9.2.0, ruff 0.17.8\n- current majors of the checkout, setup-uv and Docker actions\n- Keycloak 26.8 for local single sign-on",
+          "timestamp": "2026-12-22T13:23:57+01:00",
+          "tree_id": "287b78399db59384e6666bb6e173db08e1239b9b",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/f030d9842e44c42e503adef60231ed8a74664fec"
+        },
+        "date": 1797942260357,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 124619.7792058135,
+            "unit": "iter/sec",
+            "range": "stddev: 9.035901455069088e-7",
+            "extra": "mean: 8.024408375402981 usec\nrounds: 36846"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 90377.2010366374,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000033106515368628135",
+            "extra": "mean: 11.06473743964052 usec\nrounds: 23606"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 32731.521942735922,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000018223094740515586",
+            "extra": "mean: 30.55158882466598 usec\nrounds: 18165"
           }
         ]
       }
