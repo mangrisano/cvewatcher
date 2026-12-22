@@ -39,6 +39,35 @@ async def test_health(client):
     assert response.body == {"status": "ok", "version": __version__}
 
 
+async def test_health_answers_503_when_the_database_fails(client, monkeypatch):
+    from hinoki import db
+    from hinoki.orm import QuerySet
+
+    async def broken(self):
+        raise db.DatabaseError("connection refused")
+
+    monkeypatch.setattr(QuerySet, "aexists", broken)
+    response = await client.get("/health")
+    assert (response.status, response.body) == (
+        503,
+        {"detail": "Database unavailable"},
+    )
+
+
+async def test_health_does_not_wait_for_a_database_that_hangs(client, monkeypatch):
+    from hinoki.orm import QuerySet
+
+    from cvewatcher.api import misc
+
+    async def hangs(self):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(QuerySet, "aexists", hangs)
+    monkeypatch.setattr(misc, "DATABASE_CHECK_SECONDS", 0.05)
+    response = await asyncio.wait_for(client.get("/health"), timeout=2)
+    assert response.status == 503
+
+
 def test_version_matches_pyproject():
     project = tomllib.loads(
         (Path(__file__).parent.parent / "pyproject.toml").read_text()

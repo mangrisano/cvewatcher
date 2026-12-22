@@ -69,6 +69,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`GET /health` checks the database too.** It answers 503 (`Database
+  unavailable`) when the database fails or does not answer within 3 seconds;
+  it used to answer 200 as long as the web server ran. A probe that restarts
+  the container on a failed `/health` now also does so when only the database
+  is down.
 - **Emails are stored lowercased.** Accounts are still found whatever the
   case typed, now with a plain lookup instead of `LOWER(email)` in SQL; the
   models refuse an email with capitals. Migrations `accounts 0002` and
@@ -99,6 +104,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **HSTS.** With an `https://` `PUBLIC_URL`, answers sent over HTTPS tell
+  browsers to use only HTTPS for that host for a year.
+  `CVEWATCHER_SECURITY__HSTS_SECONDS` changes the duration, `0` turns it off.
+  Behind a proxy it needs `CVEWATCHER_SERVER__TRUSTED_PROXIES`.
+- **Signed images.** The release workflow signs the published images with
+  cosign and attaches their SBOM and build provenance; the README says how to
+  check them.
+- **`SECURITY.md`** says how to report a vulnerability privately, and
+  Dependabot proposes updates of the Python packages, the GitHub Actions and
+  the base images every week.
 - **The landing page has the dashboard's Content-Security-Policy.** It no
   longer loads Tailwind from cdn.tailwindcss.com or Font Awesome from
   cdnjs: its CSS is built once (`make landing-css`, Tailwind 3.4.17, into

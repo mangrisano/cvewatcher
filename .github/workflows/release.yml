@@ -5,6 +5,9 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -29,6 +32,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # The workflow's identity, which cosign signs with (no key to keep).
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -52,13 +57,24 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
-      - uses: docker/build-push-action@v6
+      - id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          sbom: true
+          provenance: mode=max
+      - uses: sigstore/cosign-installer@v4.1.4
+      # By digest: a tag can be moved to another image, a digest cannot.
+      - name: Sign the images
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          GHCR_IMAGE: ghcr.io/${{ github.repository }}
+          DOCKERHUB_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/cvewatcher
+        run: cosign sign --yes "$GHCR_IMAGE@$DIGEST" "$DOCKERHUB_IMAGE@$DIGEST"
 
   release:
     needs: docker

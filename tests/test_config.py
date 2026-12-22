@@ -90,3 +90,23 @@ def test_psycopg2_urls_move_to_psycopg3(raw, expected):
         environ={"CVEWATCHER_JWT_SECRET_KEY": _SECRET, "DATABASE_URL": raw}
     )
     assert settings.database.url.reveal() == expected
+
+
+@pytest.mark.parametrize(
+    ("environ", "seconds"),
+    [
+        ({}, 0),
+        ({"PUBLIC_URL": "http://localhost:8000"}, 0),
+        ({"PUBLIC_URL": "https://cvw.example.com"}, 31_536_000),
+        ({"CVEWATCHER_PUBLIC_URL": "https://cvw.example.com"}, 31_536_000),
+        (
+            {
+                "CVEWATCHER_PUBLIC_URL": "https://cvw.example.com",
+                "CVEWATCHER_SECURITY__HSTS_SECONDS": "0",
+            },
+            0,
+        ),
+    ],
+)
+def test_hsts_is_on_only_for_an_https_public_url(environ, seconds):
+    assert _load(**environ).security.hsts_seconds == seconds

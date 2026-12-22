@@ -387,7 +387,7 @@ the job worker, and with the account when it is deleted.
 - `GET /user/notifications` - Your alert settings (webhook URLs and bot tokens are never returned, only whether they are set)
 - `PUT /user/notifications` - Update them: `min_severity`, `always_kev`, `escalations`, `slack_webhook_url`, `teams_webhook_url`, `discord_webhook_url`, `telegram_bot_token` + `telegram_chat_id` (only the fields sent change; `""` removes a channel; each URL must be an HTTPS webhook of that service)
 - `POST /user/notifications/test` - Send a test alert to your channels (5 per hour)
-- `GET /health` - Service health check
+- `GET /health` - Service health check: 200 with the running version, or 503 when the database does not answer within 3 seconds
 - `GET /metrics` - Prometheus metrics (aggregate assets & findings)
 
 ### Web UI
@@ -457,6 +457,41 @@ with the new image before starting it:
 ```bash
 docker run --rm --env-file .env ghcr.io/mangrisano/cvewatcher:3 python -m cvewatcher.migrate
 ```
+
+### Verifying the image
+
+Releases after 2.14.1 are signed by this repository's release workflow with
+[cosign](https://docs.sigstore.dev/) (version 3), without a long-lived key.
+Check that an image really comes from here before running it:
+
+```bash
+cosign verify ghcr.io/mangrisano/cvewatcher:latest \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/mangrisano/cvewatcher/\.github/workflows/release\.yml@refs/tags/v'
+```
+
+Each image also carries its SBOM (SPDX) and its build provenance:
+
+```bash
+docker buildx imagetools inspect ghcr.io/mangrisano/cvewatcher:latest --format '{{ json .SBOM.SPDX }}' > cvewatcher.spdx.json
+docker buildx imagetools inspect ghcr.io/mangrisano/cvewatcher:latest --format '{{ json .Provenance.SLSA }}'
+```
+
+### HTTPS
+
+Put a reverse proxy that terminates TLS in front of the web server, and set:
+
+- `PUBLIC_URL` to the `https://` address. Browsers are then told to use only
+  HTTPS for that host for a year (`Strict-Transport-Security`).
+  `CVEWATCHER_SECURITY__HSTS_SECONDS` changes the duration; `0` turns the
+  header off.
+- `CVEWATCHER_SERVER__TRUSTED_PROXIES` to the proxy's address, so the server
+  believes its `X-Forwarded-Proto`. The header is sent only on requests that
+  arrived over HTTPS; without this setting it is never sent behind a proxy.
+
+A browser that has seen the header refuses plain HTTP for that host until it
+expires, and turning the setting off does not undo it. If you are only trying
+HTTPS out, start with a short duration such as `300`.
 
 ### Upgrading from 2.x
 
@@ -570,6 +605,11 @@ The test suite mocks the NIST NVD client, so it never touches the network.
 3. Commit your changes (`git commit -m 'Add some amazing feature'`)
 4. Push to the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
+
+## Security
+
+Found a vulnerability in CVE Watcher? Report it privately, as described in
+[SECURITY.md](SECURITY.md).
 
 ## Support
 

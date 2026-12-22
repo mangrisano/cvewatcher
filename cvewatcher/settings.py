@@ -224,6 +224,10 @@ _SECURITY_DEFAULTS = {
 }
 
 
+# A year, for this host only (no includeSubDomains, no preload).
+_HSTS_SECONDS = str(365 * 24 * 60 * 60)
+
+
 def load_settings(
     environ: Mapping[str, str] | None = None,
     overrides: Mapping[str, object] | None = None,
@@ -236,6 +240,10 @@ def load_settings(
     # (CVEWATCHER_SECURITY__FRAME_OPTIONS=..., ...).
     for name, value in _SECURITY_DEFAULTS.items():
         env.setdefault(PREFIX + name, value)
+    # Only a site whose public address is https may tell browsers never to use
+    # plain http again. Hinoki sends the header on https answers only.
+    if env.get(PREFIX + "PUBLIC_URL", "").strip().startswith("https://"):
+        env.setdefault(PREFIX + "SECURITY__HSTS_SECONDS", _HSTS_SECONDS)
     # process_environment already merged .env; reading it again here would
     # bring its empty values back.
     return CveWatcherSettings.load(env=env, dotenv=None, overrides=overrides)
