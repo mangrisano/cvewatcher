@@ -6,7 +6,7 @@ from typing import Any
 from hinoki import db
 
 from cvewatcher.apps.accounts.models import User, UserIdentity
-from cvewatcher.services import audit
+from cvewatcher.services import apitokens, audit
 from cvewatcher.services.oidc.client import OidcProvider
 from cvewatcher.services.oidc.errors import OidcError
 from cvewatcher.services.teams import create_user
@@ -41,9 +41,14 @@ async def resolve_user(provider: OidcProvider, claims: dict[str, Any]) -> User:
         ).aexists():
             # Another identity at the same provider already owns this account.
             raise OidcError("account_linked_elsewhere")
-        else:
+        elif not user.email_verified:
+            # Whoever signed up never proved the address was theirs, and now its
+            # owner is here: what the other one set must not open the account.
+            user.password_hash = None
+            user.session_version = (user.session_version or 0) + 1
             user.email_verified = True
             await user.asave()
+            await apitokens.revoke_all(user.id)
 
         await UserIdentity.acreate(
             user_id=user.id, issuer=provider.issuer, subject=subject

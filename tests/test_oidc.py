@@ -457,6 +457,25 @@ async def test_an_existing_account_is_linked_by_verified_email(client, idp):
     assert login.status == 200
 
 
+async def test_a_password_set_before_the_address_was_proved_stops_working(
+    make_app, idps
+):
+    """Whoever signed up with someone else's address must not get into their account."""
+    idp = idps.add("keycloak")
+    async with make_app(email=True, public_url=PUBLIC_URL) as started:
+        client = Browser(started.client)
+        account = {"email": "victim@example.com", "password": "Password123"}
+        reply = await client.post(
+            "/auth/register", json={"username": "attacker", **account}
+        )
+        assert reply.body["verification_required"]
+        assert (await client.post("/auth/login", json=account)).status == 403
+
+        fragment = await _sign_in(client, idp, sub="v", email="victim@example.com")
+        assert (await _exchange(client, fragment)).status == 200
+        assert (await client.post("/auth/login", json=account)).status == 401
+
+
 async def test_a_second_identity_at_the_same_provider_is_refused(client, idp):
     first = await _sign_in(client, idp, sub="first-id", email="same@example.com")
     assert (await _exchange(client, first)).status == 200
