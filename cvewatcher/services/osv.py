@@ -13,6 +13,7 @@ from cvss import CVSS2, CVSS3, CVSS4
 from hinoki.http.clients import ClientResponse, HTTPClientError, Timeouts
 
 from cvewatcher.clients import osv_http
+from cvewatcher.services.fixes import osv_fixes
 from cvewatcher.services.severity import KNOWN_SEVERITIES, band_from_score
 
 logger = logging.getLogger(__name__)
@@ -136,7 +137,12 @@ class OsvClient:
         except (HTTPClientError, ValueError) as e:
             logger.warning("OSV query failed for %s/%s: %s", ecosystem, name, e)
             raise OsvError(f"OSV.dev query failed for {ecosystem}/{name}") from e
-        return [finding for vuln in vulns for finding in self._to_findings(vuln)]
+        return [
+            {**finding, "fixed_versions": fixed}
+            for vuln in vulns
+            for fixed in [osv_fixes(vuln, ecosystem, name, version)]
+            for finding in self._to_findings(vuln)
+        ]
 
     @staticmethod
     def _to_findings(vuln: dict[str, Any]) -> list[dict[str, Any]]:

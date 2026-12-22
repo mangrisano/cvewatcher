@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The version that fixes a vulnerability.** Each finding lists the versions
+  that fix it, nearest upgrade first, in the finding panel ("Fixed in"), the
+  API and the exports (`fixed_versions`). They come from OSV.dev for assets
+  with an ecosystem, matched to the exact package and distribution release,
+  and from NVD's version ranges for the others; fixes of branches older than
+  the asset's version are left out. Migration `inventory 0005` adds the
+  column; the next scan fills it. The CSV export has a new column before
+  `publish_date`.
 - **Audit log.** Who did what, and when: sign-ins (failed ones too), password
   changes, alert settings, assets, and every finding detected, escalated,
   resolved, found again or triaged. Each event is stored in the same

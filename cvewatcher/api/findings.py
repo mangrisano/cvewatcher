@@ -123,6 +123,7 @@ _EXPORT_COLUMNS = [
     "kev",
     "epss",
     "status",
+    "fixed_versions",
     "publish_date",
     "cve_url",
     "summary",
@@ -231,7 +232,9 @@ async def export_findings(
         )
         writer.writeheader()
         for finding in page.findings:
-            writer.writerow({key: finding.get(key) for key in _EXPORT_COLUMNS})
+            row = {key: finding.get(key) for key in _EXPORT_COLUMNS}
+            row["fixed_versions"] = "; ".join(finding["fixed_versions"])
+            writer.writerow(row)
         return http.Response(
             200,
             buffer.getvalue(),

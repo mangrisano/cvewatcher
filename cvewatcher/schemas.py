@@ -398,6 +398,8 @@ class VulnerabilityResponse(Schema):
     modified_date: str | None = None
     cve_url: str | None = None
     relevance_reason: str | None = None
+    # Versions that fix it, nearest upgrade first; empty when none is known.
+    fixed_versions: list[str] = Field(default_factory=list)
     kev: bool = False
     epss: float | None = None
     status: str = "open"

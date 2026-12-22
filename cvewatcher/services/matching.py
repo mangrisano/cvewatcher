@@ -138,6 +138,12 @@ def cpe_matches_name(cpe: str, variants: set[str]) -> bool:
     return not name_norms.isdisjoint(identity_norms(vendor, product))
 
 
+def same_product(cpe: str, other: str) -> bool:
+    """Whether two CPE 2.3 names have the same vendor and product."""
+    left, right = cpe.lower().split(":")[3:5], other.lower().split(":")[3:5]
+    return len(left) == 2 and left == right
+
+
 def version_affected(asset_version: str, product: dict) -> bool:
     try:
         version = Version(asset_version)

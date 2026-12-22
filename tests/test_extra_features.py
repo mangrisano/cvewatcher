@@ -103,8 +103,9 @@ async def test_osv_search_parses_and_raises_on_failure(monkeypatch):
         return _reply({"vulns": [{"id": "GHSA-1", "aliases": []}]})
 
     monkeypatch.setattr(osv, "_http_post", _as_async(fake_post))
+    [finding] = OsvClient._to_findings({"id": "GHSA-1", "aliases": []})
     assert (await OsvClient().search("PyPI", "django", "4.0")) == [
-        *OsvClient._to_findings({"id": "GHSA-1", "aliases": []})
+        {**finding, "fixed_versions": []}
     ]
 
     def boom(*a, **k):

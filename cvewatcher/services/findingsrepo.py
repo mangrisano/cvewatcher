@@ -59,11 +59,15 @@ async def record(
     kev_known: bool = False,
     seen_at: datetime | None = None,
     link: AssetCve | None = None,
+    *,
+    complete: bool = True,
 ) -> AssetCve:
     """Store a finding seen by a scan: refresh the CVE, create or touch the link.
 
     ``kev_known`` says whether the KEV catalog was available, so a missing
-    catalog is not recorded as "not in KEV". Run it inside ``db.atomic()``.
+    catalog is not recorded as "not in KEV". ``complete`` says whether every
+    source answered: if not, the one that names the fixed versions may be the
+    one missing, so having none does not erase those stored. Run it inside ``db.atomic()``.
     """
     cve_id = finding["cve_id"]
     now = datetime.now(UTC)
@@ -93,6 +97,7 @@ async def record(
     if link is None:
         link = await AssetCve.aget_or_none(asset_id=asset_id, cve_id=cve_id)
     reason = finding.get("relevance_reason")
+    fixed_versions = finding.get("fixed_versions") or None
     if link is None:
         return await AssetCve.acreate(
             asset_id=asset_id,
@@ -101,7 +106,10 @@ async def record(
             severity=severity_band(finding.get("severity")),
             last_seen=seen_at or now,
             relevance_reason=reason,
+            fixed_versions=fixed_versions,
         )
+    if fixed_versions or complete:
+        link.fixed_versions = fixed_versions
     link.last_seen = seen_at or now
     link.relevance_reason = reason
     link.updated_at = now

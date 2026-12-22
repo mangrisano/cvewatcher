@@ -189,6 +189,7 @@ def _as_finding(link: AssetCve) -> dict[str, Any]:
         "modified_date": _iso(cve.modified_date),
         "cve_url": advisory_url(link.cve_id),
         "relevance_reason": link.relevance_reason,
+        "fixed_versions": link.fixed_versions or [],
         "kev": bool(cve.kev),
         "epss": cve.epss,
         "status": link.status,

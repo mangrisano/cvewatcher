@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from cvewatcher.config import get_settings
-from cvewatcher.services import matching
+from cvewatcher.services import fixes, matching
 from cvewatcher.services.nvd import NistNvdClient, NvdUnavailableError, nist_client
 from cvewatcher.services.osv import OsvClient, OsvError, osv_client
 
@@ -80,7 +80,7 @@ class NvdSource:
             # Independent CPE lookups run concurrently: an asset resolving to
             # several vendor CPEs is the common slow case.
             searches = (
-                self._search_by_cpe(cpe, pub_start_date, pub_end_date, use_cache)
+                self._search_by_cpe(asset, cpe, pub_start_date, pub_end_date, use_cache)
                 for cpe in cpe_names
             )
         else:
@@ -117,6 +117,7 @@ class NvdSource:
 
     async def _search_by_cpe(
         self,
+        asset,
         cpe_name: str,
         pub_start_date: datetime | None,
         pub_end_date: datetime | None,
@@ -145,7 +146,19 @@ class NvdSource:
             return [], False
 
         reason = f"NVD matched CPE '{cpe_name}'"
-        return [_finding(cve, reason) for cve in cves], False
+        return [
+            _finding(
+                cve,
+                reason,
+                asset.version,
+                [
+                    product
+                    for product in _affected(cve)
+                    if matching.same_product(product.get("cpe", ""), cpe_name)
+                ],
+            )
+            for cve in cves
+        ], False
 
     async def _search_one_keyword(
         self,
@@ -174,8 +187,18 @@ class NvdSource:
             logger.error(f"Error searching for {query}: {e}")
             return [], False
 
+        variants = matching.name_variants(asset.name)
         return [
-            _finding(cve, f"Matches asset name '{asset.name}'")
+            _finding(
+                cve,
+                f"Matches asset name '{asset.name}'",
+                asset.version,
+                [
+                    product
+                    for product in _affected(cve)
+                    if matching.cpe_matches_name(product.get("cpe", ""), variants)
+                ],
+            )
             for cve in cves
             if matching.is_relevant(cve, asset)
         ], False
@@ -237,7 +260,14 @@ def default_sources() -> list[VulnerabilitySource]:
     return [NvdSource(nist_client), OsvSource(osv_client)]
 
 
-def _finding(cve, reason: str) -> Finding:
+def _affected(cve) -> list[dict[str, Any]]:
+    return getattr(cve, "affected_products", None) or []
+
+
+def _finding(
+    cve, reason: str, installed: str | None, products: list[dict[str, Any]]
+) -> Finding:
+    """``products``: the CVE's affected products that are the asset itself."""
     return {
         "cve_id": cve.cve_id,
         "summary": cve.summary,
@@ -247,4 +277,5 @@ def _finding(cve, reason: str) -> Finding:
         "modified_date": cve.modified_date.isoformat() if cve.modified_date else None,
         "relevance_reason": reason,
         "cve_url": f"https://www.cve.org/CVERecord?id={cve.cve_id}",
+        "fixed_versions": fixes.nvd_fixes(products, installed),
     }

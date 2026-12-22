@@ -220,7 +220,9 @@ class CVEMonitoringService:
                     )
                     for alert in raised
                 )
-            await findingsrepo.record(view.id, vuln, kev_known, scanned_at, link)
+            await findingsrepo.record(
+                view.id, vuln, kev_known, scanned_at, link, complete=complete
+            )
         await audit.record_findings(asset, events, actor=audit.Actor.SYSTEM)
         # A source that did not answer may have hidden findings: keep them all.
         if complete:
@@ -267,6 +269,11 @@ class CVEMonitoringService:
                 "(NVD or OSV.dev) is unavailable."
             )
 
+        # The richest duplicate wins below; it may be the one that names no fix.
+        fixed: dict[str, list[str]] = {}
+        for vuln in vulnerabilities:
+            if vuln.get("cve_id") and vuln.get("fixed_versions"):
+                fixed.setdefault(vuln["cve_id"], vuln["fixed_versions"])
         vulnerabilities_list = list(
             {
                 vuln.get("cve_id"): vuln
@@ -274,6 +281,9 @@ class CVEMonitoringService:
                 if vuln.get("cve_id")
             }.values()
         )
+        for vuln in vulnerabilities_list:
+            if not vuln.get("fixed_versions"):
+                vuln["fixed_versions"] = fixed.get(vuln["cve_id"], [])
 
         if severity_filter:
             severity_filter_upper = severity_filter.upper()

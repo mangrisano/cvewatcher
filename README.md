@@ -353,6 +353,11 @@ active findings.
 - `GET /findings` - Cross-asset findings from the last scan: counts plus one page (`limit` ≤ 500, `offset`), filtered by `severity`, `status`, `q`, `days`, sorted by `sort`/`order`; `?refresh=true` scans first
 - `GET /findings/export` - Export findings as CSV or JSON (`?format=csv|json`)
 
+Each finding has `fixed_versions`: the versions that fix it, nearest upgrade
+first, as published by OSV.dev (assets with an ecosystem) or NVD (the others);
+empty when none is known.
+
+
 - `GET /findings/{asset_id}/{cve_id}/history` - When a finding was first seen and resolved, and its latest 200 events
 
 ### Audit Log

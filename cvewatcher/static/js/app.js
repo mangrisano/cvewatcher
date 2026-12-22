@@ -1483,6 +1483,12 @@
             $("panelAssetFindings").onclick = () =>
                 showAssetFindings(f.asset_id, assetLabel(f.asset_name, f.asset_version));
         }
+        // Nearest upgrade first; the others are later releases or branches.
+        const [nearest, ...later] = f.fixed_versions || [];
+        $("panelFixed").innerHTML = nearest
+            ? `<strong>${esc(nearest)}</strong>` +
+              (later.length ? ` <span class="muted">or ${later.map(esc).join(", ")}</span>` : "")
+            : '<span class="muted">No fixed version known</span>';
         $("panelPublished").innerHTML = formatDate(f.publish_date);
         $("panelModified").innerHTML = formatDate(f.modified_date);
         $("panelReason").textContent = f.relevance_reason || "\u2014";
