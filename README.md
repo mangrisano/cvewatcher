@@ -41,6 +41,8 @@ curl -s "$BASE/assets/$ASSET/vulnerabilities" -H "Authorization: Bearer $TOKEN" 
 
 - **Asset inventory** — track software with name, version, optional CPE, **ecosystem** and description, owned by a team or by you alone.
 - **Teams** — share assets, triage and history with owners, admins, editors and viewers; invite by email.
+- **Two-step sign-in** — a code from an authenticator app, with recovery codes; optional, or required for everyone.
+- **Service status** — instance admins see whether scans, CVE sources and emails work, and nothing about who uses them.
 - **SBOM import** — upload a **CycloneDX** or **SPDX** JSON SBOM to create one asset per package in one go, each with its OSV.dev ecosystem taken from the package URL (purl).
 - **CI check** — one command fails a build when its SBOM has vulnerabilities at or above the severity you choose, minus those you accepted.
 - **Precise CVE matching** — NVD `cpeName` lookups evaluate version ranges server-side (no keyword 100-result cap).
@@ -517,7 +519,7 @@ the job worker, and with the account when it is deleted.
 - `GET /user/two-factor` - Whether two-step sign-in is on, and how many recovery codes are left
 - `POST /user/two-factor` - Start setting it up: `password`, plus `code` to replace the app in use. Returns `secret` and `qr`, good for 15 minutes
 - `POST /user/two-factor/confirm` - Turn it on with a `code` from the app. Returns the recovery codes and a fresh token pair; every other session is signed out
-- `POST /user/two-factor/recovery-codes`, `POST /user/two-factor/disable` - New recovery codes, or turn it off: `password` + `code`. Instance admins cannot turn it off
+- `POST /user/two-factor/recovery-codes`, `POST /user/two-factor/disable` - New recovery codes, or turn it off: `password` + `code`. It cannot be turned off by instance admins, or where `REQUIRE_TWO_FACTOR` is on
 - `GET /user/notifications` - Your alert settings (webhook URLs and bot tokens are never returned, only whether they are set)
 - `PUT /user/notifications` - Update them: `min_severity`, `always_kev`, `escalations`, `slack_webhook_url`, `teams_webhook_url`, `discord_webhook_url`, `telegram_bot_token` + `telegram_chat_id` (only the fields sent change; `""` removes a channel; each URL must be an HTTPS webhook of that service)
 - `POST /user/notifications/test` - Send a test alert to your channels (5 per hour)
