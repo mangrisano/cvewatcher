@@ -14,7 +14,7 @@
 
 [Quick start](#quick-start) · [Features](#features) · [How matching works](#how-vulnerability-matching-works) · [Dashboard](#web-dashboard) · [Auth](#authentication--access-control) · [API](#api-endpoints) · [Deployment](#deployment) · [Issues](https://github.com/mangrisano/cvewatcher/issues)
 
-<img src="https://raw.githubusercontent.com/mangrisano/cvewatcher/main/docs/demo.gif" alt="CVE Watcher demo: single sign-on, SBOM import, findings with KEV and EPSS, triage, light and dark themes" width="820">
+<img src="https://raw.githubusercontent.com/mangrisano/cvewatcher/main/docs/demo.gif" alt="CVE Watcher demo: SBOM import, vulnerabilities with KEV, EPSS and the version that fixes them, triage, history, API tokens, the CI check failing then passing, light and dark themes" width="820">
 
 </div>
 
