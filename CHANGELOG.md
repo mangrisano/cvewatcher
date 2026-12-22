@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-22
+
+Shared teams, with roles, and API tokens with fine permissions.
+
+### Upgrading
+
+1. Back up the database: assets, findings and history move to teams.
+2. Run `python -m cvewatcher.migrate`. It applies `accounts 0004` to `0007`,
+   `inventory 0006` and `audit 0002`.
+3. Scripts that create tokens must change: `POST /user/tokens` takes
+   `permissions` instead of `scope`. Existing tokens keep working.
+
 ### Added
 
 - **Shared teams.** Create a team and invite people by email, with a link that
@@ -15,8 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   triage, viewers only read. A team always has an owner. An emailed invitation
   also lets a new person sign up when registration is closed; without SMTP the
   link is given to who invites, and then it does not. Requests name their team
-  with the `X-Team` header; without it they are about the personal team. New routes under `/teams`, and
-  `POST /invitations/accept`. Migration `accounts 0005`.
+  with the `X-Team` header; without it they are about the personal team. New
+  routes under `/teams`, and `POST /invitations/accept`. Migration
+  `accounts 0005`.
 - **Teams in the dashboard.** _New team_ in the user menu; a team selector and a
   _Team_ page with members, roles, invitations and every API token of the team,
   which owners and admins can revoke. Who may only read is not offered what
@@ -39,7 +52,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   your own account.
 - Deleting an account is refused while it is the only owner of a team that has
   other members. What it did in shared teams stays, without its email.
-
 - **Assets belong to a team.** Every account has a personal team, and its
   assets, findings and history move there: nothing looks different to who works
   alone. Migrations `accounts 0004`, `inventory 0006` and `audit 0002`; back up
