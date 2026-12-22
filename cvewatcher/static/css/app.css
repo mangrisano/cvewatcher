@@ -153,6 +153,8 @@ body {
    so the layout does not shift between a short section and a long one. */
 html { scrollbar-gutter: stable; }
 * { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+/* Set by app.js while the theme changes: every colour changes at once. */
+.theme-switching, .theme-switching *, .theme-switching *::before, .theme-switching *::after { transition: none !important; }
 /* Form controls use the browser's font unless told otherwise. */
 button, input, select, textarea { font-family: inherit; }
 /* One visible keyboard focus for every control. */

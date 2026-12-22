@@ -88,6 +88,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Uneven colours when changing theme.** Buttons, menu items and cards faded
+  to the new theme's colours after the rest of the page had changed. The whole
+  page now changes at once; hover effects keep their transitions.
 - **Horizontal scrollbars.** The overview scrolled sideways at every window
   width: a hidden tooltip at the right edge widened the page. Tooltips now
   open away from the window's edge, and nothing hidden widens the page. The

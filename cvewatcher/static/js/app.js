@@ -91,11 +91,18 @@
     }
 
     // --- Theme -------------------------------------------------------------
+    // Without transitions: the elements that have one would reach their new
+    // colours after the rest of the page.
     function applyTheme(theme) {
-        document.documentElement.setAttribute("data-theme", theme);
+        const root = document.documentElement;
+        root.classList.add("theme-switching");
+        root.setAttribute("data-theme", theme);
         document
             .querySelectorAll("#themeSegment [data-theme-set]")
             .forEach((b) => b.classList.toggle("is-active", b.dataset.themeSet === theme));
+        // Reading a layout value applies the new colours before transitions return.
+        void root.offsetHeight;
+        root.classList.remove("theme-switching");
     }
     function setTheme(theme) {
         localStorage.setItem(THEME_KEY, theme);
