@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.1] - 2026-12-22
+
+Alerts and digests by email are sent again. There is no migration: replace the
+image of every service, the worker included. With email set up, the alerts of the
+next scans and the digest, if enabled, will start to arrive.
+
 ### Changed
 
 - The email about a change of instance admins says _You are now an instance admin_
