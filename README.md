@@ -544,6 +544,12 @@ Watcher 2.x database older than 2.14`, nothing was changed: go back to step 1.
 (`hinoki migrations apply` does the same work but prints only "failed and was
 rolled back", without the reason.)
 
+- **Compose:** the project is now named `cvewatcher`, so 3.0 starts on a new,
+  empty volume (`cvewatcher_pgdata`); 2.x data stays in `docker_pgdata`. Restore
+  the backup of step 2 into the new database before step 3.
+- **SQLite:** a 2.x SQLite file cannot be converted; start with a new one.
+- **Going back:** 2.x does not start on a converted database; restore the backup.
+
 Sessions, stored passwords and the encrypted webhooks keep working: tokens of
 2.x stay valid, and 2.x password hashes are upgraded to Argon2id at the next
 sign-in. API changes: `DELETE /user` is now `POST /user/delete`, every date
