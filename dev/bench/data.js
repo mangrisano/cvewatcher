@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797950844714,
+  "lastUpdate": 1797951726943,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2655,6 +2655,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000050191201097335466",
             "extra": "mean: 39.542550212704604 usec\nrounds: 16221"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "ed001b813e368a85c5488de61e02c01db3f10e09",
+          "message": "docs: record the demo GIF again, with the CI check\n\nShows version 3: fixed versions, triage notes, history, API tokens and the\nCI check failing, then passing after an upgrade.",
+          "timestamp": "2026-12-22T16:01:41+01:00",
+          "tree_id": "47e0e20de30074dc30c049debb06b7276f55f06a",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/ed001b813e368a85c5488de61e02c01db3f10e09"
+        },
+        "date": 1797951725959,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 90162.92388465909,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000012904081584977239",
+            "extra": "mean: 11.091033397267038 usec\nrounds: 29194"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 63771.873512109436,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000003734857211805062",
+            "extra": "mean: 15.680894176805284 usec\nrounds: 20487"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 23039.86019379546,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000026237813233625884",
+            "extra": "mean: 43.40304114646043 usec\nrounds: 14898"
           }
         ]
       }
