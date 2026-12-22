@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797942260936,
+  "lastUpdate": 1797943405800,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2475,6 +2475,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000018223094740515586",
             "extra": "mean: 30.55158882466598 usec\nrounds: 18165"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "3e7187bf509c55876c0a1eea80724c712000b94e",
+          "message": "feat: activity page, the audit log in the dashboard\n\n- a table of events filtered by type and date, with the filters in the\n  URL; admins see every account and can filter by one\n- GET /audit takes a category; GET /user says whether the account is an\n  admin",
+          "timestamp": "2026-12-22T13:43:07+01:00",
+          "tree_id": "b537b7e2ddd10e5678b3bd107215260b6cb43ef3",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/3e7187bf509c55876c0a1eea80724c712000b94e"
+        },
+        "date": 1797943405311,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 183361.41484820828,
+            "unit": "iter/sec",
+            "range": "stddev: 8.802349268401718e-7",
+            "extra": "mean: 5.453710099411198 usec\nrounds: 44260"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 125978.77888880104,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000031624639357595064",
+            "extra": "mean: 7.937844840381253 usec\nrounds: 20205"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 47282.40281899177,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000012600783827552279",
+            "extra": "mean: 21.14951737601485 usec\nrounds: 24833"
           }
         ]
       }
