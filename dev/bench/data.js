@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797959208802,
+  "lastUpdate": 1797960190368,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2925,6 +2925,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000034942727115713084",
             "extra": "mean: 37.512240190089315 usec\nrounds: 14730"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "f6f113e0bf5324611ff014c2f287b096569e87ea",
+          "message": "fix: switch team without reloading the dashboard\n\nThe reload showed the personal team and moved the sidebar for a moment. The\npage now stays and changes in one step; late answers about the previous team\nare dropped.",
+          "timestamp": "2026-12-22T18:22:47+01:00",
+          "tree_id": "35cee7d21f7127b7fcf25e1a54a9a2f17677a235",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/f6f113e0bf5324611ff014c2f287b096569e87ea"
+        },
+        "date": 1797960189764,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 98719.88419334107,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000001202177085368342",
+            "extra": "mean: 10.129671526371713 usec\nrounds: 40606"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 67897.7816292578,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000004143347208606608",
+            "extra": "mean: 14.728021682067599 usec\nrounds: 19832"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 25089.083375902537,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000002562693224081276",
+            "extra": "mean: 39.85797268944771 usec\nrounds: 10289"
           }
         ]
       }
