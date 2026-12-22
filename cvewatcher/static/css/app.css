@@ -523,6 +523,29 @@ h2.card__title { font-weight: var(--fw-normal); margin-top: 0; }
     .urgent__go { grid-column: 4; grid-row: 1 / 3; }
 }
 
+/* What changed: a few lines per day */
+.changes-card { margin-top: var(--space-4); }
+a.link-btn { text-decoration: none; }
+.changes { list-style: none; margin: 0; padding: 0; }
+.changes__day { margin: var(--space-3) 0 var(--space-1); font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--text-muted); }
+.change {
+    display: grid; grid-template-columns: 20px minmax(0, 1fr) max-content;
+    align-items: baseline; gap: var(--space-3);
+    padding: var(--space-2); border-radius: var(--radius-sm);
+    font-size: var(--fs-sm); color: var(--text); text-decoration: none;
+}
+.change--link:hover { background: var(--accent-weak); }
+.change__mark { text-align: center; color: var(--text-muted); }
+.change__mark--up { color: var(--danger-text); }
+.change__mark--down { color: var(--st-fixed); }
+.change__text { overflow-wrap: anywhere; }
+.change__about { color: var(--text-muted); margin-left: var(--space-1); }
+.change__about .mono { font-family: var(--font-mono); }
+.change__note { display: block; margin-top: var(--space-1); padding-left: var(--space-2); border-left: 2px solid var(--border); color: var(--text-muted); }
+.change__time { color: var(--text-muted); font-size: var(--fs-xs); white-space: nowrap; }
+.changes__more { margin: var(--space-2) 0 0; padding-left: var(--space-2); font-size: var(--fs-xs); color: var(--text-muted); }
+.changes__more:empty { display: none; }
+
 /* Triage status: one bar split by status, and a legend that filters */
 .triage__summary { margin: 0 0 var(--space-2-5); font-size: var(--fs-sm); color: var(--text-muted); }
 .triage__summary strong { font-size: var(--fs-xl); color: var(--text); font-weight: var(--fw-semibold); margin-right: var(--space-1); }

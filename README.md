@@ -88,7 +88,8 @@ four sections:
 
 - **Overview** — your security posture at a glance: total findings, KEV
   (actively exploited) count, Critical + High count and asset count, plus
-  breakdowns by severity and by triage status.
+  breakdowns by severity and by triage status. **What changed** sums up the last
+  7 days: new and resolved vulnerabilities, triage decisions, assets.
 - **Assets** — full inventory management: add / edit / delete assets (with an
   optional **ecosystem** to enable OSV.dev), **import an SBOM** and filter by name.
 - **Vulnerabilities** — a cross-asset table of every finding, each with a linked
@@ -367,6 +368,8 @@ empty when none is known.
 ### Audit Log
 
 - `GET /audit` - Who did what and when, newest first: `limit` ≤ 200, `offset`, filtered by `action` or `category` (`account`, `settings`, `asset`, `finding`), `asset_id`, `cve_id`, `since`, `until` (times with an offset). You see your own account's events; admins (`ADMIN_EMAILS`) see every account's, or one with `user=<email>`
+
+- `GET /changes` - What changed in your assets and findings, by day, newest first: `days` ≤ 31 (default 7), `tz` (IANA time zone, default `UTC`). Events are counted per asset; more than three lines of a kind in a day become one
 
 Recorded: sign-ins (failed ones too), sign-outs, password changes and resets,
 alert settings (which ones changed, never their values), assets added, changed

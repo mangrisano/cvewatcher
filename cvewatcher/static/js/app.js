@@ -629,6 +629,100 @@
         return (await res.json()).findings || [];
     }
 
+    // What changed in the last week, by day in the user's time zone.
+    const CHANGES_SHOWN = 8;
+
+    async function fetchChanges() {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+        const res = await apiFetch("/changes?" + new URLSearchParams({ days: 7, tz })).catch(() => null);
+        if (!res || !res.ok) return null;
+        return (await res.json()).days;
+    }
+
+    const plural = (n, one, many) => `${formatCount(n)} ${n === 1 ? one : many}`;
+
+    // [mark, tone, text, link] of one change.
+    function changeView(c) {
+        const vulns = (what) => plural(c.count, `${what} vulnerability`, `${what} vulnerabilities`);
+        const list = c.asset_id
+            ? "#/findings?" + new URLSearchParams({ asset: c.asset_id })
+            : c.asset_name ? "" : "#/findings";
+        const cve =
+            c.cve_id && c.asset_id
+                ? "#/findings?" + new URLSearchParams({ q: c.cve_id, suppressed: "1", asset: c.asset_id })
+                : "";
+        const assets = (what) => (c.assets === 1 ? `Asset ${what}` : `${formatCount(c.assets)} assets ${what}`);
+        switch (c.action) {
+            case "finding.detected":
+                return ["\u25b2", "up", vulns("new"), list];
+            case "finding.reopened":
+                return ["\u25b2", "up", `${plural(c.count, "vulnerability", "vulnerabilities")} found again`, list];
+            case "finding.resolved":
+                return ["\u25bc", "down", `${plural(c.count, "vulnerability", "vulnerabilities")} resolved`, ""];
+            case "finding.escalated":
+                return c.cve_id
+                    ? ["!", "up", historyText(c), cve]
+                    : ["!", "up", `${plural(c.count, "vulnerability", "vulnerabilities")} became more serious`, list];
+            case "finding.status_changed":
+                return c.cve_id
+                    ? ["\u270e", "", historyText(c), cve]
+                    : ["\u270e", "", plural(c.count, "triage decision", "triage decisions"), ""];
+            case "asset.created":
+                return ["+", "", assets("added"), "#/assets"];
+            case "asset.deleted":
+                return ["\u2212", "", assets("deleted"), ""];
+            default:
+                return ["\u270e", "", assets("changed"), "#/assets"];
+        }
+    }
+
+    function changeRow(c) {
+        const [mark, tone, text, href] = changeView(c);
+        const about = [
+            c.cve_id ? `<span class="mono">${esc(c.cve_id)}</span>` : "",
+            c.asset_name ? esc(c.asset_name) : c.assets > 1 && c.action.startsWith("finding.") ? `on ${formatCount(c.assets)} assets` : "",
+        ].filter(Boolean).join(" \u00b7 ");
+        const note = (c.details || {}).notes;
+        const time = new Date(c.at).toLocaleTimeString(undefined, { timeStyle: "short" });
+        const inner = `<span class="change__mark${tone ? ` change__mark--${tone}` : ""}" aria-hidden="true">${mark}</span>
+            <span class="change__text">${text}${c.critical ? ` <span class="badge-sev sev-critical">${formatCount(c.critical)} CRITICAL</span>` : ""}${about ? ` <span class="change__about">${about}</span>` : ""}${note ? `<span class="change__note">${esc(note)}</span>` : ""}</span>
+            <time class="change__time" datetime="${esc(c.at)}">${esc(time)}</time>`;
+        return href
+            ? `<li><a class="change change--link" href="${esc(href)}">${inner}</a></li>`
+            : `<li><div class="change">${inner}</div></li>`;
+    }
+
+    function dayLabel(iso) {
+        const day = new Date(iso + "T00:00");
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const ago = Math.round((today - day) / 86400000);
+        if (ago === 0) return "Today";
+        if (ago === 1) return "Yesterday";
+        return day.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+    }
+
+    function renderChanges(days) {
+        const box = $("changesList");
+        $("changesMore").textContent = "";
+        if (!days || !days.length) {
+            box.innerHTML = `<p class="urgent__empty">${days ? "Nothing changed in the last 7 days." : "Could not load what changed."}</p>`;
+            return;
+        }
+        let room = CHANGES_SHOWN;
+        let hidden = 0;
+        box.innerHTML = days
+            .map((day) => {
+                const shown = day.changes.slice(0, room);
+                room -= shown.length;
+                hidden += day.changes.length - shown.length;
+                if (!shown.length) return "";
+                return `<h3 class="changes__day">${esc(dayLabel(day.date))}</h3><ul class="changes">${shown.map(changeRow).join("")}</ul>`;
+            })
+            .join("");
+        if (hidden) $("changesMore").textContent = `and ${plural(hidden, "earlier change", "earlier changes")} this week`;
+    }
+
     // Status counts with the closed findings (fixed, false positive, accepted
     // risk) too: the summary above leaves them out, as the lists do.
     async function fetchTriage() {
@@ -700,6 +794,7 @@
         let summary = null;
         let urgent = null;
         let triage = null;
+        let changes = null;
         try {
             const url = "/findings?include_suppressed=false&limit=0";
             let res = await apiFetch(url + (force ? "&refresh=true" : ""));
@@ -707,7 +802,9 @@
             if (res.status === 429) res = await apiFetch(url);
             if (res.ok) summary = await res.json();
             // After the counts: a rescan (force) has refreshed the findings.
-            if (summary) [urgent, triage] = await Promise.all([fetchUrgent(), fetchTriage()]);
+            if (summary) {
+                [urgent, triage, changes] = await Promise.all([fetchUrgent(), fetchTriage(), fetchChanges()]);
+            }
         } catch (_) {
             /* shown as an error below */
         } finally {
@@ -721,6 +818,7 @@
         renderOverview(summary);
         renderTriage(triage || summary.by_status || {});
         renderUrgent(urgent);
+        renderChanges(changes);
         $("overviewGrid").classList.remove("hidden");
     }
 

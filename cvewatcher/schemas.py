@@ -6,7 +6,7 @@ existing clients keep working. Responses are plain Hinoki schemas.
 """
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated, Any
 from uuid import UUID
@@ -529,6 +529,29 @@ class AuditLog(Schema):
     limit: int
     offset: int
     events: list[AuditEventResponse]
+
+
+class ChangeResponse(Schema):
+    """One line of what changed: one asset, one CVE, or several counted together."""
+
+    action: str
+    at: datetime
+    count: int
+    assets: int
+    asset_id: UUID | None = None
+    asset_name: str | None = None
+    cve_id: str | None = None
+    critical: int = 0
+    details: JsonValue | None = None
+
+
+class ChangesDay(Schema):
+    date: date
+    changes: list[ChangeResponse]
+
+
+class RecentChanges(Schema):
+    days: list[ChangesDay]
 
 
 class FindingHistory(Schema):

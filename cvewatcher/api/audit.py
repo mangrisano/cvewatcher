@@ -3,6 +3,7 @@
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from hinoki import Caller, Field, RouteGroup, http
 from hinoki.porting import fastapi
@@ -10,9 +11,15 @@ from hinoki.porting import fastapi
 from cvewatcher.api.common import http_error
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.apps.audit.models import AuditEvent
-from cvewatcher.schemas import AuditEventResponse, AuditLog
+from cvewatcher.schemas import (
+    AuditEventResponse,
+    AuditLog,
+    ChangeResponse,
+    ChangesDay,
+    RecentChanges,
+)
 from cvewatcher.security import Permission, signed_in
-from cvewatcher.services import audit
+from cvewatcher.services import audit, changes
 
 audit_log = RouteGroup(tags=("Audit",), access=signed_in)
 
@@ -81,4 +88,32 @@ async def get_audit_log(
         limit=query.limit,
         offset=query.offset,
         events=[event_view(event) for event in events],
+    )
+
+
+class ChangesQuery(fastapi.Schema):
+    days: Annotated[int, Field(ge=1, le=31)] = 7
+    tz: Annotated[
+        str, Field(max_length=64, description="IANA time zone the days are in")
+    ] = "UTC"
+
+
+@audit_log.get("/changes")
+async def get_recent_changes(
+    query: http.Query[ChangesQuery], caller: Caller[User]
+) -> RecentChanges:
+    """What changed in your assets and findings, by day, newest first."""
+    try:
+        zone = ZoneInfo(query.tz)
+    except (LookupError, ValueError, OSError):
+        raise http_error(422, "Unknown time zone") from None
+    days = await changes.recent_changes(caller.user.email, days=query.days, tz=zone)
+    return RecentChanges(
+        days=[
+            ChangesDay(
+                date=day.date,
+                changes=[ChangeResponse(**vars(change)) for change in day.changes],
+            )
+            for day in days
+        ]
     )
