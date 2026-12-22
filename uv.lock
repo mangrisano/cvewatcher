@@ -243,7 +243,7 @@ reload = [
 requires-dist = [
     { name = "cryptography", specifier = "~=50.0.1" },
     { name = "cvss", specifier = "~=3.6" },
-    { name = "hinoki-api", specifier = "==0.1.0rc1" },
+    { name = "hinoki-api", specifier = "==0.1.0rc2" },
     { name = "packaging", specifier = "~=26.3" },
 ]
 
@@ -268,14 +268,14 @@ wheels = [
 
 [[package]]
 name = "hinoki-api"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ae/82/8c553baee45db7bacd26e7d26397131af6872d4b7241a3e53c971ab1afa5/hinoki_api-0.1.0rc1.tar.gz", hash = "sha256:33497b54a1228bddae45b54f32c899e7cd70ad37f43b85c7171177bbe9256c7b", size = 3116369, upload-time = "2026-12-17T11:17:33.777Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/98/26/7a01a620d581cce794ebcf671041170053f83a5f4f198dc7b7ff17f857c9/hinoki_api-0.1.0rc2.tar.gz", hash = "sha256:b0d2e13f48daaadb7c8a7c99c323f29037e1fa780515cb6b51ddd2051ea3a9d6", size = 3116653, upload-time = "2026-12-17T19:57:44.691Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c0/89/c33073f0a562974eab9b3f450af2ca2779b34174c765eee13119c67be8f6/hinoki_api-0.1.0rc1-cp312-abi3-macosx_10_12_x86_64.whl", hash = "sha256:7c9688c8cb366975640492f638c15e520e1cf7b1f35c33f259c04ccd68ff8329", size = 11256029, upload-time = "2026-12-17T11:17:25.003Z" },
-    { url = "https://files.pythonhosted.org/packages/05/58/e4dd9712454f65447e07e2c1f17a0121902c5ea60d7acb08b745cf298252/hinoki_api-0.1.0rc1-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:a92897ee636ad3757c9b175295f02d58ac3df0eb3cf338d8e913dc70003a31f2", size = 10773335, upload-time = "2026-12-17T11:17:27.151Z" },
-    { url = "https://files.pythonhosted.org/packages/30/26/a44fe77c1668ea6fcb668110a0f7d4053640304437884b77c6bb087df398/hinoki_api-0.1.0rc1-cp312-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:4c6df7893a4263996cbe522abe87b0b66d4fb1f23c3a235584e314e88d4143db", size = 11185089, upload-time = "2026-12-17T11:17:29.3Z" },
-    { url = "https://files.pythonhosted.org/packages/ca/52/826870f46e6014daf4f98aac722be420cd3f4c1c03c9a3c10eb162585e02/hinoki_api-0.1.0rc1-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:5ade245998f81e9aee6709af8cd574cdd1f73b7dbfd13faadb1504fe51aa06ee", size = 11438538, upload-time = "2026-12-17T11:17:31.818Z" },
+    { url = "https://files.pythonhosted.org/packages/f9/66/d4b3e970f9d73a40129980b0a00e63235beac3404d46c287f11507321f10/hinoki_api-0.1.0rc2-cp312-abi3-macosx_10_12_x86_64.whl", hash = "sha256:0b6a21dae5a1b2b74b95d02687a7fbe29166ad5761c84b28444e1c7b591cccee", size = 11253648, upload-time = "2026-12-17T19:57:33.734Z" },
+    { url = "https://files.pythonhosted.org/packages/f3/e1/1f520703d4c5bbff59788a0f18bf493c7f972ae115955f839281092537ff/hinoki_api-0.1.0rc2-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:474c989c4aee98b18c7884257fac7c5c78186748f36bb00e8083019243a5d005", size = 10772405, upload-time = "2026-12-17T19:57:36.748Z" },
+    { url = "https://files.pythonhosted.org/packages/2d/fd/f3cb7bebb97eb9bd388c4effe92193117c3727ab6eed8d2ae9e5d5a03cb7/hinoki_api-0.1.0rc2-cp312-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:9e3c688cb6750630f9a937515042c996c567399622f69bb12b2db8b62f733fa0", size = 11187867, upload-time = "2026-12-17T19:57:39.466Z" },
+    { url = "https://files.pythonhosted.org/packages/7f/87/3c09974350705c60109d84efefff24c78dbdebb05cfc6040d908efe58fdb/hinoki_api-0.1.0rc2-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:318a70933b6d94c088e24aa295dbf03dec8488a0540cc9f11c3250b87584da1a", size = 11440072, upload-time = "2026-12-17T19:57:42.286Z" },
 ]
 
 [[package]]

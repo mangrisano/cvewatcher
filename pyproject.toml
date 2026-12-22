@@ -7,7 +7,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
-    "hinoki-api==0.1.0rc1",
+    "hinoki-api==0.1.0rc2",
     # Fernet: notification secrets already stored by 2.x must stay readable.
     "cryptography~=50.0.1",
     "cvss~=3.6",
