@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797951726943,
+  "lastUpdate": 1797952275321,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2700,6 +2700,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000026237813233625884",
             "extra": "mean: 43.40304114646043 usec\nrounds: 14898"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "d5e950de0de780c75bad838e7dce9af70173e53b",
+          "message": "build: release candidates, and version 3.0.0rc1\n\nA pre-release tag (v3.0.0-rc.1) publishes only its own image tag and a GitHub\npre-release; \"latest\", \"3.0\" and the new \"3\" move with stable versions only.\nThe release stops if the tag is not the application's version.",
+          "timestamp": "2026-12-22T16:10:53+01:00",
+          "tree_id": "b1fca7b5e594c9b640f5739118f8b57772a1e54f",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/d5e950de0de780c75bad838e7dce9af70173e53b"
+        },
+        "date": 1797952274477,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 107775.29323202587,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000001548950947018017",
+            "extra": "mean: 9.278564409443387 usec\nrounds: 26153"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 71322.85140283486,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000004110691894329893",
+            "extra": "mean: 14.020751839434356 usec\nrounds: 19572"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 26456.766179917016,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000003650993006841505",
+            "extra": "mean: 37.79751437494605 usec\nrounds: 15026"
           }
         ]
       }
