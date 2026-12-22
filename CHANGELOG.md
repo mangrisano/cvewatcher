@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-22
+
+Safer instance admins, who see nothing of who uses the service, and logs without
+users' data.
+
+### Upgrading
+
+1. Back up the database.
+2. Run `python -m cvewatcher.migrate`. It applies `accounts 0009`.
+3. If you relied on the alerts of every team in the log, or on `NOTIFY_EMAIL_TO`,
+   set the channels of each team instead: see _Removed_.
+4. Old logs may still have users' addresses and software: delete them.
+
 ### Security
 
 - **Nobody becomes an instance admin by signing up.** The first account, and
