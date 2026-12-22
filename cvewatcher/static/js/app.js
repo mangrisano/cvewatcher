@@ -90,6 +90,49 @@
         $("toast").classList.add("hidden");
     }
 
+    // --- Show password -----------------------------------------------------
+    const eyeIcon = (paths) =>
+        '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
+        `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+    const EYE_SVG = eyeIcon(
+        '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />'
+    );
+    const EYE_OFF_SVG = eyeIcon(
+        '<path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3 3.9" />' +
+            '<path d="M6.6 6.6A17.3 17.3 0 0 0 2 12s3.5 7 10 7a10 10 0 0 0 5.4-1.6" />' +
+            '<path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /><path d="m2 2 20 20" />'
+    );
+
+    function showPassword(input, shown) {
+        input.type = shown ? "text" : "password";
+        const button = input.nextElementSibling;
+        button.innerHTML = shown ? EYE_OFF_SVG : EYE_SVG;
+        button.setAttribute("aria-label", shown ? "Hide password" : "Show password");
+    }
+
+    function addPasswordToggle(input) {
+        // The button joins the input's label: keep its text out of the input's name.
+        input.setAttribute("aria-label", input.closest("label").firstChild.textContent.trim());
+        const field = document.createElement("span");
+        field.className = "password-field";
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "password-field__toggle";
+        input.replaceWith(field);
+        field.append(input, button);
+        showPassword(input, false);
+        // Pressing it leaves the focus, and the caret, in the input.
+        button.addEventListener("mousedown", (e) => e.preventDefault());
+        button.addEventListener("click", () => showPassword(input, input.type === "password"));
+        // Hidden again once sent, or when the form is cleared or closed.
+        const hide = () => showPassword(input, false);
+        input.form.addEventListener("submit", hide);
+        input.form.addEventListener("reset", hide);
+    }
+    ["loginPassword", "resetPassword", "resetConfirm", "pwdCurrent", "pwdNew", "pwdConfirm", "deletePassword"]
+        .map($)
+        .forEach(addPasswordToggle);
+
     // --- Theme -------------------------------------------------------------
     // Without transitions: the elements that have one would reach their new
     // colours after the rest of the page.

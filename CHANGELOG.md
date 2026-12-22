@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Show password.** Every password field has a button that shows what you
+  typed; it is hidden again when the form is sent or closed.
 - **The version that fixes a vulnerability.** Each finding lists the versions
   that fix it, nearest upgrade first, in the finding panel ("Fixed in"), the
   API and the exports (`fixed_versions`). They come from OSV.dev for assets

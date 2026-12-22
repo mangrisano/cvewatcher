@@ -281,6 +281,17 @@ input, textarea {
 }
 input:focus, textarea:focus { border-color: var(--accent); box-shadow: var(--focus-ring); }
 textarea { resize: vertical; min-height: 96px; line-height: 1.45; }
+/* A password input and its show/hide button (app.js wraps each input) */
+.password-field { position: relative; display: block; }
+.password-field input { width: 100%; box-sizing: border-box; padding-right: 44px; }
+.password-field input::-ms-reveal { display: none; }
+.password-field__toggle {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 40px;
+    display: grid; place-items: center; padding: 0;
+    background: none; border: 0; border-radius: var(--radius-sm);
+    color: var(--text-muted); cursor: pointer;
+}
+.password-field__toggle:hover { color: var(--text); }
 .alert--error {
     background: var(--danger-bg);
     color: var(--danger-text);
