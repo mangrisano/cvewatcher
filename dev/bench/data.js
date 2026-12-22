@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797944846481,
+  "lastUpdate": 1797950081604,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2565,6 +2565,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000013929296869842615",
             "extra": "mean: 22.197046183169395 usec\nrounds: 25702"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "4bada978e71b7ec7f6110c51b38e4b4237d47dd0",
+          "message": "feat: API tokens for scripts and CI\n\n- created and revoked in the user menu, read-only or read and write,\n  valid for up to a year; only their hash is stored\n- accepted on assets, findings, CVEs and the history, never on the\n  account, and without admin rights\n- a password reset revokes them\n- migration accounts 0003 adds the table",
+          "timestamp": "2026-12-22T15:34:20+01:00",
+          "tree_id": "1c7ca178b01b325d018266ab1bcba1aadd03ae3b",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/4bada978e71b7ec7f6110c51b38e4b4237d47dd0"
+        },
+        "date": 1797950081257,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 90540.35674175572,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000017805075366240047",
+            "extra": "mean: 11.04479854052548 usec\nrounds: 28641"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 64171.54433358311,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000037244657437303953",
+            "extra": "mean: 15.583231015942165 usec\nrounds: 20886"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 22977.17862970211,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000028538420826932974",
+            "extra": "mean: 43.52144430418978 usec\nrounds: 15046"
           }
         ]
       }
