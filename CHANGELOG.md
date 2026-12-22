@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-22
+
 Two-step sign-in can be required for everyone. There is no migration: replace the
 image of every service.
 
