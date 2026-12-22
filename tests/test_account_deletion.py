@@ -1,5 +1,7 @@
 """Deleting your own account, with everything that belongs to it."""
 
+from tests.helpers import new_asset
+
 from cvewatcher.api import user as user_routes
 from cvewatcher.apps.accounts.models import NotificationPreference, User
 from cvewatcher.apps.inventory.models import Asset, AssetCve, Cve
@@ -33,10 +35,8 @@ async def test_deleting_the_account_removes_its_data_and_sessions(make_app):
         email, token = await _register_and_login(client, "delme")
         other_email, other_token = await _register_and_login(client, "keepme")
         cve_id = "CVE-DEL-0001"
-        mine = await Asset.acreate(name="nginx", version="1.0", user_email=email)
-        theirs = await Asset.acreate(
-            name="nginx", version="1.0", user_email=other_email
-        )
+        mine = await new_asset(name="nginx", version="1.0", user_email=email)
+        theirs = await new_asset(name="nginx", version="1.0", user_email=other_email)
         await Cve.acreate(id=cve_id, severity="HIGH")
         await AssetCve.acreate(asset_id=mine.id, cve_id=cve_id, status="open")
         await AssetCve.acreate(asset_id=theirs.id, cve_id=cve_id, status="open")

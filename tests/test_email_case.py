@@ -13,7 +13,7 @@ from hinoki.errors import ModelValidationError
 from hinoki.orm import current_database
 from hinoki.orm.migrations import statements
 
-from cvewatcher.apps.accounts.models import User
+from cvewatcher.apps.accounts.models import Team, User
 from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.services.oidc.accounts import user_by_email
 
@@ -31,7 +31,7 @@ async def test_the_models_refuse_an_email_with_capitals(database):
     with pytest.raises(ModelValidationError):
         await User.acreate(username="eve", email="Eve@example.com", password_hash=None)
     with pytest.raises(ModelValidationError):
-        await Asset.acreate(name="lib", user_email="Eve@example.com")
+        await Asset.acreate(team_id=uuid4(), name="lib", user_email="Eve@example.com")
     assert not await User.filter(username="eve").aexists()
 
 
@@ -63,6 +63,7 @@ async def test_the_migrations_lowercase_what_2x_stored(database):
     # Rows as 2.x could leave them, written around the models' validators.
     user_id, asset_id = uuid4(), uuid4()
     marks = "$1, $2, $3" if database_.dialect == "postgres" else "?1, ?2, ?3"
+    last = "$4" if database_.dialect == "postgres" else "?4"
     await database_.aexecute(
         "INSERT INTO users (id, username, email, session_version, email_verified)"
         f" VALUES ({marks}, 0, TRUE)",
@@ -70,9 +71,12 @@ async def test_the_migrations_lowercase_what_2x_stored(database):
         "legacy",
         "Legacy.User@Example.com",
     )
+    await Team.acreate(id=user_id, name="Personal", personal=True)
     await database_.aexecute(
-        f"INSERT INTO assets (id, name, user_email) VALUES ({marks})",
+        "INSERT INTO assets (id, team_id, name, sort_name, user_email)"
+        f" VALUES ({marks}, 'lib', {last})",
         asset_id,
+        user_id,
         "lib",
         "Legacy.User@Example.com",
     )

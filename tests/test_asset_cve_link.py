@@ -5,8 +5,9 @@ from uuid import uuid4
 
 import pytest
 from hinoki import db
+from tests.helpers import new_asset, team_for
 
-from cvewatcher.apps.inventory.models import Asset, AssetCve, Cve
+from cvewatcher.apps.inventory.models import AssetCve, Cve
 from cvewatcher.config import get_settings
 from cvewatcher.schemas import AssetResponse
 from cvewatcher.services import findingsrepo, nvd, sources
@@ -23,7 +24,7 @@ async def _record(asset_id, vuln):
 
 
 async def test_store_cve_links_asset_without_tenant_data(database):
-    asset = await Asset.acreate(name="nginx", version="1.24.0", user_email=_EMAIL)
+    asset = await new_asset(name="nginx", version="1.24.0", user_email=_EMAIL)
 
     vuln = {
         "cve_id": _CVE,
@@ -53,8 +54,8 @@ async def test_store_cve_links_asset_without_tenant_data(database):
 
 
 async def test_existing_ids_are_scoped_per_asset(database):
-    mine = await Asset.acreate(name="nginx", version="1.24.0", user_email=_EMAIL)
-    other = await Asset.acreate(
+    mine = await new_asset(name="nginx", version="1.24.0", user_email=_EMAIL)
+    other = await new_asset(
         name="nginx", version="1.24.0", user_email="other@example.com"
     )
 
@@ -78,7 +79,7 @@ def test_nvd_concurrency_limit(monkeypatch):
 
 
 async def test_set_and_attach_finding_status(database):
-    asset = await Asset.acreate(name="nginx", version="1.24.0", user_email=_EMAIL)
+    asset = await new_asset(name="nginx", version="1.24.0", user_email=_EMAIL)
     svc = CVEMonitoringService()
 
     # Setting a status on a not-yet-persisted CVE creates a stub CVE + link.
@@ -136,7 +137,7 @@ async def test_severity_filter_tolerates_findings_without_severity(database):
 async def test_monitor_all_assets_survives_findings_without_severity(
     database, monkeypatch
 ):
-    await Asset.acreate(name="django", version="4.0", user_email=_EMAIL)
+    await new_asset(name="django", version="4.0", user_email=_EMAIL)
     svc = CVEMonitoringService()
 
     async def monitor(assets):
@@ -190,8 +191,8 @@ async def test_unavailable_source_with_no_findings_raises():
 async def test_monitoring_report_reads_the_stored_findings(database):
     email = "report@example.com"
     assets = [
-        await Asset.acreate(name="nginx", version="1.24.0", user_email=email),
-        await Asset.acreate(name="openssl", version="3.0.0", user_email=email),
+        await new_asset(name="nginx", version="1.24.0", user_email=email),
+        await new_asset(name="openssl", version="3.0.0", user_email=email),
     ]
 
     class FixedSource:
@@ -213,7 +214,7 @@ async def test_monitoring_report_reads_the_stored_findings(database):
 
     svc = CVEMonitoringService(sources=[FixedSource()])
     await svc.monitor_assets(assets)
-    report = await svc.get_monitoring_report(email, days=7)
+    report = await svc.get_monitoring_report(await team_for(email), email, days=7)
 
     # One entry per CVE even when it affects several assets, highest first;
     # the CVE published outside the window is left out.

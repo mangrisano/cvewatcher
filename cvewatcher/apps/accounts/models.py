@@ -36,6 +36,28 @@ class User(Model):
     email_verified: bool = True
 
 
+@db.table("teams")
+class Team(Model):
+    """Who owns assets. A personal team has its user's id and that one member."""
+
+    id: UUID = pk(default_factory=uuid4)
+    name: str = field(max_length=100)
+    personal: bool = False
+    created_at: datetime = field(default_factory=utc_now)
+
+
+@db.table("memberships")
+@db.unique("team_id", "user_id")
+@db.indexed("user_id")
+class Membership(Model):
+    id: UUID = pk(default_factory=uuid4)
+    team_id: UUID = foreign_key(Team, on_delete=OnDelete.CASCADE)
+    user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE)
+    # services.teams.Role: owner, admin, editor or viewer.
+    role: str = field(max_length=10)
+    created_at: datetime = field(default_factory=utc_now)
+
+
 @db.table("user_identities")
 @db.unique("issuer", "subject")
 @db.indexed("user_id")

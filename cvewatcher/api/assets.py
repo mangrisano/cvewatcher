@@ -17,6 +17,7 @@ from cvewatcher.api.common import (
     json_ready,
     owned_asset,
     sbom_from,
+    team_of,
 )
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.apps.inventory.models import Asset
@@ -91,15 +92,15 @@ def _view(asset: Asset) -> AssetResponse:
 
 
 async def _reject_duplicate(
-    user_email: str,
+    team_id: UUID,
     name: str,
     version: str | None,
     ecosystem: str | None,
     exclude_id: UUID | None = None,
 ) -> None:
-    """400 if the user already has this package: same name, version and ecosystem."""
+    """400 if the team already has this package: same name, version and ecosystem."""
     query = Asset.filter(
-        user_email=user_email, name=name, version=version, ecosystem=ecosystem
+        team_id=team_id, name=name, version=version, ecosystem=ecosystem
     )
     if exclude_id is not None:
         query = query.exclude(id=exclude_id)
@@ -116,8 +117,10 @@ async def create_asset(asset_data: AssetCreate, caller: Caller[User]) -> AssetRe
     # A blank optional field is stored as NULL, as 2.x did.
     version = asset_data.version or None
     ecosystem = asset_data.ecosystem or None
-    await _reject_duplicate(user_email, asset_data.name, version, ecosystem)
+    team_id = team_of(caller)
+    await _reject_duplicate(team_id, asset_data.name, version, ecosystem)
     new_asset = await Asset.acreate(
+        team_id=team_id,
         name=asset_data.name,
         version=version,
         cpe=asset_data.cpe or None,
@@ -138,9 +141,9 @@ async def import_sbom(
     sbom = sbom_from(request)
 
     user_email = caller.user.email
+    team_id = team_of(caller)
     existing = {
-        (a.name, a.version, a.ecosystem)
-        for a in await Asset.filter(user_email=user_email)
+        (a.name, a.version, a.ecosystem) for a in await Asset.filter(team_id=team_id)
     }
     description = f"Imported from SBOM: {sbom.project[:200]}" if sbom.project else None
     skipped_existing: list[str] = []
@@ -161,6 +164,7 @@ async def import_sbom(
                     "name": package.name,
                     "version": package.version,
                     "ecosystem": package.ecosystem,
+                    "team_id": team_id,
                     "user_email": user_email,
                     "description": description,
                 }
@@ -187,7 +191,7 @@ async def get_my_assets(
     query: http.Query[AssetPage], caller: Caller[User]
 ) -> list[AssetResponse]:
     rows = await (
-        Asset.filter(user_email=caller.user.email)
+        Asset.filter(team_id=team_of(caller))
         .order_by("-created_at", "id")
         .offset(query.offset)
         .limit(query.limit)
@@ -204,7 +208,7 @@ async def list_ecosystems() -> list[str]:
 @assets.get("/assets/exposure")
 async def asset_exposure(caller: Caller[User]) -> AssetExposureResponse:
     """Active findings per asset, for the asset list: count, KEV, worst severity."""
-    exposure = await exposure_by_asset(caller.user.email)
+    exposure = await exposure_by_asset(team_of(caller))
     return AssetExposureResponse(
         assets=[
             AssetExposure(asset_id=asset_id, **counts)
@@ -217,7 +221,7 @@ async def asset_exposure(caller: Caller[User]) -> AssetExposureResponse:
 
 @assets.get("/assets/{asset_id}")
 async def get_asset(asset_id: UUID, caller: Caller[User]) -> AssetResponse:
-    return _view(await owned_asset(asset_id, caller.user.email))
+    return _view(await owned_asset(asset_id, team_of(caller)))
 
 
 @assets.get("/assets/{asset_id}/vulnerabilities")
@@ -225,14 +229,14 @@ async def get_asset_vulnerabilities(
     asset_id: UUID, query: http.Query[VulnerabilitiesQuery], caller: Caller[User]
 ) -> AssetVulnerabilitiesResponse:
     """The asset's findings as stored by its last scan (all triage statuses)."""
-    asset = await owned_asset(asset_id, caller.user.email)
+    asset = await owned_asset(asset_id, team_of(caller))
     filters = FindingFilters(
         days=query.days,
         include_suppressed=True,
         severity=query.severity.value if query.severity else None,
         asset_id=asset.id,
     )
-    page = await query_findings(asset.user_email, filters)
+    page = await query_findings(asset.team_id, filters)
     return AssetVulnerabilitiesResponse(
         asset=_view(asset),
         vulnerabilities=[VulnerabilityResponse(**v) for v in page.findings],
@@ -251,7 +255,7 @@ async def set_vulnerability_status(
     caller: Caller[User],
 ) -> FindingStatusResponse:
     check_finding_id(cve_id)
-    asset = await owned_asset(asset_id, caller.user.email)
+    asset = await owned_asset(asset_id, team_of(caller))
     link = await findingsrepo.set_status(
         asset, cve_id, update.status.value, update.notes
     )
@@ -263,7 +267,7 @@ async def set_vulnerability_status(
 async def update_asset(
     asset_id: UUID, asset_data: AssetUpdate, caller: Caller[User]
 ) -> AssetResponse:
-    asset = await owned_asset(asset_id, caller.user.email)
+    asset = await owned_asset(asset_id, team_of(caller))
     changes = {
         key: (getattr(asset_data, key) or None)
         for key in ("name", "version", "cpe", "ecosystem", "description")
@@ -274,7 +278,7 @@ async def update_asset(
     version = changes.get("version", asset.version)
     ecosystem = changes.get("ecosystem", asset.ecosystem)
     await _reject_duplicate(
-        asset.user_email, name, version, ecosystem, exclude_id=asset.id
+        asset.team_id, name, version, ecosystem, exclude_id=asset.id
     )
 
     identity_changed = any(
@@ -304,7 +308,7 @@ async def update_asset(
 
 @assets.delete("/assets/{asset_id}", access=data_write, status=204, atomic=True)
 async def delete_asset(asset_id: UUID, caller: Caller[User]) -> None:
-    asset = await owned_asset(asset_id, caller.user.email)
+    asset = await owned_asset(asset_id, team_of(caller))
     # Model.adelete is a class method (delete by conditions), even on an instance.
     await Asset.adelete(id=asset.id)
     await audit.record_asset(audit.Action.ASSET_DELETED, asset)
@@ -312,8 +316,8 @@ async def delete_asset(asset_id: UUID, caller: Caller[User]) -> None:
 
 @assets.get("/assets/{asset_id}/monitor", access=data_write)
 async def monitor_asset_cves(asset_id: UUID, caller: Caller[User]) -> JsonObject:
-    asset = await owned_asset(asset_id, caller.user.email)
-    count_live_lookup(asset.user_email)
+    asset = await owned_asset(asset_id, team_of(caller))
+    count_live_lookup(caller.user.email)
     try:
         (result,) = await scan_and_alert(CVEMonitoringService(), [asset])
     except Exception:
@@ -333,7 +337,7 @@ async def get_monitoring_report(
 ) -> JsonObject:
     try:
         report = await CVEMonitoringService().get_monitoring_report(
-            user_email=caller.user.email, days=query.days
+            team_of(caller), caller.user.email, days=query.days
         )
     except Exception:
         logger.exception("Error generating monitoring report")
@@ -350,7 +354,7 @@ async def scan_all_assets(caller: Caller[User]) -> JsonObject:
     user_email = caller.user.email
     count_live_lookup(user_email)
     try:
-        user_assets = await Asset.filter(user_email=user_email)
+        user_assets = await Asset.filter(team_id=team_of(caller))
         if not user_assets:
             return {"message": "No assets found to monitor"}
         results = await scan_and_alert(CVEMonitoringService(), user_assets)

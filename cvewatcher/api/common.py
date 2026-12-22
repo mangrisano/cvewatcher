@@ -5,11 +5,13 @@ import re
 from typing import Any
 from uuid import UUID
 
-from hinoki import Schema, errors, http
+from hinoki import Caller, Schema, errors, http
 
+from cvewatcher.apps.accounts.models import User
 from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.schemas import FINDING_ID_MAX_LENGTH, FINDING_ID_PATTERN
 from cvewatcher.services.sbom import ParsedSbom, SbomError, parse_sbom
+from cvewatcher.services.teams import personal_team_id
 from cvewatcher.utils import ratelimit
 
 MAX_SBOM_BYTES = 5 * 1024 * 1024
@@ -38,9 +40,14 @@ def client_ip(request: http.Request) -> str:
     return request.client[0] if request.client else "unknown"
 
 
-async def owned_asset(asset_id: UUID, user_email: str) -> Asset:
-    """The ``{asset_id}`` asset of the caller; 404 if missing or not theirs."""
-    asset = await Asset.aget_or_none(id=asset_id, user_email=user_email)
+def team_of(caller: Caller[User]) -> UUID:
+    """The team whose data the request is about."""
+    return personal_team_id(caller.user)
+
+
+async def owned_asset(asset_id: UUID, team_id: UUID) -> Asset:
+    """The ``{asset_id}`` asset of the team; 404 if missing or another team's."""
+    asset = await Asset.aget_or_none(id=asset_id, team_id=team_id)
     if asset is None:
         raise http_error(404, "Asset not found")
     return asset

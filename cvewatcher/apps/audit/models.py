@@ -15,6 +15,7 @@ from hinoki.utils import utc_now
 
 @db.table("audit_events")
 @db.indexed("user_email", "occurred_at")
+@db.indexed("team_id", "occurred_at")
 @db.indexed("asset_id", "cve_id")
 @db.indexed("occurred_at")
 class AuditEvent(Model):
@@ -23,6 +24,8 @@ class AuditEvent(Model):
     # The account the event belongs to, by email as assets are: it sees the
     # event, and deleting it deletes the event.
     user_email: str = field(max_length=100)
+    # The team of the asset; None for what concerns the account itself.
+    team_id: UUID | None = None
     # user: the account itself; system: a scan; anonymous: a failed sign-in.
     actor: str = field(max_length=10)
     action: str = field(max_length=40)

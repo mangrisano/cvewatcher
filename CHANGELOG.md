@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Assets belong to a team.** Every account has a personal team, and its
+  assets, findings and history move there: nothing looks different to who works
+  alone. Migrations `accounts 0004`, `inventory 0006` and `audit 0002`; back up
+  the database first. Assets left by accounts that no longer exist are deleted.
+
 ## [3.0.0] - 2026-12-22
 
 Rebuilt on Hinoki. Upgrading from 2.x needs a migration: see _Upgrading_.

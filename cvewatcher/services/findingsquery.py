@@ -1,4 +1,4 @@
-"""Read side of findings: the user's current findings, straight from the database.
+"""Read side of findings: a team's current findings, straight from the database.
 
 Scans write ``asset_cves`` and ``cves``; this module pages, filters, sorts and
 counts them with the ORM, so reading never waits on NVD or OSV.dev. Sorting
@@ -75,13 +75,13 @@ def advisory_url(finding_id: str) -> str:
 
 
 async def query_findings(
-    user_email: str,
+    team_id: UUID,
     filters: FindingFilters = _NO_FILTERS,
     limit: int | None = None,
     offset: int = 0,
 ) -> FindingsPage:
-    """The user's current findings: counts plus one sorted page (all if no limit)."""
-    active = _active(user_email, filters)
+    """The team's current findings: counts plus one sorted page (all if no limit)."""
+    active = _active(team_id, filters)
     page = FindingsPage(
         total=await active.acount(),
         kev=await active.filter(cve__in_kev=True).acount(),
@@ -105,10 +105,10 @@ async def query_findings(
     return page
 
 
-async def exposure_by_asset(user_email: str) -> dict[UUID, dict[str, Any]]:
+async def exposure_by_asset(team_id: UUID) -> dict[UUID, dict[str, Any]]:
     """Per asset with active findings: how many, how many in KEV, the worst band."""
     rows = await (
-        _active(user_email, _NO_FILTERS)
+        _active(team_id, _NO_FILTERS)
         .group_by("asset_id", "cve__severity_rank", "cve__in_kev")
         .aaggregate(n=Count())
     )
@@ -126,16 +126,16 @@ async def exposure_by_asset(user_email: str) -> dict[UUID, dict[str, Any]]:
     return exposure
 
 
-async def scan_state(user_email: str) -> tuple[datetime | None, int, int]:
-    """Last full scan of the user's assets, how many never had one, and the total."""
-    assets = Asset.filter(user_email=user_email)
+async def scan_state(team_id: UUID) -> tuple[datetime | None, int, int]:
+    """Last full scan of the team's assets, how many never had one, and the total."""
+    assets = Asset.filter(team_id=team_id)
     summary = await assets.aaggregate(last_scan=Max("last_scanned_at"), total=Count())
     unscanned = await assets.filter(last_scanned_at__isnull=True).acount()
     return summary["last_scan"], unscanned, summary["total"]
 
 
-def _active(user_email: str, filters: FindingFilters) -> QuerySet[AssetCve]:
-    active = current_links().filter(asset__user_email=user_email)
+def _active(team_id: UUID, filters: FindingFilters) -> QuerySet[AssetCve]:
+    active = current_links().filter(asset__team_id=team_id)
     if not filters.include_suppressed:
         active = active.filter(status__not_in=sorted(SUPPRESSED_STATUSES))
     if filters.asset_id is not None:

@@ -6,8 +6,12 @@ from hinoki import UNSET, Caller, RouteGroup, db, http
 
 from cvewatcher.api.common import client_ip, http_error, too_many
 from cvewatcher.apps.accounts import emails
-from cvewatcher.apps.accounts.models import NotificationPreference, User, UserIdentity
-from cvewatcher.apps.inventory.models import Asset, AssetCve
+from cvewatcher.apps.accounts.models import (
+    NotificationPreference,
+    Team,
+    User,
+    UserIdentity,
+)
 from cvewatcher.schemas import (
     AlertSeverity,
     DeleteAccountRequest,
@@ -28,6 +32,7 @@ from cvewatcher.security import (
 from cvewatcher.services import audit
 from cvewatcher.services.alerts import AlertPreferences, personal_notifiers
 from cvewatcher.services.notifications import email_available
+from cvewatcher.services.teams import personal_team_id
 from cvewatcher.utils import crypto
 from cvewatcher.utils.ratelimit import InMemoryRateLimiter
 
@@ -143,11 +148,9 @@ async def delete_account(body: DeleteAccountRequest, caller: Caller[User]) -> Me
     elif (body.confirm_email or "").strip().lower() != email.lower():
         raise http_error(400, "Type your email address to confirm")
 
-    # Assets are linked by email (no foreign key); the rest cascades from users.
-    asset_ids = [a.id for a in await Asset.filter(user_email=email)]
-    if asset_ids:
-        await AssetCve.filter(asset_id__in=asset_ids).adelete()
-    await Asset.filter(user_email=email).adelete()
+    # The personal team takes its assets and their findings with it; the rest
+    # cascades from users.
+    await Team.adelete(id=personal_team_id(account))
     await audit.delete_account_events(email)
     # Model.adelete is a class method (delete by conditions), even on an instance.
     await User.adelete(id=account.id)

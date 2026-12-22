@@ -1,0 +1,104 @@
+{
+  "format_version": 1,
+  "tables": {
+    "audit_events": {
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "occurred_at": {
+          "type": "timestamptz",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "user_email": {
+          "type": "varchar(100)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "team_id": {
+          "type": "uuid",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "actor": {
+          "type": "varchar(10)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "action": {
+          "type": "varchar(40)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "asset_id": {
+          "type": "uuid",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "asset_name": {
+          "type": "varchar(160)",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "cve_id": {
+          "type": "varchar(64)",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "ip": {
+          "type": "varchar(64)",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "details": {
+          "type": "jsonb",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": [
+        [
+          "user_email",
+          "occurred_at"
+        ],
+        [
+          "team_id",
+          "occurred_at"
+        ],
+        [
+          "asset_id",
+          "cve_id"
+        ],
+        [
+          "occurred_at"
+        ]
+      ]
+    }
+  }
+}

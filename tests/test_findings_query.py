@@ -1,5 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
+from tests.helpers import new_asset, team_for
+
 from cvewatcher.apps.inventory.models import Asset, AssetCve, Cve
 from cvewatcher.services import findingsquery as fq
 
@@ -7,10 +9,10 @@ EMAIL = "ada@example.com"
 
 
 async def _seed() -> Asset:
-    asset = await Asset.acreate(
+    asset = await new_asset(
         name="requests", version="2.19.0", ecosystem="PyPI", user_email=EMAIL
     )
-    other = await Asset.acreate(
+    other = await new_asset(
         name="flask", version="1.0", ecosystem="PyPI", user_email=EMAIL
     )
     now = datetime.now(UTC)
@@ -66,7 +68,7 @@ async def _seed() -> Asset:
 
 async def test_counts_order_and_filters(database) -> None:
     asset = await _seed()
-    page = await fq.query_findings(EMAIL)
+    page = await fq.query_findings(await team_for(EMAIL))
     assert page.total == 3  # false positive is suppressed
     assert page.kev == 1
     assert page.by_severity == {"HIGH": 1, "MEDIUM": 1, "CRITICAL": 1}
@@ -81,46 +83,53 @@ async def test_counts_order_and_filters(database) -> None:
     assert first["publish_date"].endswith("+00:00")
 
     every = await fq.query_findings(
-        EMAIL, fq.FindingFilters(include_suppressed=True, severity="UNKNOWN")
+        await team_for(EMAIL),
+        fq.FindingFilters(include_suppressed=True, severity="UNKNOWN"),
     )
     assert [f["cve_id"] for f in every.findings] == ["GHSA-x_%-1"]
     found = await fq.query_findings(
-        EMAIL, fq.FindingFilters(include_suppressed=True, search="x_%")
+        await team_for(EMAIL), fq.FindingFilters(include_suppressed=True, search="x_%")
     )
     assert found.matched == 1
-    assert (await fq.query_findings(EMAIL, fq.FindingFilters(search="_"))).matched == 0
+    assert (
+        await fq.query_findings(await team_for(EMAIL), fq.FindingFilters(search="_"))
+    ).matched == 0
     recent = await fq.query_findings(
-        EMAIL, fq.FindingFilters(days=30, sort="score", descending=False)
+        await team_for(EMAIL),
+        fq.FindingFilters(days=30, sort="score", descending=False),
     )
     assert [f["cve_id"] for f in recent.findings] == ["CVE-2023-32681", "CVE-2024-0001"]
     mine = await fq.query_findings(
-        EMAIL, fq.FindingFilters(asset_id=str(asset.id)), limit=1, offset=1
+        await team_for(EMAIL),
+        fq.FindingFilters(asset_id=str(asset.id)),
+        limit=1,
+        offset=1,
     )
     assert mine.matched == 2 and [f["cve_id"] for f in mine.findings] == [
         "CVE-2018-18074"
     ]
-    skipped = await fq.query_findings(EMAIL, offset=2)
+    skipped = await fq.query_findings(await team_for(EMAIL), offset=2)
     assert [f["cve_id"] for f in skipped.findings] == ["CVE-2018-18074"]
-    assert (await fq.query_findings(EMAIL, limit=0)).findings == []
+    assert (await fq.query_findings(await team_for(EMAIL), limit=0)).findings == []
 
 
 async def test_scan_state(database) -> None:
-    assert await fq.scan_state(EMAIL) == (None, 0, 0)
+    assert await fq.scan_state(await team_for(EMAIL)) == (None, 0, 0)
     asset = await _seed()
     when = datetime(2026, 1, 2, tzinfo=UTC)
     asset.last_scanned_at = when
     await asset.asave()
-    last, unscanned, total = await fq.scan_state(EMAIL)
+    last, unscanned, total = await fq.scan_state(await team_for(EMAIL))
     assert (last, unscanned, total) == (when, 1, 2)
 
 
 async def test_exposure_by_asset(database) -> None:
     asset = await _seed()
-    exposure = await fq.exposure_by_asset(EMAIL)
+    exposure = await fq.exposure_by_asset(await team_for(EMAIL))
     flask = next(a for a in await Asset.filter(user_email=EMAIL) if a.name == "flask")
     # Suppressed findings (the false positive) do not count.
     assert exposure == {
         asset.id: {"total": 2, "kev": 1, "worst": "HIGH"},
         flask.id: {"total": 1, "kev": 0, "worst": "CRITICAL"},
     }
-    assert await fq.exposure_by_asset("nobody@example.com") == {}
+    assert await fq.exposure_by_asset(await team_for("nobody@example.com")) == {}

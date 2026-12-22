@@ -3,6 +3,8 @@
 import asyncio
 from uuid import UUID
 
+from tests.helpers import new_asset, team_for
+
 from cvewatcher.apps.inventory.models import Asset, AssetCve
 from cvewatcher.services import findingsrepo, monitoring, scanning
 from cvewatcher.services.findingsquery import FindingFilters, query_findings
@@ -49,7 +51,7 @@ def _finding(cve_id, severity="HIGH", score=7.5, published="2026-01-01T00:00:00Z
 
 
 async def _asset(name="app", ecosystem=None):
-    return await Asset.acreate(
+    return await new_asset(
         name=name, version="1.0", ecosystem=ecosystem, user_email=_OWNER
     )
 
@@ -60,7 +62,7 @@ async def _scan(asset, source, enricher=None):
 
 
 async def _ids(**filters):
-    page = await query_findings(_OWNER, FindingFilters(**filters))
+    page = await query_findings(await team_for(_OWNER), FindingFilters(**filters))
     return [f["cve_id"] for f in page.findings]
 
 
@@ -69,7 +71,7 @@ async def test_scan_stores_everything_the_dashboard_shows(database):
     enricher = _Enricher(kev={"CVE-2098-0001"}, epss={"CVE-2098-0001": 0.42})
     await _scan(asset, _Source([_finding("CVE-2098-0001")]), enricher)
 
-    (finding,) = (await query_findings(_OWNER)).findings
+    (finding,) = (await query_findings(await team_for(_OWNER))).findings
     assert finding["asset_name"] == "app"
     assert finding["severity"] == "HIGH" and finding["score"] == 7.5
     assert finding["kev"] is True and finding["epss"] == 0.42
@@ -83,7 +85,7 @@ async def test_rescan_refreshes_cve_data(database):
     await _scan(asset, _Source([_finding("CVE-2098-0002", "MEDIUM", 5.0)]))
     await _scan(asset, _Source([_finding("CVE-2098-0002", "CRITICAL", 9.8)]))
 
-    (finding,) = (await query_findings(_OWNER)).findings
+    (finding,) = (await query_findings(await team_for(_OWNER))).findings
     assert (finding["severity"], finding["score"]) == ("CRITICAL", 9.8)
 
 
@@ -104,7 +106,7 @@ async def test_findings_gone_from_a_complete_scan_disappear(database):
     # If it comes back, its triage status is still there.
     source.findings = [_finding("CVE-2098-0004")]
     await _scan(asset, source)
-    (finding,) = (await query_findings(_OWNER)).findings
+    (finding,) = (await query_findings(await team_for(_OWNER))).findings
     assert finding["status"] == "acknowledged"
 
 
@@ -149,29 +151,35 @@ async def test_query_pages_filters_and_sorts_in_sql(database):
     # Default order: KEV first, then by severity.
     first = (await _ids())[:2]
     assert first[0] == "CVE-2098-0102"
-    assert (await query_findings(_OWNER)).findings[1]["severity"] == "CRITICAL"
+    assert (await query_findings(await team_for(_OWNER))).findings[1][
+        "severity"
+    ] == "CRITICAL"
 
     pages = [
         [
             f["cve_id"]
-            for f in (await query_findings(_OWNER, limit=5, offset=o)).findings
+            for f in (
+                await query_findings(await team_for(_OWNER), limit=5, offset=o)
+            ).findings
         ]
         for o in (0, 5, 10)
     ]
     assert sorted(sum(pages, [])) == sorted(f["cve_id"] for f in findings)
 
-    page = await query_findings(_OWNER, FindingFilters(severity="LOW"), limit=2)
+    page = await query_findings(
+        await team_for(_OWNER), FindingFilters(severity="LOW"), limit=2
+    )
     assert page.matched == 3 and len(page.findings) == 2
     # Counts ignore the filters: they describe all active findings.
     assert page.total == 12 and page.by_severity["LOW"] == 3 and page.kev == 1
 
     ascending = await query_findings(
-        _OWNER, FindingFilters(sort="score", descending=False)
+        await team_for(_OWNER), FindingFilters(sort="score", descending=False)
     )
     scores = [f["score"] for f in ascending.findings]
     assert scores == sorted(scores)
     assert await _ids(search="0105") == ["CVE-2098-0105"]
-    assert (await query_findings(_OWNER, limit=0)).findings == []
+    assert (await query_findings(await team_for(_OWNER), limit=0)).findings == []
 
 
 async def test_findings_tell_apart_the_same_package_in_two_ecosystems(database):
@@ -181,10 +189,10 @@ async def test_findings_tell_apart_the_same_package_in_two_ecosystems(database):
     await _scan(
         await _asset("linux", "Debian:12"), _Source([_finding("CVE-2098-0250")])
     )
-    found = (await query_findings(_OWNER)).findings
+    found = (await query_findings(await team_for(_OWNER))).findings
     assert sorted(f["asset_ecosystem"] for f in found) == ["Debian:12", "Debian:13"]
     searched = (
-        await query_findings(_OWNER, FindingFilters(search="debian:13"))
+        await query_findings(await team_for(_OWNER), FindingFilters(search="debian:13"))
     ).findings
     assert [f["asset_ecosystem"] for f in searched] == ["Debian:13"]
 

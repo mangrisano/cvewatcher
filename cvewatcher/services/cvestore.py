@@ -1,6 +1,7 @@
 import logging
 from datetime import UTC, datetime
 from typing import cast
+from uuid import UUID
 
 from hinoki import db
 from hinoki.schema import JsonValue
@@ -91,11 +92,11 @@ class CVEService:
         return True
 
     async def get_stored_cves(
-        self, user_email: str, limit: int = 50, offset: int = 0
+        self, team_id: UUID, limit: int = 50, offset: int = 0
     ) -> list[Cve]:
-        """Stored CVEs with a current (unresolved) finding on the user's assets,
+        """Stored CVEs with a current (unresolved) finding on the team's assets,
         newest first."""
-        links = await current_links().filter(asset__user_email=user_email)
+        links = await current_links().filter(asset__team_id=team_id)
         ids = sorted({link.cve_id for link in links})
         if not ids:
             return []

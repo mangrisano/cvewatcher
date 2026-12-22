@@ -5,10 +5,10 @@ from uuid import UUID, uuid4
 
 import pytest
 from hinoki import db
+from tests.helpers import new_asset
 from tests.test_findings_store import _asset, _Enricher, _finding, _scan, _Source
 
 from cvewatcher.apps.audit.models import AuditEvent
-from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.jobs import AuditPurge
 from cvewatcher.services import audit, findingsrepo
 from cvewatcher.services.audit import Action, Category
@@ -120,7 +120,7 @@ async def test_an_assets_life_is_recorded(client):
 
 async def test_a_findings_history_tells_scans_from_people(client):
     email, token = await _sign_in(client, "triager")
-    asset = await Asset.acreate(name="app", version="1.0", user_email=email)
+    asset = await new_asset(name="app", version="1.0", user_email=email)
     cve = "CVE-2096-0001"
     source = _Source([_finding(cve, severity="MEDIUM")])
     await _scan(asset, source)
@@ -239,7 +239,7 @@ def test_every_action_has_one_category():
 async def test_a_findings_history_is_its_owners_only(client):
     owner, _ = await _sign_in(client, "holder")
     _, other_token = await _sign_in(client, "stranger")
-    asset = await Asset.acreate(name="app", version="1.0", user_email=owner)
+    asset = await new_asset(name="app", version="1.0", user_email=owner)
     await _scan(asset, _Source([_finding("CVE-2096-0040")]))
     path = f"/findings/{asset.id}/CVE-2096-0040/history"
     assert (await client.get(path, token=other_token)).status == 404
@@ -248,7 +248,7 @@ async def test_a_findings_history_is_its_owners_only(client):
 
 async def test_the_history_of_an_unknown_finding_is_404(client):
     email, token = await _sign_in(client, "curious")
-    asset = await Asset.acreate(name="app", version="1.0", user_email=email)
+    asset = await new_asset(name="app", version="1.0", user_email=email)
     for asset_id, cve, status in (
         (asset.id, "CVE-2096-9999", 404),
         (uuid4(), "CVE-2096-9999", 404),

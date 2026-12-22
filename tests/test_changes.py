@@ -3,11 +3,11 @@
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from tests.helpers import new_asset, team_for
 from tests.test_audit import _sign_in
 from tests.test_findings_store import _finding, _scan, _Source
 
 from cvewatcher.apps.audit.models import AuditEvent
-from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.services.audit import Action
 from cvewatcher.services.changes import Kind, recent_changes
 
@@ -18,6 +18,7 @@ UTC_ZONE = ZoneInfo("UTC")
 async def _event(action, *, at=None, email=OWNER, asset="app 1.0", **values):
     return await AuditEvent.acreate(
         user_email=email,
+        team_id=await team_for(email),
         actor="user",
         action=action.value,
         asset_name=asset,
@@ -36,7 +37,7 @@ async def _today(client, token):
 async def test_a_scan_is_one_line_with_its_criticals(client):
     email, token = await _sign_in(client, "one")
     assert await _today(client, token) == []
-    asset = await Asset.acreate(name="lib", version="1.0", user_email=email)
+    asset = await new_asset(name="lib", version="1.0", user_email=email)
     source = _Source(
         [
             _finding(f"CVE-2096-{i:04d}", "CRITICAL" if i < 2 else "LOW")
@@ -60,7 +61,7 @@ async def test_a_scan_is_one_line_with_its_criticals(client):
 
 async def test_a_triage_decision_says_what_was_decided(client):
     email, token = await _sign_in(client, "two")
-    asset = await Asset.acreate(name="lib", version="1.0", user_email=email)
+    asset = await new_asset(name="lib", version="1.0", user_email=email)
     await _scan(asset, _Source([_finding("CVE-2096-0001")]))
     await client.patch(
         f"/assets/{asset.id}/vulnerabilities/CVE-2096-0001",
@@ -76,10 +77,10 @@ async def test_many_lines_of_one_kind_become_one(database):
     for i in range(3):
         await _event(Action.ASSET_CREATED, asset=f"a{i}")
         await _event(Action.FINDING_STATUS_CHANGED, cve_id=f"CVE-2096-{i:04d}")
-    (day,), _ = await recent_changes(OWNER, days=1, tz=UTC_ZONE)
+    (day,), _ = await recent_changes(await team_for(OWNER), days=1, tz=UTC_ZONE)
     assert len(day.changes) == 6
 
-    ids = [(await Asset.acreate(name=n, user_email=OWNER)).id for n in "wxyz"]
+    ids = [(await new_asset(name=n, user_email=OWNER)).id for n in "wxyz"]
     for i, asset_id in enumerate(ids):
         for _ in range(i + 1):
             await _event(
@@ -89,7 +90,7 @@ async def test_many_lines_of_one_kind_become_one(database):
                 details={"severity": "CRITICAL"},
             )
     await _event(Action.FINDING_STATUS_CHANGED, cve_id="CVE-2096-0009")
-    (day,), _ = await recent_changes(OWNER, days=1, tz=UTC_ZONE)
+    (day,), _ = await recent_changes(await team_for(OWNER), days=1, tz=UTC_ZONE)
     merged = {c.action: c for c in day.changes if c.count > 1}
     detected = merged["finding.detected"]
     assert (detected.count, detected.assets, detected.critical) == (10, 4, 10)
@@ -106,14 +107,16 @@ async def test_days_follow_the_time_zone_and_the_limit(database):
     await _event(
         Action.ASSET_UPDATED, at=(midnight - timedelta(days=9)).astimezone(UTC)
     )
-    days, older = await recent_changes(OWNER, days=7, tz=tokyo)
+    days, older = await recent_changes(await team_for(OWNER), days=7, tz=tokyo)
     assert [(d.date, [c.action for c in d.changes]) for d in days] == [
         (midnight.date(), ["asset.created"]),
         (midnight.date() - timedelta(days=1), ["asset.deleted"]),
     ]
     # The next page starts at the older change, past the empty days between.
     assert older == midnight.date() - timedelta(days=8)
-    days, older = await recent_changes(OWNER, days=7, tz=tokyo, before=older)
+    days, older = await recent_changes(
+        await team_for(OWNER), days=7, tz=tokyo, before=older
+    )
     assert [c.action for d in days for c in d.changes] == ["asset.updated"]
     assert older is None
 
@@ -128,7 +131,9 @@ async def test_one_kind_of_change_at_a_time(database):
         Kind.VULNERABILITIES: "finding.resolved",
         Kind.TRIAGE: "finding.notes_changed",
     }.items():
-        (day,), _ = await recent_changes(OWNER, days=1, tz=UTC_ZONE, kind=kind)
+        (day,), _ = await recent_changes(
+            await team_for(OWNER), days=1, tz=UTC_ZONE, kind=kind
+        )
         assert [c.action for c in day.changes] == [expected]
 
 

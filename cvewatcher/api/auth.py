@@ -36,6 +36,7 @@ from cvewatcher.security import (
 from cvewatcher.services import apitokens, audit
 from cvewatcher.services.blocklist import is_token_revoked, revoke_token
 from cvewatcher.services.oidc.accounts import user_by_email
+from cvewatcher.services.teams import create_user
 from cvewatcher.utils.ratelimit import (
     login_ip_rate_limiter,
     login_rate_limiter,
@@ -107,7 +108,7 @@ async def register_user(
 
     # With email set up, a new account stays inactive until its link is opened.
     verify = emails.email_links_available()
-    db_user = await User.acreate(
+    db_user = await create_user(
         username=user.username,
         email=email,
         password_hash=await hash_password(user.password),

@@ -3,7 +3,7 @@
 from hinoki import Caller, RouteGroup, db, http
 from hinoki.porting import fastapi
 
-from cvewatcher.api.common import count_live_lookup, http_error, sbom_from
+from cvewatcher.api.common import count_live_lookup, http_error, sbom_from, team_of
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.schemas import SbomCheckResponse, SbomVulnerability
 from cvewatcher.security import data_read
@@ -32,10 +32,9 @@ async def check_sbom(
     sbom = sbom_from(request)
     if not any(package.version for package in sbom.packages):
         raise http_error(400, "The SBOM lists no package that can be checked")
-    user_email = caller.user.email
-    count_live_lookup(user_email)
+    count_live_lookup(caller.user.email)
     try:
-        result = await check_packages(user_email, sbom.packages, query.fail_on)
+        result = await check_packages(team_of(caller), sbom.packages, query.fail_on)
     except OsvError:
         raise http_error(503, "OSV.dev did not answer: the SBOM was not checked")
     return SbomCheckResponse(

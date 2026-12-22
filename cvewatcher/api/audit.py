@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from hinoki import Caller, Field, RouteGroup, http
 from hinoki.porting import fastapi
 
-from cvewatcher.api.common import http_error
+from cvewatcher.api.common import http_error, team_of
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.apps.audit.models import AuditEvent
 from cvewatcher.schemas import (
@@ -115,7 +115,7 @@ async def get_recent_changes(
     except (LookupError, ValueError, OSError):
         raise http_error(422, "Unknown time zone") from None
     days, older = await changes.recent_changes(
-        caller.user.email,
+        team_of(caller),
         days=query.days,
         tz=zone,
         before=query.before,

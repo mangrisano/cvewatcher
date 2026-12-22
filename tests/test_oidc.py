@@ -12,7 +12,7 @@ import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from cvewatcher.apps.accounts.models import User, UserIdentity
+from cvewatcher.apps.accounts.models import Membership, User, UserIdentity
 from cvewatcher.clients import OidcHttp
 from cvewatcher.config import get_settings
 from cvewatcher.services.oidc import client as oidc_client
@@ -419,6 +419,8 @@ async def test_first_sign_in_creates_a_password_less_account(client, idp):
     assert profile["email"] == "alice@example.com"
     assert profile["username"] == "alice"
     assert profile["has_password"] is False and profile["sso"] is True
+    (member,) = await Membership.all()
+    assert str(member.team_id) == str(member.user_id) == profile["id"]
 
     # Password sign-in can't be used on an account without a password.
     login = await client.post(

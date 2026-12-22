@@ -5,6 +5,7 @@ import io
 from types import SimpleNamespace
 
 import pytest
+from tests.helpers import new_asset, team_for
 from tests.test_findings_store import (
     _OWNER,
     _asset,
@@ -13,7 +14,7 @@ from tests.test_findings_store import (
     _Source,
 )
 
-from cvewatcher.apps.inventory.models import Asset, AssetCve
+from cvewatcher.apps.inventory.models import AssetCve
 from cvewatcher.services import osv
 from cvewatcher.services.findingsquery import query_findings
 from cvewatcher.services.fixes import nvd_fixes, osv_fixes, upgrades
@@ -166,12 +167,14 @@ async def test_a_scan_stores_and_refreshes_the_fixes(database):
     source = _Source([_finding(cve)])
     await _scan(asset, source)
     assert await _stored(asset, cve) is None
-    assert (await query_findings(_OWNER)).findings[0]["fixed_versions"] == []
+    assert (await query_findings(await team_for(_OWNER))).findings[0][
+        "fixed_versions"
+    ] == []
 
     source.findings = [{**_finding(cve), "fixed_versions": ["1.1", "2.0"]}]
     await _scan(asset, source)
     assert await _stored(asset, cve) == ["1.1", "2.0"]
-    page = await query_findings(_OWNER)
+    page = await query_findings(await team_for(_OWNER))
     assert page.findings[0]["fixed_versions"] == ["1.1", "2.0"]
 
     # Withdrawn by the advisory: a complete scan says so.
@@ -209,7 +212,7 @@ async def test_the_api_and_the_exports_show_the_fixes(client):
     account = {"email": email, "password": "Password123"}
     await client.post("/auth/register", json={"username": "fixer", **account})
     token = (await client.post("/auth/login", json=account)).body["access_token"]
-    asset = await Asset.acreate(name="app", version="1.0", user_email=email)
+    asset = await new_asset(name="app", version="1.0", user_email=email)
     found = {**_finding("CVE-2094-0030"), "fixed_versions": ["1.1", "2.0"]}
     await _scan(asset, _Source([found]))
 

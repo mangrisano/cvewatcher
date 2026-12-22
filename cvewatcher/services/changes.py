@@ -74,7 +74,7 @@ class Day:
 
 
 async def recent_changes(
-    user_email: str,
+    team_id: UUID,
     *,
     days: int,
     tz: ZoneInfo,
@@ -91,7 +91,7 @@ async def recent_changes(
         for action in (*_PER_ASSET, *_PER_EVENT)
         if kind is None or kind.covers(action)
     ]
-    events = AuditEvent.filter(user_email=user_email, action__in=actions)
+    events = AuditEvent.filter(team_id=team_id, action__in=actions)
     end = before or datetime.now(tz).date() + timedelta(days=1)
     found = []
     for back in range(1, days + 1):

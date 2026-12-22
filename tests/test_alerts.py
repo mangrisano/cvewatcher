@@ -3,9 +3,9 @@
 from types import SimpleNamespace
 
 import pytest
+from tests.helpers import new_asset
 
 from cvewatcher.apps.accounts.models import NotificationPreference, User
-from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.services import alerts, notifications
 from cvewatcher.services.alerts import AlertPreferences, deliver_alerts, observe, wants
 from cvewatcher.services.monitoring import CVEMonitoringService
@@ -137,7 +137,7 @@ _CVE = "CVE-2099-7777"
 
 
 async def test_monitor_asset_reports_new_findings_then_escalations(database):
-    asset = await Asset.acreate(name="escalation-app", version="1.0", user_email=_OWNER)
+    asset = await new_asset(name="escalation-app", version="1.0", user_email=_OWNER)
     source = _Source([{"cve_id": _CVE, "severity": None, "summary": "x"}])
     enricher = _Enricher()
     service = CVEMonitoringService(sources=[source], enricher=enricher)

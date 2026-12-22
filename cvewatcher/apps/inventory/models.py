@@ -1,8 +1,8 @@
 """Inventory: the users' assets, the shared CVE records and the findings that
 link them. Persistence only; nothing here knows about HTTP.
 
-Assets belong to a user by email (``user_email``), not by a foreign key, as in
-CVE Watcher 2.x: tokens carry the email and ownership is that exact string.
+Assets belong to a team (``team_id``). ``user_email`` is who added them, as text:
+it gives no access.
 """
 
 from datetime import datetime
@@ -14,14 +14,16 @@ from hinoki.orm import Model, OnDelete, Related, field, foreign_key, pk
 from hinoki.schema import JsonValue
 from hinoki.utils import utc_now
 
-from cvewatcher.apps.accounts.models import lowercase_email
+from cvewatcher.apps.accounts.models import Team, lowercase_email
 from cvewatcher.services.severity import band_rank
 
 
 @db.table("assets")
+@db.indexed("team_id")
 @db.indexed("user_email")
 class Asset(Model):
     id: UUID = pk(default_factory=uuid4)
+    team_id: UUID = foreign_key(Team, on_delete=OnDelete.CASCADE)
     name: str = field(max_length=100)
     version: str | None = field(max_length=50, default=None)
     cpe: str | None = field(max_length=255, default=None)

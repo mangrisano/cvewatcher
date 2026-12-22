@@ -80,6 +80,7 @@ def _event(
     return {
         "occurred_at": datetime.now(UTC),
         "user_email": user_email,
+        "team_id": asset.team_id if asset is not None else None,
         "actor": actor.value,
         "action": action.value,
         "asset_id": asset.id if asset is not None else None,
@@ -147,8 +148,9 @@ async def _store(events: list[dict[str, Any]]) -> None:
 
 @dataclass(frozen=True)
 class AuditFilters:
-    # None: every account's events (admins).
-    user_email: str | None
+    # Neither: every account's events (admins).
+    user_email: str | None = None
+    team_id: UUID | None = None
     action: str | None = None
     category: Category | None = None
     asset_id: UUID | None = None
@@ -164,6 +166,8 @@ async def query_events(
     matching: QuerySet[AuditEvent] = AuditEvent.all()
     if filters.user_email is not None:
         matching = matching.filter(user_email=filters.user_email)
+    if filters.team_id is not None:
+        matching = matching.filter(team_id=filters.team_id)
     if filters.action is not None:
         matching = matching.filter(action=filters.action)
     if filters.category is not None:

@@ -22,6 +22,7 @@ from cvewatcher.api.common import (
     count_live_lookup,
     http_error,
     owned_asset,
+    team_of,
 )
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.apps.inventory.models import Asset, AssetCve
@@ -134,18 +135,18 @@ _EXPORT_COLUMNS = [
 async def findings_summary(
     query: http.Query[SummaryQuery], caller: Caller[User]
 ) -> FindingsSummary:
-    user_email = caller.user.email
+    team_id = team_of(caller)
     if query.refresh:
         if Permission.WRITE.value not in caller.permissions:
             raise http_error(403, "A read-only API token cannot start a scan")
-        count_live_lookup(user_email)
-        assets = await Asset.filter(user_email=user_email)
+        count_live_lookup(caller.user.email)
+        assets = await Asset.filter(team_id=team_id)
         await scan_and_alert(CVEMonitoringService(), assets)
 
     page = await query_findings(
-        user_email, _filters(query), limit=query.limit, offset=query.offset
+        team_id, _filters(query), limit=query.limit, offset=query.offset
     )
-    last_scan, unscanned, total_assets = await scan_state(user_email)
+    last_scan, unscanned, total_assets = await scan_state(team_id)
     return FindingsSummary(
         total=page.total,
         kev=page.kev,
@@ -173,9 +174,7 @@ async def set_findings_status(
     asset_ids = {ref.asset_id for ref in update.findings}
     owned = {
         asset.id: asset
-        for asset in await Asset.filter(
-            id__in=list(asset_ids), user_email=caller.user.email
-        )
+        for asset in await Asset.filter(id__in=list(asset_ids), team_id=team_of(caller))
     }
     if len(owned) != len(asset_ids):
         raise http_error(404, "Asset not found")
@@ -205,14 +204,12 @@ async def finding_history(
 ) -> FindingHistory:
     """When the finding was seen and resolved, and its events, newest first."""
     check_finding_id(cve_id)
-    asset = await owned_asset(asset_id, caller.user.email)
+    asset = await owned_asset(asset_id, team_of(caller))
     link = await AssetCve.aget_or_none(asset_id=asset.id, cve_id=cve_id)
     if link is None:
         raise http_error(404, "Finding not found")
     _, events = await audit.query_events(
-        audit.AuditFilters(
-            user_email=caller.user.email, asset_id=asset.id, cve_id=cve_id
-        ),
+        audit.AuditFilters(team_id=asset.team_id, asset_id=asset.id, cve_id=cve_id),
         limit=_HISTORY_LIMIT,
     )
     return FindingHistory(
@@ -226,7 +223,7 @@ async def finding_history(
 async def export_findings(
     query: http.Query[ExportQuery], caller: Caller[User]
 ) -> http.Response:
-    page = await query_findings(caller.user.email, _filters(query))
+    page = await query_findings(team_of(caller), _filters(query))
     if query.format == "csv":
         buffer = io.StringIO()
         writer = csv.DictWriter(

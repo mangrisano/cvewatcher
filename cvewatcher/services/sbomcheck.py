@@ -1,6 +1,6 @@
 """Check an SBOM against OSV.dev without storing anything, for a CI build.
 
-Vulnerabilities the user has already dismissed on the same package and version
+Vulnerabilities the team has already dismissed on the same package and version
 (accepted risk, false positive) are left out. One marked as fixed is not: a
 build that still ships that version is not fixed.
 """
@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
+from uuid import UUID
 
 from cvewatcher.apps.inventory.models import AssetCve
 from cvewatcher.schemas import FindingStatus
@@ -57,7 +58,7 @@ def _blocks(cve_id: str, severity: str, fail_on: FailOn) -> bool:
 
 
 async def check_packages(
-    user_email: str,
+    team_id: UUID,
     packages: Iterable[Package],
     fail_on: FailOn,
     client: OsvClient = osv_client,
@@ -80,7 +81,7 @@ async def check_packages(
             return matching.merge_duplicates(await client.search(*key))
 
     found = await asyncio.gather(*map(details, affected))
-    dismissed = await _dismissed(user_email) if any(found) else set()
+    dismissed = await _dismissed(team_id) if any(found) else set()
 
     for key, findings in zip(affected, found, strict=True):
         ecosystem, name, version = key
@@ -116,10 +117,10 @@ async def check_packages(
     return result
 
 
-async def _dismissed(user_email: str) -> set[tuple[str | None, str, str | None, str]]:
-    """(ecosystem, name, version, CVE id) of what the user decided to ignore."""
+async def _dismissed(team_id: UUID) -> set[tuple[str | None, str, str | None, str]]:
+    """(ecosystem, name, version, CVE id) of what the team decided to ignore."""
     links = await AssetCve.filter(
-        asset__user_email=user_email, status__in=_DISMISSED
+        asset__team_id=team_id, status__in=_DISMISSED
     ).select_related("asset")
     return {
         (link.asset.ecosystem, link.asset.name, link.asset.version, link.cve_id)

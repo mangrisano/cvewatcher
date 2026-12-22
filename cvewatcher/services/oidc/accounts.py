@@ -9,6 +9,7 @@ from cvewatcher.apps.accounts.models import User, UserIdentity
 from cvewatcher.services import audit
 from cvewatcher.services.oidc.client import OidcProvider
 from cvewatcher.services.oidc.errors import OidcError
+from cvewatcher.services.teams import create_user
 
 
 async def resolve_user(provider: OidcProvider, claims: dict[str, Any]) -> User:
@@ -24,7 +25,7 @@ async def resolve_user(provider: OidcProvider, claims: dict[str, Any]) -> User:
         if user is None:
             if not provider.config.auto_create:
                 raise OidcError("no_account")
-            user = await User.acreate(
+            user = await create_user(
                 username=await _unique_username(claims, email),
                 email=email,
                 password_hash=None,

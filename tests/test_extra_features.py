@@ -4,8 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 from hinoki.http.clients import ClientConnectError, ClientStatusError
+from tests.helpers import new_asset
 
-from cvewatcher.apps.inventory.models import Asset, AssetCve, Cve
+from cvewatcher.apps.inventory.models import AssetCve, Cve
 from cvewatcher.services import matching, osv
 from cvewatcher.services.digest import _format_digest
 from cvewatcher.services.metrics import render_metrics
@@ -232,7 +233,7 @@ def test_format_digest():
 async def test_render_metrics_exposes_gauges(database):
     email = "metrics@example.com"
     ids = ["CVE-MET-1", "CVE-MET-2"]
-    asset = await Asset.acreate(name="nginx", version="1.0", user_email=email)
+    asset = await new_asset(name="nginx", version="1.0", user_email=email)
     await Cve.acreate(id=ids[0], severity="HIGH")
     await Cve.acreate(id=ids[1], severity="LOW")
     await AssetCve.acreate(asset_id=asset.id, cve_id=ids[0], status="open")
@@ -258,9 +259,9 @@ async def test_digest_lists_each_users_active_findings(database, monkeypatch):
 
     monkeypatch.setattr(digest, "digest_enabled", lambda: True)
     monkeypatch.setattr(digest, "send_email", fake_send)
-    mine = await Asset.acreate(name="nginx", version="1.2", user_email="d1@example.com")
-    other = await Asset.acreate(name="redis", user_email="d2@example.com")
-    quiet = await Asset.acreate(name="idle", user_email="d3@example.com")
+    mine = await new_asset(name="nginx", version="1.2", user_email="d1@example.com")
+    other = await new_asset(name="redis", user_email="d2@example.com")
+    quiet = await new_asset(name="idle", user_email="d3@example.com")
     for cve_id in ("CVE-DIG-1", "CVE-DIG-2", "CVE-DIG-3", "CVE-DIG-4"):
         await Cve.acreate(id=cve_id, severity="HIGH" if cve_id != "CVE-DIG-2" else None)
     await AssetCve.acreate(asset_id=mine.id, cve_id="CVE-DIG-1", status="open")
@@ -294,8 +295,8 @@ async def test_digest_lists_each_users_active_findings(database, monkeypatch):
 async def test_metrics_count_current_findings_of_every_user(database):
     from datetime import UTC, datetime
 
-    first = await Asset.acreate(name="a", user_email="m1@example.com")
-    second = await Asset.acreate(name="b", user_email="m2@example.com")
+    first = await new_asset(name="a", user_email="m1@example.com")
+    second = await new_asset(name="b", user_email="m2@example.com")
     for cve_id, severity in [("CVE-MET-10", "HIGH"), ("CVE-MET-11", None)]:
         await Cve.acreate(id=cve_id, severity=severity)
     await AssetCve.acreate(asset_id=first.id, cve_id="CVE-MET-10", status="open")

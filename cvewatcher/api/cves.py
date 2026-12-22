@@ -7,7 +7,7 @@ from hinoki import Caller, Field, RouteGroup, http
 from hinoki.porting import fastapi
 from hinoki.schema import JsonObject
 
-from cvewatcher.api.common import count_live_lookup, http_error
+from cvewatcher.api.common import count_live_lookup, http_error, team_of
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.schemas import CVEResponse, VulnerabilityResponse
 from cvewatcher.security import admin, data_read
@@ -75,7 +75,7 @@ async def get_recent_cves(
 ) -> list[CVEResponse]:
     try:
         rows = await cve_service.get_stored_cves(
-            caller.user.email, limit=query.limit, offset=query.offset
+            team_of(caller), limit=query.limit, offset=query.offset
         )
     except Exception:
         logger.exception("Error retrieving stored CVEs")
@@ -98,7 +98,7 @@ async def get_recent_cves(
 async def check_my_vulnerabilities(caller: Caller[User]) -> list[VulnerabilityResponse]:
     """All your findings as stored by the last scans, every triage status."""
     page = await query_findings(
-        caller.user.email, FindingFilters(include_suppressed=True)
+        team_of(caller), FindingFilters(include_suppressed=True)
     )
     return [VulnerabilityResponse(**finding) for finding in page.findings]
 

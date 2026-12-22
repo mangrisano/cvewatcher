@@ -22,7 +22,8 @@ requires = ["accounts"]
 name = "audit"
 models = "cvewatcher.apps.audit.models"
 migrations = "cvewatcher.apps.audit.migrations"
-requires = []
+# Its 0002 finds the team of past events through the users.
+requires = ["accounts"]
 
 [[apps]]
 name = "jobs_store"

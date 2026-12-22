@@ -7,7 +7,9 @@ descending, first when ascending, and never by the database's choice.
 
 from datetime import UTC, datetime, timedelta
 
-from cvewatcher.apps.inventory.models import Asset, AssetCve, Cve
+from tests.helpers import new_asset, team_for
+
+from cvewatcher.apps.inventory.models import AssetCve, Cve
 from cvewatcher.services.findingsquery import FindingFilters, query_findings
 
 OWNER = "order@example.com"
@@ -28,13 +30,13 @@ async def _finding(asset, cve_id, *, severity=None, score=None, kev=None, epss=N
 
 
 async def _order(**filters) -> list[str]:
-    page = await query_findings(OWNER, FindingFilters(**filters))
+    page = await query_findings(await team_for(OWNER), FindingFilters(**filters))
     return [f"{f['asset_name']}/{f['cve_id']}" for f in page.findings]
 
 
 async def _seed():
-    alpha = await Asset.acreate(name="alpha", ecosystem="PyPI", user_email=OWNER)
-    beta = await Asset.acreate(name="Beta", ecosystem="npm", user_email=OWNER)
+    alpha = await new_asset(name="alpha", ecosystem="PyPI", user_email=OWNER)
+    beta = await new_asset(name="Beta", ecosystem="npm", user_email=OWNER)
     await _finding(alpha, "CVE-O-1", severity="HIGH", score=7.0, kev=False, epss=0.2,
                    published=NOW - timedelta(days=3))  # fmt: skip
     await _finding(alpha, "CVE-O-2", severity="critical", score=None, kev=None,
@@ -102,7 +104,9 @@ async def test_sort_by_status_and_cve_id(database):
 
 async def test_filters_and_counts(database):
     await _seed()
-    page = await query_findings(OWNER, FindingFilters(include_suppressed=True))
+    page = await query_findings(
+        await team_for(OWNER), FindingFilters(include_suppressed=True)
+    )
     assert page.total == 5 and page.kev == 1
     assert page.by_severity == {"HIGH": 3, "CRITICAL": 1, "UNKNOWN": 1}
     assert page.by_status == {"open": 4, "acknowledged": 1}
@@ -119,5 +123,7 @@ async def test_filters_and_counts(database):
 
 async def test_counts_ignore_the_filters_but_matched_does_not(database):
     await _seed()
-    page = await query_findings(OWNER, FindingFilters(severity="HIGH"), limit=1)
+    page = await query_findings(
+        await team_for(OWNER), FindingFilters(severity="HIGH"), limit=1
+    )
     assert (page.total, page.matched, len(page.findings)) == (5, 3, 1)

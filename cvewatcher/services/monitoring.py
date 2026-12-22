@@ -4,6 +4,7 @@ import weakref
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 from hinoki import db
 
@@ -307,13 +308,13 @@ class CVEMonitoringService:
             finding["status"] = status_map.get(cve_id, "open") if cve_id else "open"
 
     async def get_monitoring_report(
-        self, user_email: str, days: int = 7
+        self, team_id: UUID, user_email: str, days: int = 7
     ) -> dict[str, Any]:
-        """CVEs published in the last ``days`` affecting the user's assets.
+        """CVEs published in the last ``days`` affecting the team's assets.
 
         Read from the findings stored by the last scans, one entry per CVE.
         """
-        user_assets = await Asset.filter(user_email=user_email)
+        user_assets = await Asset.filter(team_id=team_id)
         if not user_assets:
             return {
                 "message": "No assets registered for monitoring",
@@ -321,7 +322,7 @@ class CVEMonitoringService:
             }
 
         page = await query_findings(
-            user_email, FindingFilters(days=days, include_suppressed=True)
+            team_id, FindingFilters(days=days, include_suppressed=True)
         )
         findings = page.findings
         recent: dict[str, dict[str, Any]] = {}

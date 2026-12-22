@@ -7,6 +7,7 @@ can be measured.
 
 from uuid import UUID
 
+from tests.helpers import team_for
 from tests.test_findings_store import (
     _OWNER,
     _asset,
@@ -28,7 +29,7 @@ async def _link(asset, cve_id) -> AssetCve:
 
 
 async def _visible() -> list[str]:
-    page = await query_findings(_OWNER)
+    page = await query_findings(await team_for(_OWNER))
     return sorted(f["cve_id"] for f in page.findings)
 
 
