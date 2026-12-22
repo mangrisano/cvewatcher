@@ -13,6 +13,7 @@ from hinoki.modules import Module, ModuleContext
 from hinoki.porting import fastapi
 from hinoki.settings import EmailSettings
 
+from cvewatcher import __version__
 from cvewatcher.clients import ALL_CLIENTS
 from cvewatcher.config import use_settings
 from cvewatcher.jobs import JOBS, schedule_cycles
@@ -21,8 +22,6 @@ from cvewatcher.services.notifications import email_settings
 from cvewatcher.services.nvd import NvdUnavailableError
 from cvewatcher.services.oidc.registry import check_configuration
 from cvewatcher.settings import CveWatcherSettings, load_settings
-
-VERSION = "3.0.0.dev0"
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +53,7 @@ def modules(email: EmailSettings | None = None) -> list[Module]:
 
 
 async def _started(ctx: ModuleContext) -> None:
-    logger.info("Starting CVE Watcher %s", VERSION)
+    logger.info("Starting CVE Watcher %s", __version__)
     await schedule_cycles()
 
 
@@ -69,7 +68,7 @@ def create_app(
     application = Hinoki(
         settings=settings,
         title="CVE Watcher",
-        version=VERSION,
+        version=__version__,
         modules=modules(email),
         on_startup=[_started],
         openapi_url="/openapi.json",

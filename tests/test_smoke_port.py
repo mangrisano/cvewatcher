@@ -18,7 +18,7 @@ async def _register(client, email="ada@example.com", password="Passw0rd!"):
 
 async def test_health_and_pages(client):
     reply = await client.get("/health")
-    assert (reply.status, reply.body) == (200, {"status": "ok"})
+    assert (reply.status, reply.body["status"]) == (200, "ok")
     landing = await client.get("/")
     assert landing.status == 200
     assert "script-src 'self';" in landing.headers["content-security-policy"]

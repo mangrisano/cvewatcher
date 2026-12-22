@@ -387,3 +387,9 @@ case = "cves-vulns"
 id = "NOTES"
 reason = "3.0 returns each finding's triage notes (\"notes\"), which 2.x stored but never returned"
 aspects = ["body"]
+
+[[divergence]]
+case = "health"
+id = "HEALTH-VERSION"
+reason = "3.0 adds the running version to /health, which the dashboard shows in the sidebar; 2.x answered only the status"
+aspects = ["body"]

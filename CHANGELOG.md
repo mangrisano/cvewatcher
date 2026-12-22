@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The running version is shown** at the foot of the dashboard's sidebar,
+  and `GET /health` returns it as `version` beside `status`.
 - **Finding detail panel** in the dashboard. A click on a vulnerability row
   opens a side panel showing the severity, CVSS, EPSS, KEV, the asset, the
   dates, why the finding matched, the full summary, and links to the CVE

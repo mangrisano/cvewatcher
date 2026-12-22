@@ -82,6 +82,7 @@ class Message(Schema):
 
 class HealthResponse(Schema):
     status: str
+    version: str
 
 
 # --- accounts -------------------------------------------------------------------

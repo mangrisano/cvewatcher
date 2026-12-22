@@ -3,12 +3,15 @@
 import asyncio
 import re
 import threading
+import tomllib
+from pathlib import Path
 from urllib.parse import quote
 from uuid import UUID
 
 import pytest
 from hinoki.errors import ValidationError
 
+from cvewatcher import __version__
 from cvewatcher.config import get_settings
 from cvewatcher.schemas import AssetCreate
 
@@ -33,7 +36,14 @@ async def _login(client, username, email):
 async def test_health(client):
     response = await client.get("/health")
     assert response.status == 200
-    assert response.body == {"status": "ok"}
+    assert response.body == {"status": "ok", "version": __version__}
+
+
+def test_version_matches_pyproject():
+    project = tomllib.loads(
+        (Path(__file__).parent.parent / "pyproject.toml").read_text()
+    )
+    assert project["project"]["version"] == __version__
 
 
 async def test_security_headers(client):

@@ -315,6 +315,14 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.45; }
 .sidebar .logo { color: var(--nav-text); margin-bottom: var(--space-6); padding: 0 var(--space-2); }
 .sidebar .logo__mark, .sidebar .logo__cve { color: var(--nav-brand); }
 .nav { display: flex; flex-direction: column; gap: var(--space-1); }
+/* The running version, at the foot of the sidebar */
+.sidebar__version {
+    margin-top: auto;
+    padding: 0 var(--space-3);
+    color: var(--nav-muted);
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+}
 .nav__item {
     display: flex;
     align-items: center;

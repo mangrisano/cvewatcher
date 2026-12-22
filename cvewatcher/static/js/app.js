@@ -372,6 +372,15 @@
         if (route) applyRoute(route);
         else showSection("overview", { replace: true });
         loadProfile();
+        loadVersion();
+    }
+
+    // The running version, shown at the foot of the sidebar.
+    async function loadVersion() {
+        const res = await fetch("/health").catch(() => null);
+        if (!res || !res.ok) return;
+        const { version } = await res.json();
+        if (version) $("appVersion").textContent = "v" + version;
     }
 
     // Single sign-on accounts have no password: no "Change password", and they
