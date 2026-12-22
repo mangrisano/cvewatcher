@@ -17,6 +17,7 @@ from cvewatcher.api.pages import pages
 from cvewatcher.api.slashes import slash_redirects
 from cvewatcher.api.teams import teams
 from cvewatcher.api.tokens import tokens
+from cvewatcher.api.twofactor import two_factor
 from cvewatcher.api.user import user
 
 static = http.Static("/static", Path(__file__).parent / "static")
@@ -27,6 +28,7 @@ groups = [
     oidc,
     misc,
     user,
+    two_factor,
     tokens,
     teams,
     assets,

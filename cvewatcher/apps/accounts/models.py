@@ -134,6 +134,31 @@ class AdminCode(Model):
     attempts: int = 0
 
 
+@db.table("two_factor")
+class TwoFactor(Model):
+    """An authenticator app: its secrets are encrypted (services.twofactor)."""
+
+    id: UUID = pk(default_factory=uuid4)
+    user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE, unique=True)
+    # None until the first setup is confirmed: the second factor is on with it.
+    secret: str | None = None
+    pending_secret: str | None = None
+    pending_until: datetime | None = None
+    # The time step of the newest code accepted: older ones never work again.
+    last_step: int = 0
+    attempts: int = 0
+    attempts_since: datetime = field(default_factory=utc_now)
+
+
+@db.table("recovery_codes")
+@db.indexed("user_id")
+class RecoveryCode(Model):
+    """Signs in once without the app; only its SHA-256 is kept."""
+
+    code_hash: str = pk(max_length=64)
+    user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE)
+
+
 @db.table("api_tokens")
 @db.indexed("user_id")
 @db.indexed("team_id")

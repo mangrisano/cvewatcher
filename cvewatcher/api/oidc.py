@@ -4,10 +4,11 @@ import hmac
 from pathlib import Path
 from typing import Annotated
 
-from hinoki import Field, Public, RouteGroup, http
+from hinoki import Field, Public, RouteGroup, db, http
 from hinoki.porting import fastapi
 
 from cvewatcher.api.common import client_ip, http_error
+from cvewatcher.api.confirm import check_sign_in_factor
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.config import get_settings
 from cvewatcher.schemas import LoginResponse, OidcExchangeRequest, UserSummary
@@ -18,7 +19,7 @@ from cvewatcher.security import (
     token_matches_session,
     verify_short_lived,
 )
-from cvewatcher.services import audit
+from cvewatcher.services import audit, twofactor
 from cvewatcher.services.blocklist import is_token_revoked, revoke_token
 from cvewatcher.services.oidc import (
     OidcError,
@@ -37,6 +38,8 @@ _COOKIE = "cvw_oidc"
 _COOKIE_PATH = "/auth/oidc"
 _LOGIN_SECONDS = 600
 _HANDOFF_SECONDS = 60
+# Time to take the phone out.
+_HANDOFF_SECONDS_WITH_CODE = 300
 # Dropping <name>.svg here gives every provider using that icon its logo.
 _ICONS_DIR = Path(__file__).resolve().parent.parent / "static" / "img" / "providers"
 
@@ -139,7 +142,9 @@ async def oidc_callback(
         handoff = sign_short_lived(
             {"sub": user.email, "ver": user.session_version or 0},
             "oidc_handoff",
-            _HANDOFF_SECONDS,
+            _HANDOFF_SECONDS_WITH_CODE
+            if await twofactor.enabled(user)
+            else _HANDOFF_SECONDS,
         )
         response = _to_dashboard(f"oidc={handoff}")
     except OidcError as e:
@@ -147,7 +152,13 @@ async def oidc_callback(
     return response.delete_cookie(_COOKIE, path=_COOKIE_PATH)
 
 
-@oidc.post("/auth/oidc/exchange", access=_SSO, atomic=True)
+@oidc.post(
+    "/auth/oidc/exchange",
+    access=_SSO,
+    atomic=db.NoTransaction(
+        "a wrong code must stay counted; the sign-in has its own transaction"
+    ),
+)
 async def oidc_exchange(
     request: http.Request, body: OidcExchangeRequest
 ) -> LoginResponse:
@@ -155,16 +166,20 @@ async def oidc_exchange(
     claims = await verify_short_lived(body.code, "oidc_handoff")
     if claims is None or await is_token_revoked(claims.get("jti")):
         raise http_error(400, "This sign-in link has expired")
-    await revoke_token(claims.get("jti"), token_expiry(claims))
     user = await User.aget_or_none(email=claims.get("sub"))
     if user is None or not token_matches_session(claims, user):
         raise http_error(400, "This sign-in link has expired")
-    await audit.record(
-        audit.Action.LOGIN,
-        user.email,
-        ip=client_ip(request),
-        details={"method": "sso"},
-    )
+    # The provider's own second step does not count: whoever has the mailbox may
+    # have the provider's account too. The link stays good until a code is right.
+    second = await check_sign_in_factor(user, body.second_factor)
+    async with db.atomic():
+        await revoke_token(claims.get("jti"), token_expiry(claims))
+        await audit.record(
+            audit.Action.LOGIN,
+            user.email,
+            ip=client_ip(request),
+            details={"method": "sso"} | ({"second_factor": second} if second else {}),
+        )
     return LoginResponse(
         message="Login successful",
         **issue_tokens(user),

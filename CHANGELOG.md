@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Two-step sign-in with an authenticator app, required for instance admins.
+
+### Upgrading
+
+1. Back up the database.
+2. Run `python -m cvewatcher.migrate`. It applies `accounts 0010`.
+3. **Instance admins have no admin rights until they turn on two-step sign-in**, in
+   the user menu. They stay admins meanwhile.
+
+### Added
+
+- **Two-step sign-in** for every account: a code from an authenticator app after
+  the password or single sign-on, with 10 recovery codes. Resetting the password by
+  email does not turn it off.
+- `/user/two-factor` and `second_factor` in `POST /auth/login`, which answers `428`
+  when a code is needed. Accounts without two-step sign-in sign in as before.
+
+### Changed
+
+- Adding or removing an instance admin takes the password and a code from the
+  authenticator app, no longer one sent by email. The emailed code is only for who
+  becomes an admin through `ADMIN_EMAILS`.
+
 ## [3.3.1] - 2026-12-22
 
 Alerts and digests by email are sent again. There is no migration: replace the

@@ -29,7 +29,7 @@ from cvewatcher.security import (
     issue_tokens,
     signed_in,
 )
-from cvewatcher.services import admins, audit, teams
+from cvewatcher.services import admins, audit, teams, twofactor
 from cvewatcher.services.alerts import AlertPreferences, personal_notifiers
 from cvewatcher.services.notifications import email_available
 
@@ -52,6 +52,7 @@ async def get_user_profile(caller: Caller[User]) -> UserProfile:
         sso=await UserIdentity.filter(user_id=account.id).aexists(),
         admin=admins.is_admin(account),
         may_become_admin=admins.may_become_admin(account),
+        two_factor=await twofactor.enabled(account),
     )
 
 

@@ -169,13 +169,24 @@ async def send_password_changed_notice(email: str) -> None:
     )
 
 
+async def send_two_factor_notice(email: str, *, enabled: bool) -> None:
+    state = "on" if enabled else "off"
+    await _enqueue(
+        email,
+        f"[CVE Watcher] Two-step sign-in is {state}",
+        f"Two-step sign-in is now {state} for your CVE Watcher account ({email}).\n\n"
+        "If this was not you, someone knows your password: change it, and tell "
+        "whoever runs the server.",
+        f"two-factor:{secrets.token_hex(16)}",
+    )
+
+
 async def send_admin_code(email: str, code: str, *, minutes: int) -> None:
     await _enqueue(
         email,
         "[CVE Watcher] Your confirmation code",
-        f"{code}\n\nThis code confirms a change of the instance admins of CVE "
-        f"Watcher, asked for by {email}. It works once, within {minutes} minutes. "
-        "Do not give it to anyone.\n\nIf you did not ask for it, someone is using "
+        f"{code}\n\nThis code makes {email} an instance admin of CVE Watcher. "
+        f"It works once, within {minutes} minutes. Do not give it to anyone.\n\nIf you did not ask for it, someone is using "
         "your account: change your password.",
         f"admin-code:{secrets.token_hex(16)}",
     )

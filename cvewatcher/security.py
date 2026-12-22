@@ -32,7 +32,7 @@ from hinoki.errors import Forbidden, NotFound
 
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.config import get_settings
-from cvewatcher.services import admins, apitokens, teams
+from cvewatcher.services import admins, apitokens, teams, twofactor
 from cvewatcher.services.blocklist import is_token_revoked
 from cvewatcher.services.permissions import Permission, Role
 
@@ -133,7 +133,9 @@ class UserTokens(_Signed[User]):
         # A deleted account, or sessions invalidated by a password change/reset.
         if user is None or not token_matches_session(claims, user):
             raise Unauthorized("Session expired, please sign in again")
-        permissions = [Permission.ADMIN] if admins.is_admin(user) else []
+        # An admin without the second step is one password away from anybody.
+        is_admin = admins.is_admin(user) and await twofactor.enabled(user)
+        permissions = [Permission.ADMIN] if is_admin else []
         return Caller(subject, user, permissions, claims)
 
 

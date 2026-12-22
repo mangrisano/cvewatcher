@@ -1,8 +1,9 @@
-"""Asking for the password again before what a stolen session must not do."""
+"""Asking again who it is, before what a stolen session or password must not do."""
 
 from cvewatcher.api.common import http_error, too_many
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.security import verify_password
+from cvewatcher.services import twofactor
 from cvewatcher.utils.ratelimit import InMemoryRateLimiter
 
 # A stolen session must not be able to brute-force the current password.
@@ -20,3 +21,33 @@ async def confirm_password(account: User, password: str) -> None:
         password_rate_limiter.record_failure(key)
         raise http_error(400, "Current password is incorrect")
     password_rate_limiter.reset(key)
+
+
+async def spend_second_factor(account: User, code: str) -> str | None:
+    """``twofactor.spend``, answering 429 once there were too many attempts."""
+    try:
+        return await twofactor.spend(account, code)
+    except twofactor.TooManyAttempts:
+        wait = int(twofactor.ATTEMPTS_WINDOW.total_seconds())
+        raise too_many("Too many wrong codes. Try again later.", wait) from None
+
+
+async def confirm_second_factor(account: User, code: str | None) -> None:
+    """400 unless ``code`` is of the account's app, or a recovery code."""
+    if not code or not await spend_second_factor(account, code):
+        raise http_error(400, "Wrong code, or already used: wait for the next one")
+
+
+async def check_sign_in_factor(account: User, code: str | None) -> str | None:
+    """The second step of a sign-in: how it was passed, None if the account has none.
+
+    428 asks for the code, 401 refuses it.
+    """
+    if not await twofactor.enabled(account):
+        return None
+    if not code:
+        raise http_error(428, "Enter the code from your authenticator app")
+    method = await spend_second_factor(account, code)
+    if method is None:
+        raise http_error(401, "Wrong code, or already used: wait for the next one")
+    return method

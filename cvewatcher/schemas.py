@@ -34,6 +34,7 @@ Cpe = Annotated[str, Field(max_length=255)]
 Ecosystem = Annotated[str, Field(max_length=50)]
 Description = Annotated[str, Field(max_length=10_000)]
 Password = Annotated[str, Field(max_length=1024)]
+SecondFactor = Annotated[str, Field(max_length=40)]
 EmailAddress = Annotated[str, Field(format="email", max_length=100)]
 InvitationToken = Annotated[str, Field(min_length=1, max_length=100)]
 # It goes in emails: one line, and not blank.
@@ -115,6 +116,8 @@ class UserLoginRequest(fastapi.Schema):
     # (401, counted by the rate limiter), and rules would reveal the policy.
     email: EmailAddress
     password: Password
+    # From the authenticator app, or a recovery code; asked for with a 428.
+    second_factor: SecondFactor | None = None
 
 
 class RefreshTokenRequest(fastapi.Schema):
@@ -143,6 +146,8 @@ class DeleteAccountRequest(fastapi.Schema):
 
 class OidcExchangeRequest(fastapi.Schema):
     code: Annotated[str, Field(max_length=2048)]
+    # As for a sign-in with the password.
+    second_factor: SecondFactor | None = None
 
 
 class VerifyEmailRequest(fastapi.Schema):
@@ -221,6 +226,46 @@ class UserProfile(Schema):
     admin: bool
     # The server's settings name this address: a code emailed there confirms it.
     may_become_admin: bool
+    # An instance admin has no rights as such until this is on.
+    two_factor: bool
+
+
+class TwoFactorStatus(Schema):
+    enabled: bool
+    recovery_codes_left: int
+
+
+class TwoFactorSetupRequest(fastapi.Schema):
+    password: Password
+    # Of the app being replaced, if there is one.
+    code: SecondFactor | None = None
+
+
+class TwoFactorSetup(Schema):
+    secret: str
+    qr: str
+
+
+class TwoFactorConfirm(fastapi.Schema):
+    code: SecondFactor
+
+
+class TwoFactorProof(fastapi.Schema):
+    password: Password
+    code: SecondFactor
+
+
+class RecoveryCodes(Schema):
+    # Shown this once.
+    recovery_codes: list[str]
+
+
+class TwoFactorEnabled(Schema):
+    recovery_codes: list[str]
+    access_token: str
+    refresh_token: str
+    token_type: str
+    expires_in: int
 
 
 class LastTeam(fastapi.Schema):
@@ -238,8 +283,9 @@ class AdminList(Schema):
 
 
 class AdminConfirmation(fastapi.Schema):
-    # The one emailed to the caller, and the caller's password if they have one.
-    code: Annotated[str, Field(min_length=1, max_length=20)]
+    # Emailed to become an admin, of the authenticator app to change the others;
+    # and the caller's password if they have one.
+    code: Annotated[str, Field(min_length=1, max_length=40)]
     password: Password | None = None
 
 

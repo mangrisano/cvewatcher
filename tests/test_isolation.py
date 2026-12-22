@@ -17,6 +17,7 @@ from cvewatcher.apps.accounts.models import (
     ApiToken,
     Invitation,
     Membership,
+    RecoveryCode,
     Team,
     TeamNotification,
     User,
@@ -119,7 +120,16 @@ async def _new_team(client, token, name):
 
 async def _state():
     """Every row somebody owns; events too, so a refused attempt leaves no trace."""
-    models = (Asset, AssetCve, Team, Membership, Invitation, TeamNotification, User)
+    models = (
+        Asset,
+        AssetCve,
+        Team,
+        Membership,
+        Invitation,
+        TeamNotification,
+        User,
+        RecoveryCode,
+    )
     rows = {m.__name__: sorted(map(repr, await m.all())) for m in models}
     # Not their last use, which reading with them changes.
     rows["tokens"] = sorted(str(t.id) for t in await ApiToken.all())

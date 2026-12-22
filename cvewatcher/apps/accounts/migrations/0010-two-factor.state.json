@@ -1,0 +1,782 @@
+{
+  "format_version": 1,
+  "tables": {
+    "users": {
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "username": {
+          "type": "varchar(50)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": true,
+          "references": null
+        },
+        "email": {
+          "type": "varchar(100)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": true,
+          "references": null
+        },
+        "password_hash": {
+          "type": "varchar(255)",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "session_version": {
+          "type": "bigint",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "email_verified": {
+          "type": "boolean",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "is_admin": {
+          "type": "boolean",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "last_team_id": {
+          "type": "uuid",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": []
+    },
+    "teams": {
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "name": {
+          "type": "varchar(100)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "personal": {
+          "type": "boolean",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": []
+    },
+    "memberships": {
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "team_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": {
+            "table": "teams",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "user_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": {
+            "table": "users",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "role": {
+          "type": "varchar(10)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [
+        [
+          "team_id",
+          "user_id"
+        ]
+      ],
+      "indexes": [
+        [
+          "user_id"
+        ]
+      ]
+    },
+    "invitations": {
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "team_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": {
+            "table": "teams",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "email": {
+          "type": "varchar(100)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "role": {
+          "type": "varchar(10)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "token_hash": {
+          "type": "varchar(64)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": true,
+          "references": null
+        },
+        "emailed": {
+          "type": "boolean",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "expires_at": {
+          "type": "timestamptz",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [
+        [
+          "team_id",
+          "email"
+        ]
+      ],
+      "indexes": []
+    },
+    "user_identities": {
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "user_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": {
+            "table": "users",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "issuer": {
+          "type": "varchar(255)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "subject": {
+          "type": "varchar(255)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [
+        [
+          "issuer",
+          "subject"
+        ]
+      ],
+      "indexes": [
+        [
+          "user_id"
+        ]
+      ]
+    },
+    "revoked_tokens": {
+      "columns": {
+        "jti": {
+          "type": "varchar(64)",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "expires_at": {
+          "type": "timestamptz",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": []
+    },
+    "password_reset_tokens": {
+      "columns": {
+        "token_hash": {
+          "type": "varchar(64)",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "user_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": {
+            "table": "users",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "expires_at": {
+          "type": "timestamptz",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": [
+        [
+          "user_id"
+        ]
+      ]
+    },
+    "email_verification_tokens": {
+      "columns": {
+        "token_hash": {
+          "type": "varchar(64)",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "user_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": {
+            "table": "users",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "expires_at": {
+          "type": "timestamptz",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": [
+        [
+          "user_id"
+        ]
+      ]
+    },
+    "admin_codes": {
+      "columns": {
+        "code_hash": {
+          "type": "varchar(64)",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "user_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": {
+            "table": "users",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "expires_at": {
+          "type": "timestamptz",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "attempts": {
+          "type": "bigint",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": [
+        [
+          "user_id"
+        ]
+      ]
+    },
+    "two_factor": {
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "user_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": true,
+          "references": {
+            "table": "users",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "secret": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "pending_secret": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "pending_until": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "last_step": {
+          "type": "bigint",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "attempts": {
+          "type": "bigint",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "attempts_since": {
+          "type": "timestamptz",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": []
+    },
+    "recovery_codes": {
+      "columns": {
+        "code_hash": {
+          "type": "varchar(64)",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "user_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": {
+            "table": "users",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        }
+      },
+      "unique": [],
+      "indexes": [
+        [
+          "user_id"
+        ]
+      ]
+    },
+    "api_tokens": {
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "user_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": {
+            "table": "users",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "team_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": {
+            "table": "teams",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "name": {
+          "type": "varchar(100)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "token_hash": {
+          "type": "varchar(64)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": true,
+          "references": null
+        },
+        "hint": {
+          "type": "varchar(4)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "permissions": {
+          "type": "varchar(200)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "expires_at": {
+          "type": "timestamptz",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "last_used_at": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": [
+        [
+          "user_id"
+        ],
+        [
+          "team_id"
+        ]
+      ]
+    },
+    "notification_preferences": {
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "user_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": true,
+          "references": {
+            "table": "users",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "min_severity": {
+          "type": "varchar(10)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "always_kev": {
+          "type": "boolean",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "escalations": {
+          "type": "boolean",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "slack_webhook_url": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "teams_webhook_url": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "discord_webhook_url": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "telegram_bot_token": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "telegram_chat_id": {
+          "type": "varchar(64)",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": []
+    },
+    "team_notifications": {
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "team_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": true,
+          "references": {
+            "table": "teams",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "min_severity": {
+          "type": "varchar(10)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "always_kev": {
+          "type": "boolean",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "escalations": {
+          "type": "boolean",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "slack_webhook_url": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "teams_webhook_url": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "discord_webhook_url": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "telegram_bot_token": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "telegram_chat_id": {
+          "type": "varchar(64)",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": []
+    }
+  }
+}

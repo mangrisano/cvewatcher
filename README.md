@@ -161,13 +161,29 @@ To become the first one, with SMTP set up:
 1. put your address in `ADMIN_EMAILS` and restart;
 2. sign up, or sign in, with it: this alone gives no rights;
 3. choose _Become instance admin_ in the user menu, and enter your password and the
-   one-time code emailed to you.
+   one-time code emailed to you (it works once, for 10 minutes and 5 attempts);
+4. turn on [two-step sign-in](#two-step-sign-in): an admin has no rights without it.
 
-Adding or removing an admin asks for the same two things. A code works once, for 10
-minutes and 5 attempts, and is only in that email. Every change is emailed to every
-admin, and one is always left. If they are all locked out, put another address in
-`ADMIN_EMAILS`. Take an address out of it before removing that admin, or they can
+Adding or removing an admin asks for your password and a code from your
+authenticator app. Every change is emailed to every admin, and one is always left.
+If they are all locked out, put another address in `ADMIN_EMAILS`. Take an address out of it before removing that admin, or they can
 come back.
+
+<a id="two-step-sign-in"></a>
+**Two-step sign-in**: anyone can turn it on in the user menu, with an
+authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…). From
+then on, signing in takes a code from the app after the password, or after single
+sign-on. A code works once; after 5 wrong ones the account accepts none for 15
+minutes. Turning it on signs out every other session.
+
+- You get 10 recovery codes, each good for one sign-in without the phone. Keep them
+  elsewhere: they are shown once.
+- Resetting the password by email does **not** turn it off, so the mailbox alone
+  never opens the account. Without the phone and the recovery codes, nobody can.
+- The server encrypts the app's secret with `SECRETS_ENCRYPTION_KEY`, or with a key
+  made from `JWT_SECRET_KEY` if it is not set. If that changes, the apps stop
+  working and only recovery codes sign in.
+- API tokens are not affected.
 
 **What the server's log has**: starts, scans and errors, with internal ids. Never
 passwords, codes, tokens, or users' addresses, software and vulnerabilities. The
@@ -351,7 +367,7 @@ active findings of their teams.
 
 - `GET /auth/registration-status` - Check whether public sign-up is currently open (`open`), whether password reset by email is available (`password_reset`) and the single sign-on providers (`oidc`: a list of `{id, name, icon}`, empty when off)
 - `POST /auth/register` - Register new user (subject to registration gating and rate limiting)
-- `POST /auth/login` - User login (rate-limited per email+IP)
+- `POST /auth/login` - User login (rate-limited per email+IP). With two-step sign-in on it answers `428`: send it again with `second_factor`, a code from the app or a recovery code
 - `POST /auth/refresh` - Exchange a refresh token for a new access token **and a new refresh token** (the one sent is revoked: store the new one)
 - `POST /auth/logout` - Logout user (revokes access and refresh tokens)
 - `POST /auth/forgot-password` - Email a reset link to `email`; the answer is the same whether or not the account exists (3 per address and 10 per IP per hour)
@@ -483,6 +499,10 @@ the job worker, and with the account when it is deleted.
 - `GET /user` - Get the current user's profile, including `has_password` and `sso` (linked to a single sign-on provider)
 - `POST /user/delete` - Delete your account with its assets, findings and settings: `{"password": "..."}`, or `{"confirm_email": "..."}` for an account without a password (single sign-on). Wrong confirmations are rate-limited; the owner gets an email when SMTP is configured
 - `POST /user/password` - Change your password: `current_password` + `new_password`. Signs out every other session and returns a fresh token pair for this one; the owner gets an email when SMTP is configured. Wrong current passwords are rate-limited (5 per 15 minutes)
+- `GET /user/two-factor` - Whether two-step sign-in is on, and how many recovery codes are left
+- `POST /user/two-factor` - Start setting it up: `password`, plus `code` to replace the app in use. Returns `secret` and `qr`, good for 15 minutes
+- `POST /user/two-factor/confirm` - Turn it on with a `code` from the app. Returns the recovery codes and a fresh token pair; every other session is signed out
+- `POST /user/two-factor/recovery-codes`, `POST /user/two-factor/disable` - New recovery codes, or turn it off: `password` + `code`. Instance admins cannot turn it off
 - `GET /user/notifications` - Your alert settings (webhook URLs and bot tokens are never returned, only whether they are set)
 - `PUT /user/notifications` - Update them: `min_severity`, `always_kev`, `escalations`, `slack_webhook_url`, `teams_webhook_url`, `discord_webhook_url`, `telegram_bot_token` + `telegram_chat_id` (only the fields sent change; `""` removes a channel; each URL must be an HTTPS webhook of that service)
 - `POST /user/notifications/test` - Send a test alert to your channels (5 per hour)

@@ -12,6 +12,7 @@ dependencies = [
     "cryptography~=51.0.1",
     "cvss~=3.6",
     "packaging~=26.3",
+    "segno~=1.6",
 ]
 
 [dependency-groups]

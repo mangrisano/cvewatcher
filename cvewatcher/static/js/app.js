@@ -243,24 +243,63 @@
         return false;
     }
 
-    async function doLogin(email, password) {
-        const res = await fetch("/auth/login", {
+    // Ask the server for a session; with two-step sign-in on, it asks for a code.
+    async function openSession(url, body, failed, code) {
+        const res = await fetch(url, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, password }),
+            body: JSON.stringify({ ...body, ...(code ? { second_factor: code } : {}) }),
         });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 428) {
+            askCode((typed) => openSession(url, body, failed, typed));
+            return;
+        }
         if (!res.ok) {
-            const data = await res.json().catch(() => ({}));
-            const err = new Error(errorText(data, "Login failed"));
+            const err = new Error(errorText(data, failed));
             // 403 = right password, but the sign-up is still waiting for confirmation.
             err.unverified = res.status === 403;
             throw err;
         }
-        const data = await res.json();
         localStorage.setItem(TOKEN_KEY, data.access_token);
         localStorage.setItem(REFRESH_KEY, data.refresh_token);
-        localStorage.setItem(EMAIL_KEY, data.user ? data.user.email : email);
+        localStorage.setItem(EMAIL_KEY, data.user.email);
+        endCode();
         enterApp();
+    }
+
+    const doLogin = (email, password) => openSession("/auth/login", { email, password }, "Login failed");
+
+    // What to do with the code typed: holds the password only while it is asked.
+    let withCode = null;
+
+    function askCode(next) {
+        withCode = next;
+        $("codeForm").reset();
+        $("codeMsg").className = "hidden";
+        showAuthCard("codeForm");
+        $("codeInput").focus();
+    }
+
+    function endCode() {
+        if (!withCode) return;
+        withCode = null;
+        $("codeForm").reset();
+        $("loginPassword").value = "";
+        showAuthCard("loginForm");
+    }
+
+    async function submitCode(event) {
+        event.preventDefault();
+        $("codeSubmit").disabled = true;
+        try {
+            await withCode($("codeInput").value);
+        } catch (err) {
+            showCardMessage("codeMsg", err.message, false);
+            $("codeInput").select();
+        } finally {
+            $("codeSubmit").disabled = false;
+        }
     }
 
     async function submitAuth(event) {
@@ -375,21 +414,12 @@
             $("loginError").classList.remove("hidden");
             return true;
         }
-        const res = await fetch("/auth/oidc/exchange", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ code: match[2] }),
-        }).catch(() => null);
-        const data = res ? await res.json().catch(() => ({})) : {};
-        if (!res || !res.ok) {
-            $("loginError").textContent = errorText(data, "Sign-in failed.");
+        try {
+            await openSession("/auth/oidc/exchange", { code: match[2] }, "Sign-in failed.");
+        } catch (err) {
+            $("loginError").textContent = err.message;
             $("loginError").classList.remove("hidden");
-            return true;
         }
-        localStorage.setItem(TOKEN_KEY, data.access_token);
-        localStorage.setItem(REFRESH_KEY, data.refresh_token);
-        localStorage.setItem(EMAIL_KEY, data.user.email);
-        enterApp();
         return true;
     }
 
@@ -965,6 +995,7 @@
         $("claimAdminBtn").classList.toggle("hidden", !profile.may_become_admin);
         renderAdmin();
         saveShell();
+        hasTwoFactor = profile.two_factor === true;
         hasPassword = profile.has_password !== false;
         $("pwdBtn").classList.toggle("hidden", !hasPassword);
         $("deletePasswordField").classList.toggle("hidden", !hasPassword);
@@ -1136,6 +1167,10 @@
 
     // --- Administration ------------------------------------------------------
     async function loadAdmins() {
+        $("adminLocked").classList.toggle("hidden", hasTwoFactor);
+        $("adminCard").classList.toggle("hidden", !hasTwoFactor);
+        $("adminError").classList.add("hidden");
+        if (!hasTwoFactor) return;
         const res = await apiFetch("/admin/admins").catch(() => null);
         const data = res && res.ok ? await res.json().catch(() => null) : null;
         $("adminError").classList.toggle("hidden", Boolean(data));
@@ -1153,7 +1188,8 @@
             .join("");
     }
 
-    // Each change needs the password and a one-time code, emailed on opening.
+    // Each change needs the password and a code: of the authenticator app, or
+    // emailed on opening to who becomes an admin because the server names them.
     let adminChange = null;
 
     function openAdminChange(change) {
@@ -1174,7 +1210,11 @@
         $("adminPassword").required = hasPassword;
         $("adminModal").classList.remove("hidden");
         $(hasPassword ? "adminPassword" : "adminCode").focus();
-        sendAdminCode();
+        const emailed = action === "claim";
+        $("adminCodeLabel").textContent = emailed ? "Code from the email" : "Code from your authenticator app";
+        $("adminResend").classList.toggle("hidden", !emailed);
+        $("adminCodeHint").textContent = "";
+        if (emailed) sendAdminCode();
     }
 
     async function sendAdminCode() {
@@ -2765,6 +2805,9 @@
         "auth.password_changed": "Password changed",
         "auth.password_reset_requested": "Password reset requested",
         "auth.password_reset": "Password reset",
+        "auth.two_factor_enabled": "Two-step sign-in turned on",
+        "auth.two_factor_disabled": "Two-step sign-in turned off",
+        "auth.recovery_codes_replaced": "New recovery codes created",
         "auth.token_created": "API token created",
         "auth.token_revoked": "API token revoked",
     };
@@ -3150,6 +3193,119 @@
         }
     }
 
+    // --- Two-step sign-in ----------------------------------------------------
+    let hasTwoFactor = false;
+    // What the form does when sent: password, scan, codes, recovery, disable.
+    let tfStep = null;
+
+    const TF_STEPS = {
+        off: ["", ["tfPasswordField"], "Continue"],
+        on: ["", ["tfChoices"], ""],
+        setup: ["Confirm with your password and a code from the app you use now, or a recovery code.", ["tfPasswordField", "tfCodeField"], "Continue"],
+        scan: ["Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password\u2026), then enter the code it shows.", ["tfScan", "tfCodeField"], "Turn on"],
+        recovery: ["The recovery codes you have now will stop working.", ["tfPasswordField", "tfCodeField"], "Create new codes"],
+        disable: ["Your password alone will be enough to sign in.", ["tfPasswordField", "tfCodeField"], "Turn off"],
+        codes: ["Keep these recovery codes somewhere safe, not on this phone. Each one signs you in once without the app. They are not shown again.", ["tfCodes", "tfCopy"], "I saved them"],
+    };
+
+    function showTwoFactorStep(step, text) {
+        tfStep = step;
+        const [hint, shown, submit] = TF_STEPS[step];
+        ["tfChoices", "tfScan", "tfPasswordField", "tfCodeField", "tfCodes", "tfCopy"].forEach((id) =>
+            $(id).classList.toggle("hidden", !shown.includes(id))
+        );
+        $("tfPassword").required = shown.includes("tfPasswordField");
+        $("tfCode").required = shown.includes("tfCodeField");
+        $("tfText").textContent = text || hint;
+        $("tfSubmit").textContent = submit;
+        $("tfSubmit").classList.toggle("hidden", !submit);
+        $("tfForm").reset();
+        $("tfMsg").className = "hidden";
+        const first = shown.includes("tfPasswordField") ? "tfPassword" : shown.includes("tfCodeField") ? "tfCode" : null;
+        if (first) $(first).focus();
+    }
+
+    async function openTwoFactor() {
+        $("userMenu").classList.add("hidden");
+        const res = await apiFetch("/user/two-factor").catch(() => null);
+        if (!res || !res.ok) {
+            showToast("Could not load two-step sign-in.", { error: true });
+            return;
+        }
+        const status = await res.json();
+        $("tfModal").classList.remove("hidden");
+        $("tfDisable").classList.toggle("hidden", isAdmin);
+        if (status.enabled) {
+            const left = status.recovery_codes_left;
+            showTwoFactorStep("on", `It is on. You have ${left} recovery code${left === 1 ? "" : "s"} left.${isAdmin ? " Instance admins cannot turn it off." : ""}`);
+        } else if (hasPassword) {
+            showTwoFactorStep("off", "After your password, you will enter a code from an app on your phone: knowing your password, or reading your email, is no longer enough to get in. Start with your password.");
+        } else {
+            showTwoFactorStep("off", "Set a password first: sign out and choose Forgot password.");
+            $("tfPasswordField").classList.add("hidden");
+            $("tfSubmit").classList.add("hidden");
+        }
+    }
+
+    function closeTwoFactor() {
+        $("tfForm").reset();
+        $("tfQr").removeAttribute("src");
+        $("tfSecret").textContent = "";
+        $("tfCodes").textContent = "";
+        $("tfModal").classList.add("hidden");
+    }
+
+    function showRecoveryCodes(codes) {
+        $("tfCodes").textContent = codes.join("\n");
+        showTwoFactorStep("codes");
+    }
+
+    async function submitTwoFactor(event) {
+        event.preventDefault();
+        if (tfStep === "codes") {
+            closeTwoFactor();
+            return;
+        }
+        const code = $("tfCode").value;
+        const password = $("tfPassword").value;
+        const [url, body] = {
+            off: ["/user/two-factor", { password }],
+            setup: ["/user/two-factor", { password, code }],
+            scan: ["/user/two-factor/confirm", { code }],
+            recovery: ["/user/two-factor/recovery-codes", { password, code }],
+            disable: ["/user/two-factor/disable", { password, code }],
+        }[tfStep];
+        $("tfSubmit").disabled = true;
+        const res = await sendTeam("POST", url, body);
+        $("tfSubmit").disabled = false;
+        if (!res.ok) {
+            $("tfMsg").className = "alert--error";
+            $("tfMsg").textContent = res.error || "Could not change two-step sign-in.";
+            return;
+        }
+        if (tfStep === "off" || tfStep === "setup") {
+            $("tfQr").src = res.data.qr;
+            $("tfSecret").textContent = res.data.secret.replace(/(.{4})(?=.)/g, "$1 ");
+            showTwoFactorStep("scan");
+            return;
+        }
+        if (tfStep === "scan") {
+            // Every other session was signed out: keep this one on the new pair.
+            localStorage.setItem(TOKEN_KEY, res.data.access_token);
+            localStorage.setItem(REFRESH_KEY, res.data.refresh_token);
+            $("tfQr").removeAttribute("src");
+            $("tfSecret").textContent = "";
+        }
+        if (tfStep === "disable") {
+            closeTwoFactor();
+            showToast("Two-step sign-in is off.");
+        } else {
+            showRecoveryCodes(res.data.recovery_codes);
+        }
+        await loadProfile();
+        if (!$("section-admin").classList.contains("hidden")) loadAdmins();
+    }
+
     // --- Delete account ----------------------------------------------------
     function openDeleteAccount() {
         $("userMenu").classList.add("hidden");
@@ -3204,7 +3360,7 @@
     let resetToken = null;
 
     function showAuthCard(id) {
-        ["loginForm", "forgotForm", "resetForm", "teamChooser"].forEach((f) =>
+        ["loginForm", "codeForm", "forgotForm", "resetForm", "teamChooser"].forEach((f) =>
             $(f).classList.toggle("hidden", f !== id)
         );
     }
@@ -3351,6 +3507,7 @@
         teamModal: closeTeamModal,
         notifModal: closeNotifications,
         pwdModal: closePassword,
+        tfModal: closeTwoFactor,
         deleteModal: closeDeleteAccount,
         adminModal: closeAdminChange,
         signinsModal: closeSignins,
@@ -3570,6 +3727,23 @@
     on("adminResend", "click", (event) => {
         event.preventDefault();
         sendAdminCode();
+    });
+    on("codeForm", "submit", submitCode);
+    on("codeBack", "click", (event) => {
+        event.preventDefault();
+        endCode();
+    });
+    on("tfBtn", "click", openTwoFactor);
+    on("adminSetup", "click", openTwoFactor);
+    on("tfClose", "click", closeTwoFactor);
+    on("tfForm", "submit", submitTwoFactor);
+    on("tfChoices", "click", (event) => {
+        const button = event.target.closest("[data-tf]");
+        if (button) showTwoFactorStep(button.dataset.tf);
+    });
+    on("tfCopy", "click", async () => {
+        await navigator.clipboard.writeText($("tfCodes").textContent);
+        showToast("Recovery codes copied.");
     });
     on("adminClose", "click", closeAdminChange);
     on("adminCancel", "click", closeAdminChange);

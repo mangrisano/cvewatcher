@@ -1,9 +1,12 @@
 """Who runs the instance. It is not a role in a team, and opens none.
 
-Nobody becomes an admin without a one-time code emailed to an admin, or to an
-address that the server's settings name (ADMIN_EMAILS). Being named there is not
-enough: whoever signs up first with the address would be one. The code is only
-in that email, never in the log.
+There are two ways to become one: another admin, who confirms with the password
+and the authenticator app; or being named by the server's settings (ADMIN_EMAILS)
+and proving it with a one-time code emailed there. Being named is not enough:
+whoever signs up first with the address would be one. The code is only in that
+email, never in the log.
+
+The rights work only with two-step sign-in on (``security``).
 """
 
 import hashlib

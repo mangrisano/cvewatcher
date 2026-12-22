@@ -5,7 +5,7 @@ from uuid import UUID
 from hinoki import Caller, RouteGroup, db, http
 
 from cvewatcher.api.common import client_ip, http_error, too_many
-from cvewatcher.api.confirm import confirm_password
+from cvewatcher.api.confirm import confirm_password, confirm_second_factor
 from cvewatcher.apps.accounts import emails
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.schemas import (
@@ -17,7 +17,6 @@ from cvewatcher.schemas import (
 )
 from cvewatcher.security import admin, signed_in
 from cvewatcher.services import admins, audit
-from cvewatcher.services.notifications import email_available
 from cvewatcher.utils.ratelimit import InMemoryRateLimiter
 
 instance = RouteGroup(tags=("Administration",), access=admin)
@@ -41,11 +40,6 @@ async def _check_password(account: User, body: AdminConfirmation) -> None:
     """Accounts that only use single sign-on have none: the code is enough."""
     if account.password_hash is not None:
         await confirm_password(account, body.password or "")
-
-
-async def _check_code(account: User, body: AdminConfirmation) -> None:
-    if not await admins.spend_code(account, body.code):
-        raise http_error(400, "Wrong or expired code: ask for a new one")
 
 
 async def _change(account: User, *, admin: bool, by: User, ip: str) -> None:
@@ -74,12 +68,10 @@ async def _still_admin(caller: User) -> list[User]:
 
 @claim.post("/user/admin/code", atomic=db.NoTransaction("sends in its own"))
 async def send_code(caller: Caller[User]) -> Message:
-    """Email the caller the one-time code that confirms a change of admins."""
+    """Email the one-time code to become an admin, if the settings name the caller."""
     account = caller.user
-    if not (admins.is_admin(account) or admins.may_become_admin(account)):
+    if not admins.may_become_admin(account):
         raise http_error(403, "This account cannot administer the instance")
-    if not email_available():
-        raise http_error(503, "Email is not set up on this server: no code can be sent")
     key = str(account.id)
     if retry_after := code_rate_limiter.retry_after(key):
         raise too_many("Too many codes asked for. Try again later.", retry_after)
@@ -92,12 +84,16 @@ async def send_code(caller: Caller[User]) -> Message:
 async def become_admin(
     request: http.Request, body: AdminConfirmation, caller: Caller[User]
 ) -> Message:
-    """Become an instance admin, if the server's settings name your address."""
+    """Become an instance admin, if the server's settings name your address.
+
+    As for every admin, the rights start once two-step sign-in is on.
+    """
     account = caller.user
     if not admins.may_become_admin(account):
         raise http_error(403, "This account cannot administer the instance")
     await _check_password(account, body)
-    await _check_code(account, body)
+    if not await admins.spend_code(account, body.code):
+        raise http_error(400, "Wrong or expired code: ask for a new one")
     async with db.atomic():
         await _change(account, admin=True, by=account, ip=client_ip(request))
     return Message(message="You are now an instance admin")
@@ -119,7 +115,7 @@ async def add_admin(
     account = await User.aget_or_none(email=body.email.strip().lower())
     if account is None or not account.email_verified:
         raise http_error(404, "No account with this address, or not confirmed yet")
-    await _check_code(caller.user, body)
+    await confirm_second_factor(caller.user, body.code)
     async with db.atomic():
         current = await _still_admin(caller.user)
         if account.id not in {user.id for user in current}:
@@ -136,7 +132,7 @@ async def remove_admin(
 ) -> AdminList:
     """Take the role away; every admin is told by email. One must always be left."""
     await _check_password(caller.user, body)
-    await _check_code(caller.user, body)
+    await confirm_second_factor(caller.user, body.code)
     async with db.atomic():
         current = await _still_admin(caller.user)
         account = next((user for user in current if user.id == user_id), None)

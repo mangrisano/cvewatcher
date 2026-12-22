@@ -1,8 +1,9 @@
 """Sign-up, sign-in, token refresh and emailed account links."""
 
-from hinoki import Caller, Public, RouteGroup, db, http
+from hinoki import Caller, Public, RouteGroup, db, errors, http
 
 from cvewatcher.api.common import client_ip, http_error, optional_body, too_many
+from cvewatcher.api.confirm import check_sign_in_factor
 from cvewatcher.api.oidc import public_providers
 from cvewatcher.api.teams import join_team
 from cvewatcher.apps.accounts import emails
@@ -220,13 +221,30 @@ async def login_user(request: http.Request, user: UserLoginRequest) -> LoginResp
             403, "Confirm your email address first: check your inbox for the link."
         )
 
+    try:
+        second = await check_sign_in_factor(db_user, user.second_factor)
+    except errors.APIError as e:
+        if e.status == 401:
+            await audit.record(
+                audit.Action.LOGIN_FAILED,
+                db_user.email,
+                actor=audit.Actor.ANONYMOUS,
+                ip=ip,
+                details={"second_factor": "wrong"},
+            )
+        raise
+
     # 2.x PBKDF2 hashes (and weaker Argon2id ones) are replaced on sign-in.
     async with db.atomic():
         if password_needs_rehash(db_user.password_hash):
             db_user.password_hash = await hash_password(user.password)
             await db_user.asave()
         await audit.record(
-            audit.Action.LOGIN, db_user.email, ip=ip, details={"method": "password"}
+            audit.Action.LOGIN,
+            db_user.email,
+            ip=ip,
+            details={"method": "password"}
+            | ({"second_factor": second} if second else {}),
         )
 
     return LoginResponse(

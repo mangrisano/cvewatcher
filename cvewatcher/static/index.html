@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=2">
-    <link rel="stylesheet" href="/static/css/app.css?v=45">
+    <link rel="stylesheet" href="/static/css/app.css?v=46">
 </head>
 
 <body>
@@ -39,6 +39,19 @@
                 <span id="authToggleText">Don't have an account?</span>
                 <a href="#" id="authToggleLink">Create one</a>
             </p>
+        </form>
+
+        <form id="codeForm" class="login-card hidden">
+            <img class="login-logo" src="/static/logo.svg" alt="CVE Watcher" width="300">
+            <p class="muted auth-subtitle">Enter the code from your authenticator app</p>
+            <div id="codeMsg" class="hidden"></div>
+            <label>Code
+                <input id="codeInput" type="text" maxlength="40" autocomplete="one-time-code" autocapitalize="off"
+                    spellcheck="false" required>
+            </label>
+            <p class="hint">Without your phone, enter one of your recovery codes.</p>
+            <button id="codeSubmit" class="btn btn--primary btn--block" type="submit">Continue</button>
+            <p class="auth-toggle muted"><a href="#" id="codeBack">Back to sign in</a></p>
         </form>
 
         <form id="forgotForm" class="login-card hidden">
@@ -245,6 +258,14 @@
                                 <path d="M12 7v5l3 2" />
                             </svg>
                             Recent sign-ins
+                        </button>
+                        <button type="button" class="menu-item" id="tfBtn">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="7" y="2" width="10" height="20" rx="2" />
+                                <path d="M11 18h2" />
+                            </svg>
+                            Two-step sign-in
                         </button>
                         <button type="button" class="menu-item" id="pwdBtn">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
@@ -577,7 +598,13 @@
                         <span>Could not load the instance admins.</span>
                         <button type="button" id="adminRetry" class="btn btn--sm">Try again</button>
                     </div>
-                    <div class="card">
+                    <div id="adminLocked" class="card hidden">
+                        <h2 class="card__title">Turn on two-step sign-in</h2>
+                        <p class="card__hint">Instance admins need it: without it, whoever gets into your mailbox could
+                            become you. Your rights start as soon as it is on.</p>
+                        <button type="button" id="adminSetup" class="btn btn--primary">Set it up</button>
+                    </div>
+                    <div id="adminCard" class="card">
                         <h2 class="card__title">Instance admins</h2>
                         <p class="card__hint">They choose the other admins and import recent CVEs. They do not see who
                             else uses CVE Watcher, nor open teams they do not belong to.</p>
@@ -729,6 +756,41 @@
             </div>
         </div>
 
+        <div id="tfModal" class="modal-overlay hidden">
+            <div class="modal">
+                <div class="modal__head">
+                    <span class="modal__title">Two-step sign-in</span>
+                    <button id="tfClose" class="modal__close" aria-label="Close">&times;</button>
+                </div>
+                <form id="tfForm" class="form">
+                    <p id="tfText" class="hint"></p>
+                    <div id="tfChoices" class="form__actions tf-choices">
+                        <button type="button" class="btn" data-tf="recovery">New recovery codes</button>
+                        <button type="button" class="btn" data-tf="setup">Change phone</button>
+                        <button type="button" class="btn btn--danger" data-tf="disable" id="tfDisable">Turn off</button>
+                    </div>
+                    <div id="tfScan" class="tf-scan">
+                        <img id="tfQr" alt="QR code for the authenticator app" width="200" height="200">
+                        <p class="hint">Can't scan it? Type this key in the app:</p>
+                        <code id="tfSecret"></code>
+                    </div>
+                    <label id="tfPasswordField">Your password
+                        <input id="tfPassword" type="password" autocomplete="current-password">
+                    </label>
+                    <label id="tfCodeField">Code from the app
+                        <input id="tfCode" type="text" maxlength="40" autocomplete="one-time-code" autocapitalize="off"
+                            spellcheck="false">
+                    </label>
+                    <pre id="tfCodes" class="tf-codes"></pre>
+                    <div id="tfMsg" class="hidden"></div>
+                    <div class="form__actions">
+                        <button type="button" id="tfCopy" class="btn">Copy</button>
+                        <button type="submit" id="tfSubmit" class="btn btn--primary"></button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <div id="tokensModal" class="modal-overlay hidden">
             <div class="modal modal--wide">
                 <div class="modal__head">
@@ -827,8 +889,8 @@
                     <label id="adminPasswordField">Your password
                         <input id="adminPassword" type="password" autocomplete="current-password">
                     </label>
-                    <label>Code from the email
-                        <input id="adminCode" type="text" inputmode="numeric" maxlength="20"
+                    <label><span id="adminCodeLabel"></span>
+                        <input id="adminCode" type="text" maxlength="40"
                             autocomplete="one-time-code" required>
                         <span id="adminCodeHint" class="hint"></span>
                     </label>
@@ -921,7 +983,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=58"></script>
+    <script src="/static/js/app.js?v=59"></script>
 </body>
 
 </html>
