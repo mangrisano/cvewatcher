@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797960401602,
+  "lastUpdate": 1797960883643,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -3015,6 +3015,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000019124421913179825",
             "extra": "mean: 21.89382079558492 usec\nrounds: 17321"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "872022ca5bb8e74774b8d2a835178a02a9387567",
+          "message": "fix: update the dashboard when a new asset's scan ends\n\nThe overview, opened while the scan was still running, kept the old numbers\nuntil the next visit. Pages now say that a scan is under way and reload by\nthemselves when it ends.",
+          "timestamp": "2026-12-22T18:34:21+01:00",
+          "tree_id": "344aa0e455befdf39e7bd8fd09de70f2d0d78363",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/872022ca5bb8e74774b8d2a835178a02a9387567"
+        },
+        "date": 1797960883114,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 142654.67641615606,
+            "unit": "iter/sec",
+            "range": "stddev: 9.889022242602178e-7",
+            "extra": "mean: 7.009934936046352 usec\nrounds: 41513"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 91830.2305055389,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000003376966246730846",
+            "extra": "mean: 10.889660131471446 usec\nrounds: 25860"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 33285.20433342264,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000025105208748631813",
+            "extra": "mean: 30.04337873317097 usec\nrounds: 18818"
           }
         ]
       }
