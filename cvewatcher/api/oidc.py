@@ -182,6 +182,6 @@ async def oidc_exchange(
         )
     return LoginResponse(
         message="Login successful",
-        **issue_tokens(user),
+        **issue_tokens(user, signed_in_now=True),
         user=UserSummary(id=user.id, username=user.username, email=user.email),
     )

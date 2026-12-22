@@ -30,7 +30,7 @@ from cvewatcher.security import (
     hash_password,
     issue_tokens,
     password_needs_rehash,
-    signed_in,
+    setting_up,
     spend_password_check,
     token_expiry,
     token_matches_session,
@@ -249,7 +249,7 @@ async def login_user(request: http.Request, user: UserLoginRequest) -> LoginResp
 
     return LoginResponse(
         message="Login successful",
-        **issue_tokens(db_user),
+        **issue_tokens(db_user, signed_in_now=True),
         user=UserSummary(id=db_user.id, username=db_user.username, email=db_user.email),
     )
 
@@ -278,7 +278,7 @@ async def refresh_access_token(body: RefreshTokenRequest) -> TokenPair:
     return TokenPair(**issue_tokens(db_user))
 
 
-@auth.post("/auth/logout", access=signed_in, atomic=True)
+@auth.post("/auth/logout", access=setting_up, atomic=True)
 async def logout_user(request: http.Request, caller: Caller[User]) -> Message:
     # The body is optional (an access token alone signs out), and Hinoki has no
     # optional body parameter: read it by hand.

@@ -43,6 +43,7 @@ class Action(StrEnum):
     PASSWORD_RESET = "auth.password_reset"
     TWO_FACTOR_ENABLED = "auth.two_factor_enabled"
     TWO_FACTOR_DISABLED = "auth.two_factor_disabled"
+    TWO_FACTOR_RESET = "auth.two_factor_reset"
     RECOVERY_CODES_REPLACED = "auth.recovery_codes_replaced"
     TOKEN_CREATED = "auth.token_created"
     TOKEN_REVOKED = "auth.token_revoked"

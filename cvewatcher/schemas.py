@@ -228,6 +228,8 @@ class UserProfile(Schema):
     may_become_admin: bool
     # An instance admin has no rights as such until this is on.
     two_factor: bool
+    # The server refuses nearly everything else until it is.
+    two_factor_required: bool
 
 
 class TwoFactorStatus(Schema):
@@ -236,7 +238,8 @@ class TwoFactorStatus(Schema):
 
 
 class TwoFactorSetupRequest(fastapi.Schema):
-    password: Password
+    # Only accounts that use single sign-on alone have none.
+    password: Password | None = None
     # Of the app being replaced, if there is one.
     code: SecondFactor | None = None
 
@@ -251,7 +254,7 @@ class TwoFactorConfirm(fastapi.Schema):
 
 
 class TwoFactorProof(fastapi.Schema):
-    password: Password
+    password: Password | None = None
     code: SecondFactor
 
 
@@ -299,6 +302,10 @@ class AdminConfirmation(fastapi.Schema):
     # and the caller's password if they have one.
     code: Annotated[str, Field(min_length=1, max_length=40)]
     password: Password | None = None
+
+
+class TwoFactorReset(AdminConfirmation):
+    email: EmailAddress
 
 
 class AdminGrant(AdminConfirmation):

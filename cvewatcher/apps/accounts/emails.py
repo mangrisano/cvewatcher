@@ -181,6 +181,18 @@ async def send_two_factor_notice(email: str, *, enabled: bool) -> None:
     )
 
 
+async def send_two_factor_reset_notice(email: str) -> None:
+    await _enqueue(
+        email,
+        "[CVE Watcher] Two-step sign-in was reset",
+        f"An admin of the server turned off two-step sign-in for {email}, as asked "
+        "by who lost their phone. You are signed out everywhere: sign in with your "
+        "password and set it up again.\n\nIf you did not ask for it, do that now, "
+        "change your password, and tell whoever runs the server.",
+        f"two-factor-reset:{secrets.token_hex(16)}",
+    )
+
+
 async def send_admin_code(email: str, code: str, *, minutes: int) -> None:
     await _enqueue(
         email,

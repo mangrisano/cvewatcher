@@ -23,6 +23,12 @@ async def confirm_password(account: User, password: str) -> None:
     password_rate_limiter.reset(key)
 
 
+async def confirm_any_password(account: User, password: str | None) -> None:
+    """As :func:`confirm_password`; accounts of single sign-on alone have none."""
+    if account.password_hash is not None:
+        await confirm_password(account, password or "")
+
+
 async def spend_second_factor(account: User, code: str) -> str | None:
     """``twofactor.spend``, answering 429 once there were too many attempts."""
     try:

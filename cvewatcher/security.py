@@ -116,8 +116,17 @@ class _Signed[T](JWTAuth[T]):
         pass
 
 
+# The dashboard knows it by this text.
+TWO_FACTOR_REQUIRED = "Turn on two-step sign-in first"
+
+
 class UserTokens(_Signed[User]):
-    """``Authorization: Bearer`` access tokens; the caller is the ``User`` row."""
+    """``Authorization: Bearer`` access tokens; the caller is the ``User`` row.
+
+    With REQUIRE_TWO_FACTOR, refused until the user has set it up.
+    """
+
+    before_two_factor = False
 
     async def resolve_claims(self, claims: dict[str, Any]) -> Caller[User] | None:
         # Tokens issued before the "type" claim existed are access tokens.
@@ -133,10 +142,21 @@ class UserTokens(_Signed[User]):
         # A deleted account, or sessions invalidated by a password change/reset.
         if user is None or not token_matches_session(claims, user):
             raise Unauthorized("Session expired, please sign in again")
-        # An admin without the second step is one password away from anybody.
-        is_admin = admins.is_admin(user) and await twofactor.enabled(user)
+        required = get_settings().require_two_factor and not self.before_two_factor
+        is_admin = admins.is_admin(user)
+        if (required or is_admin) and not await twofactor.enabled(user):
+            if required:
+                raise Forbidden(TWO_FACTOR_REQUIRED)
+            # One password away from anybody: no rights yet.
+            is_admin = False
         permissions = [Permission.ADMIN] if is_admin else []
         return Caller(subject, user, permissions, claims)
+
+
+class SetupTokens(UserTokens):
+    """For the few actions that lead to two-step sign-in, or out of the account."""
+
+    before_two_factor = True
 
 
 class DataTokens(UserTokens):
@@ -198,11 +218,14 @@ class _PurposeTokens(_Signed[dict[str, Any]]):
 
 
 user_tokens = UserTokens()
+setup_tokens = SetupTokens()
 data_tokens = DataTokens()
 _purpose_tokens = _PurposeTokens()
 
 # Every private action names one of these.
 signed_in = Access(auth=user_tokens)
+# As signed_in, and before two-step sign-in is on where it is required.
+setting_up = Access(auth=setup_tokens)
 can_read = Access(auth=data_tokens, permissions=[Permission.READ])
 can_check = Access(auth=data_tokens, permissions=[Permission.CHECK])
 can_triage = Access(auth=data_tokens, permissions=[Permission.TRIAGE])
@@ -215,8 +238,11 @@ def _jti() -> str:
     return uuid.uuid4().hex
 
 
-def issue_tokens(user: User) -> dict[str, Any]:
-    """A fresh access/refresh pair bound to the user's current session version."""
+def issue_tokens(user: User, *, signed_in_now: bool = False) -> dict[str, Any]:
+    """A fresh access/refresh pair bound to the user's current session version.
+
+    ``signed_in_now`` marks the access token of a sign-in, not of a refresh.
+    """
     settings = get_settings()
     # Tokens carry the stored email: assets are owned by that exact string.
     claims = {"sub": user.email, "ver": user.session_version or 0}
@@ -224,7 +250,8 @@ def issue_tokens(user: User) -> dict[str, Any]:
     refresh_seconds = settings.jwt_refresh_token_expire_days * 86400
     return {
         "access_token": user_tokens.issue(
-            {**claims, "jti": _jti(), "type": "access"}, ttl=access_seconds
+            {**claims, "jti": _jti(), "type": "access", "new": signed_in_now},
+            ttl=access_seconds,
         ),
         "refresh_token": user_tokens.issue(
             {**claims, "jti": _jti(), "type": "refresh"}, ttl=refresh_seconds

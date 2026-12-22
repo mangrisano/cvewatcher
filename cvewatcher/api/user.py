@@ -13,6 +13,7 @@ from cvewatcher.apps.accounts.models import (
     UserIdentity,
 )
 from cvewatcher.apps.inventory.models import Asset
+from cvewatcher.config import get_settings
 from cvewatcher.schemas import (
     DeleteAccountRequest,
     LastTeam,
@@ -27,6 +28,7 @@ from cvewatcher.schemas import (
 from cvewatcher.security import (
     hash_password,
     issue_tokens,
+    setting_up,
     signed_in,
 )
 from cvewatcher.services import admins, audit, teams, twofactor
@@ -40,7 +42,7 @@ async def _preferences_row(account: User) -> NotificationPreference | None:
     return await NotificationPreference.aget_or_none(user_id=account.id)
 
 
-@user.get("/user")
+@user.get("/user", access=setting_up)
 async def get_user_profile(caller: Caller[User]) -> UserProfile:
     account = caller.user
     return UserProfile(
@@ -53,6 +55,7 @@ async def get_user_profile(caller: Caller[User]) -> UserProfile:
         admin=admins.is_admin(account),
         may_become_admin=admins.may_become_admin(account),
         two_factor=await twofactor.enabled(account),
+        two_factor_required=get_settings().require_two_factor,
     )
 
 
@@ -87,7 +90,7 @@ async def change_password(
 
 # 2.x answered DELETE /user with this body. Hinoki never reads the body of a
 # DELETE, so the confirmation could not arrive: 3.0 moved the action to POST.
-@user.post("/user/delete", atomic=True)
+@user.post("/user/delete", access=setting_up, atomic=True)
 async def delete_account(body: DeleteAccountRequest, caller: Caller[User]) -> Message:
     account = caller.user
     email = account.email

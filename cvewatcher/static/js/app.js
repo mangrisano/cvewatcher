@@ -211,6 +211,11 @@
             const { detail } = await res.clone().json().catch(() => ({}));
             if (detail === "Team not found") leaveView(`You are no longer in the team "${team.name}".`);
         }
+        if (res.status === 403) {
+            const { detail } = await res.clone().json().catch(() => ({}));
+            // Required since this page was opened: enterApp asks for it.
+            if (detail === "Turn on two-step sign-in first") location.reload();
+        }
         if (stale()) return stale();
         return res;
     }
@@ -478,8 +483,15 @@
         // As it was before a reload, until the server answers: nothing moves.
         restoreShell();
         $("teamMenuBtn").disabled = true;
-        // First of all: which team, and what its role allows.
-        await Promise.all([loadTeams(), loadProfile()]);
+        // First of all: may they go on, which team, and what its role allows.
+        await loadProfile();
+        if (mustSetUp) {
+            $("appView").classList.add("hidden");
+            $("loginView").classList.remove("hidden");
+            showAuthCard("setupCard");
+            return;
+        }
+        await loadTeams();
         $("teamMenuBtn").disabled = false;
         await joinInvited();
         // Signed out meanwhile: the session had expired.
@@ -996,6 +1008,8 @@
         renderAdmin();
         saveShell();
         hasTwoFactor = profile.two_factor === true;
+        twoFactorRequired = profile.two_factor_required === true;
+        mustSetUp = twoFactorRequired && !hasTwoFactor;
         hasPassword = profile.has_password !== false;
         $("pwdBtn").classList.toggle("hidden", !hasPassword);
         $("deletePasswordField").classList.toggle("hidden", !hasPassword);
@@ -1197,6 +1211,7 @@
     async function loadAdmins() {
         $("adminLocked").classList.toggle("hidden", hasTwoFactor);
         $("adminCard").classList.toggle("hidden", !hasTwoFactor);
+        $("resetCard").classList.toggle("hidden", !hasTwoFactor);
         $("adminError").classList.add("hidden");
         $("statusCard").classList.add("hidden");
         if (!hasTwoFactor) return;
@@ -1226,14 +1241,15 @@
         const { action, email } = change;
         $("adminForm").reset();
         $("adminMsg").className = "hidden";
-        $("adminTitle").textContent = { claim: "Become instance admin", add: "Add an instance admin", remove: "Remove an instance admin" }[action];
-        $("adminSubmit").textContent = { claim: "Become admin", add: "Add admin", remove: "Remove admin" }[action];
+        $("adminTitle").textContent = { claim: "Become instance admin", add: "Add an instance admin", remove: "Remove an instance admin", reset: "Reset two-step sign-in" }[action];
+        $("adminSubmit").textContent = { claim: "Become admin", add: "Add admin", remove: "Remove admin", reset: "Reset" }[action];
         $("adminText").textContent = {
             claim: "Whoever runs this server named your address as an instance admin. Confirm that it is yours.",
             add: `${email} will choose the other admins, you included. First check with them that this account is theirs.`,
             remove: isMe(email)
                 ? "You stop being an instance admin."
                 : `${email} will no longer be an instance admin.`,
+            reset: `${email} will be signed out everywhere, and will sign in with the password alone until they set it up again. They are told by email.`,
         }[action];
         $("adminPasswordField").classList.toggle("hidden", !hasPassword);
         $("adminPassword").required = hasPassword;
@@ -1266,12 +1282,13 @@
             claim: "/user/admin",
             add: "/admin/admins",
             remove: `/admin/admins/${encodeURIComponent(account)}/remove`,
+            reset: "/admin/two-factor/reset",
         }[action];
         $("adminSubmit").disabled = true;
         const res = await sendTeam("POST", url, {
             code: $("adminCode").value,
             ...(hasPassword ? { password: $("adminPassword").value } : {}),
-            ...(action === "add" ? { email } : {}),
+            ...(action === "add" || action === "reset" ? { email } : {}),
         });
         $("adminSubmit").disabled = false;
         if (!res.ok) {
@@ -1281,6 +1298,11 @@
         }
         closeAdminChange();
         $("adminAdd").reset();
+        $("resetAdd").reset();
+        if (action === "reset") {
+            showToast(`${res.data.message}.`);
+            return;
+        }
         showToast(
             action === "claim"
                 ? "You are now an instance admin."
@@ -2836,6 +2858,7 @@
         "auth.password_reset": "Password reset",
         "auth.two_factor_enabled": "Two-step sign-in turned on",
         "auth.two_factor_disabled": "Two-step sign-in turned off",
+        "auth.two_factor_reset": "Two-step sign-in reset by an instance admin",
         "auth.recovery_codes_replaced": "New recovery codes created",
         "auth.token_created": "API token created",
         "auth.token_revoked": "API token revoked",
@@ -3224,6 +3247,9 @@
 
     // --- Two-step sign-in ----------------------------------------------------
     let hasTwoFactor = false;
+    let twoFactorRequired = false;
+    // Until it is on, the server refuses everything else.
+    let mustSetUp = false;
     // What the form does when sent: password, scan, codes, recovery, disable.
     let tfStep = null;
 
@@ -3239,7 +3265,9 @@
 
     function showTwoFactorStep(step, text) {
         tfStep = step;
-        const [hint, shown, submit] = TF_STEPS[step];
+        const [hint, fields, submit] = TF_STEPS[step];
+        // Accounts that only use single sign-on have no password.
+        const shown = fields.filter((id) => id !== "tfPasswordField" || hasPassword);
         ["tfChoices", "tfScan", "tfPasswordField", "tfCodeField", "tfCodes", "tfCopy"].forEach((id) =>
             $(id).classList.toggle("hidden", !shown.includes(id))
         );
@@ -3263,16 +3291,12 @@
         }
         const status = await res.json();
         $("tfModal").classList.remove("hidden");
-        $("tfDisable").classList.toggle("hidden", isAdmin);
+        $("tfDisable").classList.toggle("hidden", isAdmin || twoFactorRequired);
         if (status.enabled) {
             const left = status.recovery_codes_left;
-            showTwoFactorStep("on", `It is on. You have ${left} recovery code${left === 1 ? "" : "s"} left.${isAdmin ? " Instance admins cannot turn it off." : ""}`);
-        } else if (hasPassword) {
-            showTwoFactorStep("off", "After your password, you will enter a code from an app on your phone: knowing your password, or reading your email, is no longer enough to get in. Start with your password.");
+            showTwoFactorStep("on", `It is on. You have ${left} recovery code${left === 1 ? "" : "s"} left.${twoFactorRequired ? " This server requires it." : isAdmin ? " Instance admins cannot turn it off." : ""}`);
         } else {
-            showTwoFactorStep("off", "Set a password first: sign out and choose Forgot password.");
-            $("tfPasswordField").classList.add("hidden");
-            $("tfSubmit").classList.add("hidden");
+            showTwoFactorStep("off", "After your password, you will enter a code from an app on your phone: knowing your password, or reading your email, is no longer enough to get in." + (hasPassword ? " Start with your password." : ""));
         }
     }
 
@@ -3282,6 +3306,10 @@
         $("tfSecret").textContent = "";
         $("tfCodes").textContent = "";
         $("tfModal").classList.add("hidden");
+        if (hasTwoFactor && !$("setupCard").classList.contains("hidden")) {
+            showAuthCard("loginForm");
+            enterApp();
+        }
     }
 
     function showRecoveryCodes(codes) {
@@ -3296,7 +3324,7 @@
             return;
         }
         const code = $("tfCode").value;
-        const password = $("tfPassword").value;
+        const password = hasPassword ? $("tfPassword").value : null;
         const [url, body] = {
             off: ["/user/two-factor", { password }],
             setup: ["/user/two-factor", { password, code }],
@@ -3389,7 +3417,7 @@
     let resetToken = null;
 
     function showAuthCard(id) {
-        ["loginForm", "codeForm", "forgotForm", "resetForm", "teamChooser"].forEach((f) =>
+        ["loginForm", "codeForm", "setupCard", "forgotForm", "resetForm", "teamChooser"].forEach((f) =>
             $(f).classList.toggle("hidden", f !== id)
         );
     }
@@ -3745,6 +3773,15 @@
     on("resendVerifyLink", "click", resendVerification);
     on("deleteAccountBtn", "click", openDeleteAccount);
     on("deleteClose", "click", closeDeleteAccount);
+    on("setupStart", "click", openTwoFactor);
+    on("setupLogout", "click", (event) => {
+        event.preventDefault();
+        logout();
+    });
+    on("resetAdd", "submit", (event) => {
+        event.preventDefault();
+        openAdminChange({ action: "reset", email: $("resetEmail").value.trim() });
+    });
     on("adminAdd", "submit", (event) => {
         event.preventDefault();
         openAdminChange({ action: "add", email: $("adminAddEmail").value.trim().toLowerCase() });

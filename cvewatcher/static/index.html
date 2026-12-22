@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=2">
-    <link rel="stylesheet" href="/static/css/app.css?v=47">
+    <link rel="stylesheet" href="/static/css/app.css?v=48">
 </head>
 
 <body>
@@ -54,6 +54,15 @@
             <p class="auth-toggle muted"><a href="#" id="codeBack">Back to sign in</a></p>
         </form>
 
+        <div id="setupCard" class="login-card hidden">
+            <img class="login-logo" src="/static/logo.svg" alt="CVE Watcher" width="300">
+            <p class="muted auth-subtitle">One more step to protect your account</p>
+            <p>This server requires two-step sign-in: after your password, a code from an app on your phone.
+                It takes a minute, once.</p>
+            <button type="button" id="setupStart" class="btn btn--primary btn--block">Set it up</button>
+            <p class="auth-toggle muted"><a href="#" id="setupLogout">Sign out</a></p>
+        </div>
+
         <form id="forgotForm" class="login-card hidden">
             <img class="login-logo" src="/static/logo.svg" alt="CVE Watcher" width="300">
             <p class="muted auth-subtitle">Enter your email and we'll send you a link to
@@ -93,6 +102,41 @@
     </div>
 
     <!-- App shell -->
+        <div id="tfModal" class="modal-overlay hidden">
+            <div class="modal">
+                <div class="modal__head">
+                    <span class="modal__title">Two-step sign-in</span>
+                    <button id="tfClose" class="modal__close" aria-label="Close">&times;</button>
+                </div>
+                <form id="tfForm" class="form">
+                    <p id="tfText" class="hint"></p>
+                    <div id="tfChoices" class="form__actions tf-choices">
+                        <button type="button" class="btn" data-tf="recovery">New recovery codes</button>
+                        <button type="button" class="btn" data-tf="setup">Change phone</button>
+                        <button type="button" class="btn btn--danger" data-tf="disable" id="tfDisable">Turn off</button>
+                    </div>
+                    <div id="tfScan" class="tf-scan">
+                        <img id="tfQr" alt="QR code for the authenticator app" width="200" height="200">
+                        <p class="hint">Can't scan it? Type this key in the app:</p>
+                        <code id="tfSecret"></code>
+                    </div>
+                    <label id="tfPasswordField">Your password
+                        <input id="tfPassword" type="password" autocomplete="current-password">
+                    </label>
+                    <label id="tfCodeField">Code from the app
+                        <input id="tfCode" type="text" maxlength="40" autocomplete="one-time-code" autocapitalize="off"
+                            spellcheck="false">
+                    </label>
+                    <pre id="tfCodes" class="tf-codes"></pre>
+                    <div id="tfMsg" class="hidden"></div>
+                    <div class="form__actions">
+                        <button type="button" id="tfCopy" class="btn">Copy</button>
+                        <button type="submit" id="tfSubmit" class="btn btn--primary"></button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
     <div id="appView" class="app hidden">
         <aside class="sidebar" id="sidebar" aria-label="Main navigation">
             <span class="logo">
@@ -620,6 +664,16 @@
                             <button type="submit" class="btn btn--primary">Add admin</button>
                         </form>
                     </div>
+                    <div id="resetCard" class="card">
+                        <h2 class="card__title">Someone lost their phone</h2>
+                        <p class="card__hint">Without recovery codes too, they cannot sign in. Make sure it is really
+                            them, by voice or in person: this turns off their two-step sign-in.</p>
+                        <form id="resetAdd" class="invite-form">
+                            <input id="resetEmail" type="email" maxlength="100" autocomplete="off"
+                                placeholder="Email of their account" aria-label="Email of their account" required>
+                            <button type="submit" class="btn">Reset</button>
+                        </form>
+                    </div>
                 </section>
             </div>
         </main>
@@ -756,41 +810,6 @@
                     <div class="form__actions">
                         <button type="button" id="pwdCancel" class="btn">Cancel</button>
                         <button type="submit" id="pwdSubmit" class="btn btn--primary">Change password</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-
-        <div id="tfModal" class="modal-overlay hidden">
-            <div class="modal">
-                <div class="modal__head">
-                    <span class="modal__title">Two-step sign-in</span>
-                    <button id="tfClose" class="modal__close" aria-label="Close">&times;</button>
-                </div>
-                <form id="tfForm" class="form">
-                    <p id="tfText" class="hint"></p>
-                    <div id="tfChoices" class="form__actions tf-choices">
-                        <button type="button" class="btn" data-tf="recovery">New recovery codes</button>
-                        <button type="button" class="btn" data-tf="setup">Change phone</button>
-                        <button type="button" class="btn btn--danger" data-tf="disable" id="tfDisable">Turn off</button>
-                    </div>
-                    <div id="tfScan" class="tf-scan">
-                        <img id="tfQr" alt="QR code for the authenticator app" width="200" height="200">
-                        <p class="hint">Can't scan it? Type this key in the app:</p>
-                        <code id="tfSecret"></code>
-                    </div>
-                    <label id="tfPasswordField">Your password
-                        <input id="tfPassword" type="password" autocomplete="current-password">
-                    </label>
-                    <label id="tfCodeField">Code from the app
-                        <input id="tfCode" type="text" maxlength="40" autocomplete="one-time-code" autocapitalize="off"
-                            spellcheck="false">
-                    </label>
-                    <pre id="tfCodes" class="tf-codes"></pre>
-                    <div id="tfMsg" class="hidden"></div>
-                    <div class="form__actions">
-                        <button type="button" id="tfCopy" class="btn">Copy</button>
-                        <button type="submit" id="tfSubmit" class="btn btn--primary"></button>
                     </div>
                 </form>
             </div>
@@ -988,7 +1007,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=60"></script>
+    <script src="/static/js/app.js?v=61"></script>
 </body>
 
 </html>

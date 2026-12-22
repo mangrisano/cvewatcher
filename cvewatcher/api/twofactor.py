@@ -3,9 +3,10 @@
 from hinoki import Caller, RouteGroup, db, http
 
 from cvewatcher.api.common import client_ip, http_error
-from cvewatcher.api.confirm import confirm_password, confirm_second_factor
+from cvewatcher.api.confirm import confirm_any_password, confirm_second_factor
 from cvewatcher.apps.accounts import emails
 from cvewatcher.apps.accounts.models import User
+from cvewatcher.config import get_settings
 from cvewatcher.schemas import (
     Message,
     RecoveryCodes,
@@ -16,11 +17,11 @@ from cvewatcher.schemas import (
     TwoFactorSetupRequest,
     TwoFactorStatus,
 )
-from cvewatcher.security import issue_tokens, signed_in
+from cvewatcher.security import issue_tokens, setting_up
 from cvewatcher.services import admins, audit, twofactor
 from cvewatcher.utils.ratelimit import InMemoryRateLimiter
 
-two_factor = RouteGroup(tags=("user",), access=signed_in)
+two_factor = RouteGroup(tags=("user",), access=setting_up)
 
 _ATTEMPTS_COUNT = db.NoTransaction(
     "a wrong code must stay counted; the change has its own transaction"
@@ -42,12 +43,12 @@ async def begin_two_factor(
 ) -> TwoFactorSetup:
     """A secret for the app; with one already set up, it takes a code to replace it."""
     account = caller.user
-    if account.password_hash is None:
-        # A stolen session could otherwise lock its owner out.
-        raise http_error(409, "Set a password first, with Forgot password")
-    await confirm_password(account, body.password)
+    await confirm_any_password(account, body.password)
     if await twofactor.enabled(account):
         await confirm_second_factor(account, body.code)
+    elif account.password_hash is None and not caller.claims.get("new"):
+        # An old session, stolen, could otherwise lock its owner out.
+        raise http_error(403, "Sign out and in again, then set it up")
     async with db.atomic():
         setup = await twofactor.begin(account)
     return TwoFactorSetup(secret=setup.secret, qr=setup.qr)
@@ -80,7 +81,7 @@ async def confirm_two_factor(
 async def replace_recovery_codes(
     request: http.Request, body: TwoFactorProof, caller: Caller[User]
 ) -> RecoveryCodes:
-    await confirm_password(caller.user, body.password)
+    await confirm_any_password(caller.user, body.password)
     await confirm_second_factor(caller.user, body.code)
     async with db.atomic():
         codes = await twofactor.new_recovery_codes(caller.user)
@@ -99,7 +100,9 @@ async def disable_two_factor(
     account = caller.user
     if admins.is_admin(account):
         raise http_error(409, "Instance admins must keep two-step sign-in on")
-    await confirm_password(account, body.password)
+    if get_settings().require_two_factor:
+        raise http_error(409, "This server requires two-step sign-in")
+    await confirm_any_password(account, body.password)
     await confirm_second_factor(account, body.code)
     async with db.atomic():
         await twofactor.disable(account)

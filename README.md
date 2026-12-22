@@ -136,6 +136,7 @@ user refreshes.
 | Variable                          | Default   | Description                                                                                              |
 | --------------------------------- | --------- | -------------------------------------------------------------------------------------------------------- |
 | `REGISTRATION_ENABLED`            | `false`   | Allow anyone to sign up                                                                                  |
+| `REQUIRE_TWO_FACTOR`              | `false`   | Everyone must turn on two-step sign-in to use the dashboard                                              |
 | `REGISTER_MAX_ATTEMPTS`           | `5`       | Max `/auth/register` attempts per IP within the window                                                   |
 | `REGISTER_WINDOW_SECONDS`         | `3600`    | Rate-limit window (seconds) for registration attempts                                                    |
 | `LOGIN_MAX_ATTEMPTS`              | `5`       | Max failed `/auth/login` attempts per email+IP within the window                                         |
@@ -179,7 +180,12 @@ minutes. Turning it on signs out every other session.
 - You get 10 recovery codes, each good for one sign-in without the phone. Keep them
   elsewhere: they are shown once.
 - Resetting the password by email does **not** turn it off, so the mailbox alone
-  never opens the account. Without the phone and the recovery codes, nobody can.
+  never opens the account.
+- Who lost both the phone and the recovery codes asks an instance admin, who resets
+  it in _Administration_ after checking who is asking. The password is still needed,
+  the user is told by email, and an admin cannot be reset.
+- With `REQUIRE_TWO_FACTOR=true` everyone must turn it on: until then the dashboard
+  only lets them set it up or sign out (the API also lets them delete the account).
 - The server encrypts the app's secret with `SECRETS_ENCRYPTION_KEY`, or with a key
   made from `JWT_SECRET_KEY` if it is not set. If that changes, the apps stop
   working and only recovery codes sign in.
@@ -496,6 +502,7 @@ the job worker, and with the account when it is deleted.
 
 ### CVE Data
 
+- `POST /admin/two-factor/reset` - Turn off two-step sign-in for who lost the phone: `email`, `password`, `code`. The answer does not say whether the account exists (instance admins only)
 - `GET /admin/status` - Whether the worker, the periodic scan, the CVE sources and email work: `state` is `ok`, `problem`, `off` or `unknown` (instance admins only)
 - `GET /cves/fetch-recent` - Fetch and store recent CVEs from NIST NVD (instance admins only)
 - `GET /cves/recent` - List stored CVEs that affect your assets

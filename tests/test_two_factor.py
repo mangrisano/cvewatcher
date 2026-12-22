@@ -105,10 +105,31 @@ async def test_a_setup_expires(client):
     assert (await _confirm(client, token, app_code(secret))).status == 400
 
 
-async def test_an_account_without_a_password_sets_one_first(client):
-    email, token = await _sign_in(client, "ann")
+async def _sso_sign_in(client, email, code=None):
+    user = await User.aget_or_none(email=email)
+    claims = {"sub": email, "ver": user.session_version}
+    link = sign_short_lived(claims, "oidc_handoff", 60)
+    body = {"code": link, "second_factor": code}
+    return await client.post("/auth/oidc/exchange", json=body)
+
+
+async def test_an_account_without_a_password_sets_it_up_right_after_signing_in(client):
+    email, _ = await _sign_in(client, "ann")
     await User.filter(email=email).aupdate({"password_hash": None})
-    assert (await _begin(client, token)).status == 409
+    session = (await _sso_sign_in(client, email)).body
+    refresh = {"refresh_token": session["refresh_token"]}
+    old = (await client.post("/auth/refresh", json=refresh)).body["access_token"]
+    # A session of a while ago, maybe stolen, cannot lock its owner out.
+    assert (await _begin(client, old, password=None)).status == 403
+    setup = await _begin(client, session["access_token"], password=None)
+    secret = base64.b32decode(setup.body["secret"])
+    done = await _confirm(client, session["access_token"], app_code(secret))
+    token = done.body["access_token"]
+    assert (await _sso_sign_in(client, email)).status == 428
+    # From then on the app is what proves it is them.
+    assert (await _begin(client, token, password=None)).status == 400
+    code = done.body["recovery_codes"][0]
+    assert (await _prove(client, token, "disable", code, None)).status == 200
 
 
 # --- Signing in ------------------------------------------------------------------

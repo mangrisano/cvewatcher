@@ -626,7 +626,7 @@ a.link-btn { text-decoration: none; }
 #inviteMsg:not(.hidden) { margin-bottom: var(--space-3); }
 
 /* Service status */
-#statusCard { margin-bottom: var(--space-4); }
+#statusCard, #adminCard { margin-bottom: var(--space-4); }
 .pill--ok { background: var(--accent-weak); color: var(--accent); }
 .pill--problem { background: var(--danger-bg); color: var(--danger-text); }
 .pill--off { background: var(--surface-2); color: var(--text-muted); }

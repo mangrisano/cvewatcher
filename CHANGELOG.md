@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Two-step sign-in can be required for everyone. There is no migration: replace the
+image of every service.
+
+### Added
+
+- **`REQUIRE_TWO_FACTOR`** (off by default): nobody uses the dashboard before turning
+  on two-step sign-in, accounts that already exist included. API tokens keep working.
+- Instance admins can reset the two-step sign-in of who lost the phone and the
+  recovery codes. The user is signed out everywhere and told by email.
+
+### Changed
+
+- Accounts that only use Google or another provider set up two-step sign-in right
+  after signing in; they no longer need a password first.
+
 ## [3.5.0] - 2026-12-22
 
 Service status for instance admins, and alerts that survive a mail server down.

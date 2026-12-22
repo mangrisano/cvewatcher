@@ -3,9 +3,10 @@
 from uuid import UUID
 
 from hinoki import Caller, RouteGroup, db, http
+from hinoki.orm import F
 
 from cvewatcher.api.common import client_ip, http_error, too_many
-from cvewatcher.api.confirm import confirm_password, confirm_second_factor
+from cvewatcher.api.confirm import confirm_any_password, confirm_second_factor
 from cvewatcher.apps.accounts import emails
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.schemas import (
@@ -16,9 +17,10 @@ from cvewatcher.schemas import (
     Message,
     ServiceStatus,
     ServiceStatusList,
+    TwoFactorReset,
 )
 from cvewatcher.security import admin, signed_in
-from cvewatcher.services import admins, audit, status
+from cvewatcher.services import admins, audit, status, twofactor
 from cvewatcher.utils.ratelimit import InMemoryRateLimiter
 
 instance = RouteGroup(tags=("Administration",), access=admin)
@@ -36,12 +38,6 @@ async def _admins() -> AdminList:
     return AdminList(
         admins=[AdminInfo(id=u.id, username=u.username, email=u.email) for u in found]
     )
-
-
-async def _check_password(account: User, body: AdminConfirmation) -> None:
-    """Accounts that only use single sign-on have none: the code is enough."""
-    if account.password_hash is not None:
-        await confirm_password(account, body.password or "")
 
 
 async def _change(account: User, *, admin: bool, by: User, ip: str) -> None:
@@ -93,7 +89,7 @@ async def become_admin(
     account = caller.user
     if not admins.may_become_admin(account):
         raise http_error(403, "This account cannot administer the instance")
-    await _check_password(account, body)
+    await confirm_any_password(account, body.password)
     if not await admins.spend_code(account, body.code):
         raise http_error(400, "Wrong or expired code: ask for a new one")
     async with db.atomic():
@@ -128,7 +124,7 @@ async def add_admin(
     request: http.Request, body: AdminGrant, caller: Caller[User]
 ) -> AdminList:
     """Make an existing account an instance admin; every admin is told by email."""
-    await _check_password(caller.user, body)
+    await confirm_any_password(caller.user, body.password)
     # Before the code, which a mistyped address must not use up.
     account = await User.aget_or_none(email=body.email.strip().lower())
     if account is None or not account.email_verified:
@@ -149,7 +145,7 @@ async def remove_admin(
     caller: Caller[User],
 ) -> AdminList:
     """Take the role away; every admin is told by email. One must always be left."""
-    await _check_password(caller.user, body)
+    await confirm_any_password(caller.user, body.password)
     await confirm_second_factor(caller.user, body.code)
     async with db.atomic():
         current = await _still_admin(caller.user)
@@ -160,3 +156,35 @@ async def remove_admin(
             raise http_error(409, "The instance needs at least one admin")
         await _change(account, admin=False, by=caller.user, ip=client_ip(request))
     return await _admins()
+
+
+@instance.post("/admin/two-factor/reset", atomic=_ATTEMPTS_COUNT)
+async def reset_two_factor(
+    request: http.Request, body: TwoFactorReset, caller: Caller[User]
+) -> Message:
+    """Turn it off for who lost the phone and the recovery codes; they are told.
+
+    The answer does not say whether the account exists. The password is still
+    needed to sign in, so this alone gives nobody the account.
+    """
+    await confirm_any_password(caller.user, body.password)
+    await confirm_second_factor(caller.user, body.code)
+    email = body.email.strip().lower()
+    async with db.atomic():
+        current = await _still_admin(caller.user)
+        if email in {user.email for user in current}:
+            raise http_error(409, "Remove them from the instance admins first")
+        account = await User.aget_or_none(email=email)
+        if account is not None and await twofactor.enabled(account):
+            await twofactor.disable(account)
+            await User.filter(id=account.id).aupdate(
+                {"session_version": F("session_version") + 1}
+            )
+            await audit.record(
+                audit.Action.TWO_FACTOR_RESET,
+                account.email,
+                actor=audit.Actor.SYSTEM,
+                details={"by": "instance admin"},
+            )
+            await emails.send_two_factor_reset_notice(account.email)
+    return Message(message="If they have an account, two-step sign-in is now off")

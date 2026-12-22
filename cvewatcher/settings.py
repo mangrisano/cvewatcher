@@ -58,6 +58,8 @@ class CveWatcherSettings(settings.AppSettings, prefix=PREFIX, dotenv=".env"):
     # Comma-separated emails that may become instance admins, each by a one-time
     # code emailed there. Being listed gives no rights by itself.
     admin_emails: str = ""
+    # Nobody uses the dashboard before turning on two-step sign-in.
+    require_two_factor: bool = False
 
     nvd_api_key: settings.Secret | None = None
     nvd_cache_ttl_seconds: int = 600
