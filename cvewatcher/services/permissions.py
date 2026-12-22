@@ -6,7 +6,7 @@ from hinoki import auth
 
 
 class Permission(auth.Permission):
-    # The whole instance (ADMIN_EMAILS), not a team.
+    # The whole instance (services.admins), not a team.
     ADMIN = "admin"
 
     READ = "findings:read"  # assets, findings and their history

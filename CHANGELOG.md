@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Administration page.** Instance admins see the accounts and choose who else
+  is an admin; the user menu says _Instance admin_. The first account created
+  is one, on an existing install the oldest. One is always left, and changes
+  are in the audit log. `ADMIN_EMAILS` still works, and the dashboard cannot
+  remove those admins; only they receive every team's alerts by email. Also
+  `GET /admin/users` and `PATCH /admin/users/{id}`; `GET /user` has `admin`.
+  Migration `accounts 0008`.
+- **Choose a team after signing in**, the first time you have more than one.
+  Then you start from the last one used, on any device and after signing out.
+  Also `PUT /user/last-team`; `GET /teams` has `last_team_id`.
+
+### Changed
+
+- The team menu is always in the sidebar, with your role in each team and _New
+  team_, which was in the user menu.
+- Deleting an account is refused while it is the only instance admin and others
+  have an account.
+
 ## [3.1.0] - 2026-12-22
 
 Shared teams, with roles, and API tokens with fine permissions.

@@ -202,9 +202,10 @@ async def test_a_large_scan_is_recorded_whole(database):
 async def test_users_see_their_events_and_admins_everyones(make_app):
     async with make_app(admin_emails="boss@example.com") as app:
         client = app.client
+        # The first account of all is an instance admin, as is the one configured.
+        boss, boss_token = await _sign_in(client, "boss")
         ann, ann_token = await _sign_in(client, "ann")
         bob, bob_token = await _sign_in(client, "bob")
-        boss, boss_token = await _sign_in(client, "boss")
 
         for query in ("", f"user={ann}"):
             log = await _log(client, ann_token, query)
@@ -284,8 +285,8 @@ async def test_the_log_is_filtered_by_time_and_paged(client):
 
 
 async def test_deleting_an_account_deletes_its_events_only(client):
-    gone, token = await _sign_in(client, "leaver")
     stays, _ = await _sign_in(client, "stayer")
+    gone, token = await _sign_in(client, "leaver")
     await client.post("/user/delete", json={"password": PASSWORD}, token=token)
     assert {e.user_email for e in await _stored()} == {stays}
 

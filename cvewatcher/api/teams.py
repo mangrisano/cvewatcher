@@ -119,7 +119,11 @@ async def join_team(invitation: Invitation, account: User) -> Team:
 async def list_teams(caller: Caller[User]) -> TeamList:
     """The teams you belong to, your personal one first."""
     found = await service.teams_of(caller.user.id)
-    return TeamList(teams=[_view(team, role) for team, role in found])
+    last = caller.user.last_team_id
+    return TeamList(
+        teams=[_view(team, role) for team, role in found],
+        last_team_id=last if last in {team.id for team, _ in found} else None,
+    )
 
 
 @teams.post("/teams", status=201, atomic=True)

@@ -67,7 +67,7 @@ async def get_audit_log(
 ) -> AuditLog:
     """Newest first: the team's events, and your own account's sign-ins and changes.
 
-    Admins (ADMIN_EMAILS) see every account and every team.
+    Instance admins see every account and every team.
     """
     own = caller.user.email
     wanted = query.user.strip().lower() if query.user and query.user.strip() else None

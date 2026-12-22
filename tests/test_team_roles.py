@@ -255,6 +255,8 @@ async def test_only_owners_touch_owners(client):
 
 
 async def test_a_team_always_has_an_owner(client):
+    # The first account of all is an instance admin: not the ones tested.
+    await _sign_in(client, "first")
     team_id, tokens = await _team_with_everyone(client)
     members = f"/teams/{team_id}/members"
     owner = await _user_id("owner@example.com")

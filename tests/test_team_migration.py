@@ -17,6 +17,7 @@ _TEAM_MIGRATIONS = (
     "accounts/migrations/0005-invitations",
     "accounts/migrations/0006-token-permissions",
     "accounts/migrations/0007-team-notifications",
+    "accounts/migrations/0008-instance-admins",
     "inventory/migrations/0006-asset-teams",
     "audit/migrations/0002-event-teams",
 )
@@ -65,11 +66,11 @@ async def test_existing_data_moves_to_personal_teams(empty_url, tmp_path):
     ann, bob, asset, other, orphan = (str(uuid4()) for _ in range(5))
     db = await Database.connect(empty_url, max_size=1)
     try:
-        for user, name in ((ann, "ann"), (bob, "bob")):
+        for user, name, day in ((ann, "ann", 2), (bob, "bob", 1)):
             await db.aexecute(
                 "INSERT INTO users (id, username, email, session_version, "
-                f"email_verified) VALUES ('{user}', '{name}', "
-                f"'{name}@example.com', 0, TRUE)"
+                f"email_verified, created_at) VALUES ('{user}', '{name}', "
+                f"'{name}@example.com', 0, TRUE, '2026-01-0{day} 00:00:00+00:00')"
             )
         for scope in ("read", "write"):
             await db.aexecute(
@@ -109,6 +110,8 @@ async def test_existing_data_moves_to_personal_teams(empty_url, tmp_path):
         assert await rows("SELECT id, team_id FROM assets") == sorted(
             [(asset, ann), (other, bob)]
         )
+        # The oldest account runs the instance.
+        assert await rows("SELECT username FROM users WHERE is_admin") == [("bob",)]
         # The findings survive the change of their asset's table.
         assert await rows("SELECT asset_id, status, notes FROM asset_cves") == sorted(
             [(asset, "accepted_risk", "ann"), (other, "accepted_risk", "bob")]

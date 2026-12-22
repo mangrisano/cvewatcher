@@ -215,6 +215,30 @@ class UserProfile(Schema):
     created_at: datetime | None
     has_password: bool
     sso: bool
+    # Of the instance, not of a team.
+    admin: bool
+
+
+class LastTeam(fastapi.Schema):
+    team_id: UUID
+
+
+class AccountInfo(Schema):
+    id: UUID
+    username: str
+    email: str
+    created_at: datetime | None
+    admin: bool
+    # By ADMIN_EMAILS: the dashboard cannot take it away.
+    admin_set_by_server: bool
+
+
+class AccountList(Schema):
+    users: list[AccountInfo]
+
+
+class AdminUpdate(fastapi.Schema):
+    admin: bool
 
 
 class TeamCreate(fastapi.Schema):
@@ -232,6 +256,8 @@ class TeamInfo(Schema):
 
 class TeamList(Schema):
     teams: list[TeamInfo]
+    # The one the dashboard showed last, if still yours.
+    last_team_id: UUID | None
 
 
 class TeamMember(Schema):

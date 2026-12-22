@@ -38,6 +38,7 @@
         findings: "Vulnerabilities",
         history: "History",
         team: "Team",
+        admin: "Administration",
     };
     const EDIT_SVG =
         '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
@@ -418,30 +419,34 @@
         localStorage.removeItem(REFRESH_KEY);
         localStorage.removeItem(EMAIL_KEY);
         forgetTeam();
+        isAdmin = false;
         history.replaceState(null, "", location.pathname + location.search);
         setAuthMode("login");
+        showAuthCard("loginForm");
         $("appView").classList.add("hidden");
         $("loginView").classList.remove("hidden");
     }
 
     async function enterApp() {
         $("loginView").classList.add("hidden");
-        $("appView").classList.remove("hidden");
+        // Without a team in this tab, they may have to choose one first.
+        if (sessionStorage.getItem(TEAM_KEY)) $("appView").classList.remove("hidden");
         const email = localStorage.getItem(EMAIL_KEY) || "";
         $("userEmail").textContent = email;
         $("userEmailFull").textContent = email;
         $("userAvatar").textContent = initials(email);
         loadVersion();
         // First of all: which team, and what its role allows.
-        await loadTeams();
+        await Promise.all([loadTeams(), loadProfile()]);
         await joinInvited();
         // Signed out meanwhile: the session had expired.
         if (!token()) return;
+        if (!team) await chooseTeam();
+        $("appView").classList.remove("hidden");
         renderTeamSwitch();
         const route = readRoute();
         if (route) applyRoute(route);
         else showSection("overview", { replace: true });
-        loadProfile();
         const notice = sessionStorage.getItem(NOTICE_KEY);
         sessionStorage.removeItem(NOTICE_KEY);
         if (notice) showToast(notice);
@@ -453,8 +458,8 @@
     const INVITE_KEY = "cvewatcher_invite";
     const ROLES = { owner: "Owner", admin: "Admin", editor: "Editor", viewer: "Viewer" };
     let teams = [];
-    // The current one. Null until loaded: the personal team, as for the server,
-    // which refuses what the role does not allow whatever is shown here.
+    // The current one. Null until loaded or chosen: the personal team, as for the
+    // server, which refuses what the role does not allow whatever is shown here.
     let team = null;
     // The invitation behind an #invite= link, until it is accepted.
     let invite = null;
@@ -468,28 +473,67 @@
         const res = await apiFetch("/teams").catch(() => null);
         const data = res && res.ok ? await res.json().catch(() => null) : null;
         teams = data ? data.teams : [];
-        // Each tab keeps its own team; a new one opens on the last chosen.
-        const wanted = sessionStorage.getItem(TEAM_KEY) || localStorage.getItem(TEAM_KEY);
-        team = teams.find((t) => t.id === wanted) || teams.find((t) => t.personal) || null;
+        // Each tab keeps its own team; a new one opens on the account's last.
+        const mine = (id) => teams.find((t) => t.id === id);
+        team = mine(sessionStorage.getItem(TEAM_KEY)) || mine(data && data.last_team_id) || null;
+        if (!team && teams.length === 1) team = teams[0];
     }
 
-    function rememberTeam(id) {
+    // In this tab, and in the account for the next sign-in on any device.
+    async function rememberTeam(id) {
         sessionStorage.setItem(TEAM_KEY, id);
-        localStorage.setItem(TEAM_KEY, id);
+        await apiFetch("/user/last-team", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ team_id: id }),
+        }).catch(() => null);
     }
 
     function forgetTeam() {
         sessionStorage.removeItem(TEAM_KEY);
-        localStorage.removeItem(TEAM_KEY);
         teams = [];
         team = null;
     }
 
-    function renderTeamSwitch() {
-        $("teamSwitch").classList.toggle("hidden", teams.length < 2);
-        $("teamSelect").innerHTML = teams
-            .map((t) => `<option value="${esc(t.id)}"${t === team ? " selected" : ""}>${esc(t.name)}</option>`)
+    const roleIn = (t) => (t.personal ? "Only you" : ROLES[t.role]);
+
+    const teamButtons = () =>
+        teams
+            .map(
+                (t) =>
+                    `<button type="button" class="team-list__item" data-team="${esc(t.id)}"${t === team ? ' aria-current="true"' : ""}><span class="team-list__name">${esc(t.name)}</span><span class="team-list__role">${roleIn(t)}</span></button>`
+            )
             .join("");
+
+    // Several teams and none used yet: ask, once.
+    async function chooseTeam() {
+        if (!teams.length) return;
+        $("teamChooserList").innerHTML = teamButtons();
+        showAuthCard("teamChooser");
+        $("appView").classList.add("hidden");
+        $("loginView").classList.remove("hidden");
+        $("teamChooserTitle").focus();
+        const id = await new Promise((resolve) => {
+            $("teamChooserList").onclick = (event) => {
+                const button = event.target.closest("[data-team]");
+                if (button) resolve(button.dataset.team);
+            };
+        });
+        team = teams.find((t) => t.id === id);
+        await rememberTeam(id);
+        $("loginView").classList.add("hidden");
+        showAuthCard("loginForm");
+    }
+
+    function setTeamMenu(open) {
+        $("teamMenu").classList.toggle("hidden", !open);
+        $("teamMenuBtn").setAttribute("aria-expanded", String(open));
+    }
+
+    function renderTeamSwitch() {
+        $("teamCurrent").textContent = team ? team.name : "Personal";
+        $("teamCurrentRole").textContent = team ? roleIn(team) : "";
+        $("teamMenuList").innerHTML = teamButtons();
         document.querySelectorAll("[data-shared]").forEach((el) => {
             el.classList.toggle("not-allowed", !inSharedTeam());
         });
@@ -502,12 +546,9 @@
     }
 
     // The page starts again: nothing of the other team can be left in it.
-    function openTeam(id, { section = "overview", notice = "" } = {}) {
-        if (!closePanel()) {
-            $("teamSelect").value = team ? team.id : "";
-            return;
-        }
-        rememberTeam(id);
+    async function openTeam(id, { section = "overview", notice = "" } = {}) {
+        if (!closePanel()) return;
+        await rememberTeam(id);
         if (notice) sessionStorage.setItem(NOTICE_KEY, notice);
         history.replaceState(null, "", location.pathname + location.search + "#/" + section);
         location.reload();
@@ -590,7 +631,7 @@
             }
             joined = data;
         }
-        rememberTeam(joined.id);
+        await rememberTeam(joined.id);
         sessionStorage.setItem(NOTICE_KEY, `You are in the team "${joined.name}".`);
         await loadTeams();
     }
@@ -598,7 +639,7 @@
     // --- New team, rename ---
     let renaming = false;
     function openTeamModal(rename) {
-        $("userMenu").classList.add("hidden");
+        setTeamMenu(false);
         renaming = rename;
         $("teamForm").reset();
         $("teamFormMsg").className = "hidden";
@@ -824,10 +865,16 @@
     // Single sign-on accounts have no password: no "Change password", and they
     // confirm deletion by typing their email instead.
     let hasPassword = true;
+    // Of the instance, whatever the role in the current team.
+    let isAdmin = false;
     async function loadProfile() {
-        const res = await apiFetch("/user");
-        if (!res.ok) return;
-        hasPassword = (await res.json()).has_password !== false;
+        const res = await apiFetch("/user").catch(() => null);
+        if (!res || !res.ok) return;
+        const profile = await res.json();
+        isAdmin = profile.admin === true;
+        $("adminBadge").classList.toggle("hidden", !isAdmin);
+        $("adminNav").classList.toggle("hidden", !isAdmin);
+        hasPassword = profile.has_password !== false;
         $("pwdBtn").classList.toggle("hidden", !hasPassword);
         $("deletePasswordField").classList.toggle("hidden", !hasPassword);
         $("deletePassword").required = hasPassword;
@@ -862,7 +909,7 @@
     // &asset=<id>&sort=&order=&page=, #/history?kind=. Back and forward move between views, and
     // a copied link opens the same list. (#oidc=, #verify=, #reset= and #invite=
     // are read and removed before this runs.)
-    const SECTIONS = ["overview", "assets", "findings", "history", "team"];
+    const SECTIONS = ["overview", "assets", "findings", "history", "team", "admin"];
     let currentSection = null;
     // The next URL change replaces the entry instead of adding one.
     let replaceRoute = false;
@@ -900,6 +947,7 @@
         const match = location.hash.match(/^#\/([a-z]+)(?:\?(.*))?$/);
         if (!match || !SECTIONS.includes(match[1])) return null;
         if (match[1] === "team" && !inSharedTeam()) return null;
+        if (match[1] === "admin" && !isAdmin) return null;
         return { section: match[1], params: new URLSearchParams(match[2] || "") };
     }
 
@@ -990,7 +1038,47 @@
             $("inviteLink").value = "";
             $("inviteNew").classList.add("hidden");
             loadTeam();
-        }
+        } else if (name === "admin") loadAccounts();
+    }
+
+    // --- Administration ------------------------------------------------------
+    async function loadAccounts() {
+        const res = await apiFetch("/admin/users").catch(() => null);
+        const data = res && res.ok ? await res.json().catch(() => null) : null;
+        $("adminError").classList.toggle("hidden", Boolean(data));
+        if (!data) return;
+        $("adminUsers").innerHTML = data.users
+            .map((u) => {
+                const badge = u.admin ? ' <span class="pill pill--eco">Instance admin</span>' : "";
+                const action = u.admin_set_by_server
+                    ? '<span class="muted">Set on the server (ADMIN_EMAILS)</span>'
+                    : `<button type="button" class="btn btn--sm" data-account="${esc(u.id)}" data-email="${esc(u.email)}" data-admin="${!u.admin}">${u.admin ? "Remove admin" : "Make admin"}</button>`;
+                return personRow(
+                    `<strong>${esc(u.username)}</strong>${isMe(u.email) ? ' <span class="muted">(you)</span>' : ""}${badge}`,
+                    `${esc(u.email)}${u.created_at ? ` \u00b7 since ${formatDate(u.created_at)}` : ""}`,
+                    action
+                );
+            })
+            .join("");
+    }
+
+    async function changeAdmin(button) {
+        const { account, email } = button.dataset;
+        const admin = button.dataset.admin === "true";
+        const question = admin
+            ? `Make ${email} an instance admin? They can choose the other admins, you included.`
+            : isMe(email)
+              ? "Stop being an instance admin? Only another admin can undo it."
+              : `Remove ${email} from the instance admins?`;
+        if (!confirm(question)) return;
+        button.disabled = true;
+        const res = await sendTeam("PATCH", "/admin/users/" + encodeURIComponent(account), { admin });
+        button.disabled = false;
+        if (!res.ok) showToast(res.error || "Could not change the admin.", { error: true });
+        else showToast(admin ? `${email} is now an instance admin.` : `${email} is no longer an instance admin.`);
+        if (isMe(email)) await loadProfile();
+        if (isAdmin) loadAccounts();
+        else showSection("overview", { replace: true });
     }
 
     // --- Overview ----------------------------------------------------------
@@ -2341,7 +2429,7 @@
 
     function resetTokenForm() {
         $("tokenForm").reset();
-        $("tokenTeam").innerHTML = $("teamSelect").innerHTML;
+        $("tokenTeam").innerHTML = teams.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
         $("tokenTeam").value = team ? team.id : "";
         // Who only has the personal team has nothing to choose.
         $("tokenTeamField").classList.toggle("hidden", teams.length < 2);
@@ -2910,7 +2998,7 @@
     let resetToken = null;
 
     function showAuthCard(id) {
-        ["loginForm", "forgotForm", "resetForm"].forEach((f) =>
+        ["loginForm", "forgotForm", "resetForm", "teamChooser"].forEach((f) =>
             $(f).classList.toggle("hidden", f !== id)
         );
     }
@@ -3078,12 +3166,17 @@
         const open = Object.keys(MODAL_CLOSERS).find((id) => !$(id).classList.contains("hidden"));
         if (open) MODAL_CLOSERS[open]();
         else if (!$("userMenu").classList.contains("hidden")) $("userMenu").classList.add("hidden");
+        else if (!$("teamMenu").classList.contains("hidden")) {
+            setTeamMenu(false);
+            $("teamMenuBtn").focus();
+        }
         else if (navIsOpen()) {
             setNavOpen(false);
             $("navToggle").focus();
         } else if (selectedKeys.size) selectPage(false);
     });
     document.addEventListener("click", (e) => {
+        if (!$("teamSwitch").contains(e.target)) setTeamMenu(false);
         const menu = $("userMenu");
         if (
             menu &&
@@ -3206,7 +3299,22 @@
     on("assetCancel", "click", closeAssetModal);
     on("assetForm", "submit", submitAsset);
     on("notifBtn", "click", () => openNotifications());
-    on("teamSelect", "change", () => openTeam($("teamSelect").value));
+    on("teamMenuBtn", "click", () => setTeamMenu($("teamMenu").classList.contains("hidden")));
+    on("teamMenuList", "click", (event) => {
+        const button = event.target.closest("[data-team]");
+        if (!button) return;
+        setTeamMenu(false);
+        if (button.dataset.team !== (team && team.id)) openTeam(button.dataset.team);
+    });
+    on("teamChooserOut", "click", (event) => {
+        event.preventDefault();
+        logout();
+    });
+    on("adminRetry", "click", loadAccounts);
+    on("adminUsers", "click", (event) => {
+        const button = event.target.closest("[data-account]");
+        if (button) changeAdmin(button);
+    });
     on("newTeamBtn", "click", () => openTeamModal(false));
     on("teamRename", "click", () => openTeamModal(true));
     on("teamModalClose", "click", closeTeamModal);

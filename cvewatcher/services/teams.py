@@ -26,8 +26,12 @@ class LastOwnerError(Exception):
 
 
 async def create_user(**values: Any) -> User:
-    """A new account with its personal team, in the caller's transaction."""
-    user = await User.acreate(**values)
+    """A new account with its personal team, in the caller's transaction.
+
+    The first one of all administers the instance.
+    """
+    first = not await User.all().aexists()
+    user = await User.acreate(**values, is_admin=first)
     await Team.acreate(id=user.id, name=PERSONAL_NAME, personal=True)
     await Membership.acreate(team_id=user.id, user_id=user.id, role=Role.OWNER.value)
     return user

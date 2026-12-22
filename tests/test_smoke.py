@@ -618,6 +618,8 @@ async def test_fetch_recent_is_admin_only(client, monkeypatch):
 
     # 2.x overrode the get_cve_service dependency; the route uses this instance.
     monkeypatch.setattr(cve_service, "fetch_and_store_recent_cves", fake_fetch)
+    # The first account of all is an instance admin: not the ones tested.
+    await _login(client, "first", "first@example.com")
     token = await _login(client, "quinn", "quinn@example.com")
 
     monkeypatch.setenv("CVEWATCHER_ADMIN_EMAILS", "root@example.com")

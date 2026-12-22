@@ -32,6 +32,8 @@ async def _delete(client, token, password=PASSWORD):
 async def test_deleting_the_account_removes_its_data_and_sessions(make_app):
     async with make_app() as a:
         client = a.client
+        # The first account of all is an instance admin: not the one tested.
+        await _register_and_login(client, "first")
         email, token = await _register_and_login(client, "delme")
         other_email, other_token = await _register_and_login(client, "keepme")
         cve_id = "CVE-DEL-0001"

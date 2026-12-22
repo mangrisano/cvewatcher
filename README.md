@@ -105,8 +105,8 @@ these sections:
   notes, assets. A line that sums up several opens to list them.
 
 - **Team** — members and roles, invitations, the team's chat channels and API
-  tokens. It appears, with a team selector, once you belong to a shared team
-  (user menu → _New team_, or an invitation).
+  tokens. It appears in a shared team: create one from the team menu at the top of
+  the sidebar (_New team_), or accept an invitation.
 
 The dashboard reads findings **from the database**, as stored by the last scan,
 so it stays fast with thousands of findings and keeps working when NVD or
@@ -122,7 +122,7 @@ closed by default**: only the very first account (bootstrap) can always
 register — after that, new sign-ups require `REGISTRATION_ENABLED=true` (see
 [Authentication & Access Control](#authentication--access-control)). When
 single sign-on is configured, the card also shows one _Sign in with …_ button
-per provider. The user menu offers _New team_, _API tokens_, _Recent sign-ins_ (with failed attempts and password
+per provider. The user menu offers _API tokens_, _Recent sign-ins_ (with failed attempts and password
 changes), _Change password_ (accounts with a password)
 and _Delete account_. Sessions
 refresh themselves silently in the background using the refresh token, so you
@@ -146,10 +146,17 @@ user refreshes.
 | `PUBLIC_URL`                      | _(unset)_ | Base URL users reach the app at (e.g. `https://cvewatcher.example.com`); enables password reset by email |
 
 The very first account created on a fresh install always succeeds — this
-bootstrap exception lets you stand up an admin user without pre-configuring
-anything. Once at least one user exists, further registration is gated by
+bootstrap exception lets you start without pre-configuring anything, and that
+account administers the instance (see _Instance admins_ below). Once at least one user exists, further registration is gated by
 `REGISTRATION_ENABLED`. Check `GET /auth/registration-status` to see whether
 sign-up is currently open.
+
+**Instance admins** choose the other admins in the dashboard's _Administration_
+page, see every account's events in `GET /audit` and import recent CVEs. It is
+not a role in a team: they open only the teams they belong to. One is always
+left. The emails in `ADMIN_EMAILS` (comma-separated, in `.env`; recreate the
+containers to apply it) are admins too, whatever the dashboard says: use it to
+get back in. Those addresses, and only those, also receive every alert by email.
 
 **Forgot password**: when SMTP (`NOTIFY_EMAIL_HOST` …) and `PUBLIC_URL` are
 both set, the login card shows _Forgot password?_. The user gets an email with
@@ -441,7 +448,7 @@ empty when none is known.
 
 ### Audit Log
 
-- `GET /audit` - Who did what and when, newest first: `limit` ≤ 200, `offset`, filtered by `action` or `category` (`account`, `settings`, `team`, `asset`, `finding`), `asset_id`, `cve_id`, `since`, `until` (times with an offset). You see the team's events and your own account's (`team_only=true` for the former alone); admins (`ADMIN_EMAILS`) see every account's, or one with `user=<email>`
+- `GET /audit` - Who did what and when, newest first: `limit` ≤ 200, `offset`, filtered by `action` or `category` (`account`, `settings`, `team`, `asset`, `finding`), `asset_id`, `cve_id`, `since`, `until` (times with an offset). You see the team's events and your own account's (`team_only=true` for the former alone); instance admins see every account's, or one with `user=<email>`
 
 - `GET /changes` - What changed in your assets and findings, by day, newest first: `days` ≤ 31 (default 7), `tz` (IANA time zone, default `UTC`), `kind` (`vulnerabilities`, `triage`, `assets`, `team`), `before` (a date; the answer's `older` is the next page's). Events are counted per asset; more than three lines of a kind in a day become one
 
@@ -455,7 +462,7 @@ the job worker, and with the account when it is deleted.
 
 ### CVE Data
 
-- `GET /cves/fetch-recent` - Fetch and store recent CVEs from NIST NVD (admin only: `ADMIN_EMAILS`)
+- `GET /cves/fetch-recent` - Fetch and store recent CVEs from NIST NVD (instance admins only)
 - `GET /cves/recent` - List stored CVEs that affect your assets
 - `GET /cves/search` - Search CVEs by product (and optional version)
 - `GET /cves/vulnerabilities` - All findings across your assets, from the last scans

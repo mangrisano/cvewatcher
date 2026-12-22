@@ -14,6 +14,7 @@ from cvewatcher.apps.accounts.models import (
 from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.schemas import (
     DeleteAccountRequest,
+    LastTeam,
     Message,
     NotificationSettings,
     NotificationSettingsUpdate,
@@ -28,7 +29,7 @@ from cvewatcher.security import (
     signed_in,
     verify_password,
 )
-from cvewatcher.services import audit, teams
+from cvewatcher.services import admins, audit, teams
 from cvewatcher.services.alerts import AlertPreferences, personal_notifiers
 from cvewatcher.services.notifications import email_available
 from cvewatcher.utils.ratelimit import InMemoryRateLimiter
@@ -53,7 +54,16 @@ async def get_user_profile(caller: Caller[User]) -> UserProfile:
         created_at=account.created_at,
         has_password=account.password_hash is not None,
         sso=await UserIdentity.filter(user_id=account.id).aexists(),
+        admin=admins.is_admin(account),
     )
+
+
+@user.put("/user/last-team", status=204, atomic=True)
+async def remember_team(body: LastTeam, caller: Caller[User]) -> None:
+    """The team the dashboard opens at the next sign-in, on any device."""
+    if await teams.role_in(body.team_id, caller.user.id) is None:
+        raise http_error(404, "Team not found")
+    await User.filter(id=caller.user.id).aupdate({"last_team_id": body.team_id})
 
 
 async def _confirm_password(account: User, password: str) -> None:
@@ -100,6 +110,13 @@ async def delete_account(body: DeleteAccountRequest, caller: Caller[User]) -> Me
         await _confirm_password(account, body.password or "")
     elif (body.confirm_email or "").strip().lower() != email.lower():
         raise http_error(400, "Type your email address to confirm")
+
+    if admins.is_admin(account):
+        others = [a for a in await admins.locked() if a.id != account.id]
+        if not others and await User.all().acount() > 1:
+            raise http_error(
+                409, "You are the only instance admin: make someone else one first"
+            )
 
     # The personal team takes its assets and their findings with it; the rest
     # cascades from users.

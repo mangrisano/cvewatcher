@@ -33,6 +33,8 @@ class Action(StrEnum):
     ACCOUNT_CREATED = "account.created"
     EMAIL_VERIFIED = "account.email_verified"
     SSO_LINKED = "account.sso_linked"
+    ADMIN_GRANTED = "account.admin_granted"
+    ADMIN_REVOKED = "account.admin_revoked"
     LOGIN = "auth.login"
     LOGIN_FAILED = "auth.login_failed"
     LOGOUT = "auth.logout"

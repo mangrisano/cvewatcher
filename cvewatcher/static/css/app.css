@@ -336,13 +336,35 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.45; }
 .sidebar .logo__mark, .sidebar .logo__cve { color: var(--nav-brand); }
 /* What the role in the current team does not allow, or a personal team has not. */
 .not-allowed { display: none !important; }
-.team-switch { display: flex; flex-direction: column; gap: var(--space-1); margin: calc(-1 * var(--space-3)) 0 var(--space-4); padding: 0 var(--space-2); }
-.team-switch__label { color: var(--nav-muted); font-size: var(--fs-xs); }
-.team-switch select {
-    width: 100%; padding: var(--space-2); border: 1px solid var(--nav-border); border-radius: var(--radius-sm);
-    background: var(--nav-hover-bg); color: var(--nav-text); font-size: var(--fs-sm); text-overflow: ellipsis; cursor: pointer;
+.team-switch { position: relative; margin: calc(-1 * var(--space-3)) 0 var(--space-4); }
+.team-switch__btn {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%;
+    padding: var(--space-2) var(--space-2-5); border: 1px solid var(--nav-border); border-radius: var(--radius-sm);
+    background: var(--nav-hover-bg); color: var(--nav-text); text-align: left; cursor: pointer;
 }
-.team-switch option { background: var(--surface); color: var(--text); }
+.team-switch__btn svg { flex-shrink: 0; color: var(--nav-muted); }
+.team-switch__text { display: flex; flex-direction: column; min-width: 0; }
+.team-switch__name { overflow: hidden; font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.team-switch__role { color: var(--nav-muted); font-size: var(--fs-xs); }
+.team-switch__menu {
+    position: absolute; left: 0; right: 0; top: calc(100% + var(--space-1)); z-index: var(--z-dropdown);
+    padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+    color: var(--text); box-shadow: var(--shadow);
+}
+/* The teams to choose from: in the sidebar's menu and after signing in */
+.team-list { display: flex; flex-direction: column; gap: var(--space-1); max-height: 50vh; overflow-y: auto; }
+.team-list__item {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-shrink: 0;
+    padding: var(--space-2) var(--space-2-5); border: 0; border-radius: var(--radius-sm); background: transparent;
+    color: var(--text); font-size: var(--fs-sm); text-align: left; cursor: pointer;
+}
+.team-list__item:hover { background: var(--surface-2); }
+.team-list__item[aria-current] { background: var(--accent-weak); color: var(--accent); }
+.team-list__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-list__role { flex-shrink: 0; color: var(--text-muted); font-size: var(--fs-xs); }
+.team-chooser__title { margin: 0; font-size: var(--fs-lg); text-align: center; outline: none; }
+#teamChooserList .team-list__item { padding: var(--space-3); border: 1px solid var(--border); }
+.usermenu__badge { margin-top: var(--space-1-5); }
 .nav { display: flex; flex-direction: column; gap: var(--space-1); }
 /* The running version, at the foot of the sidebar */
 .sidebar__version {
