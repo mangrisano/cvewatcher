@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797940050277,
+  "lastUpdate": 1797940870057,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2385,6 +2385,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000020356801101986935",
             "extra": "mean: 23.088908158012444 usec\nrounds: 21341"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "28eca42024c1f54c20faf47e2bda6cf2c64aae60",
+          "message": "feat: database health check, HSTS, signed images and security policy\n\n- GET /health answers 503 when the database fails or does not answer\n  within 3 seconds\n- HSTS for a year when PUBLIC_URL is https, through Hinoki's settings\n- the release workflow signs the images with cosign and attaches their\n  SBOM and provenance; CI and release run with read-only permissions\n- SECURITY.md and weekly Dependabot updates",
+          "timestamp": "2026-12-22T13:00:51+01:00",
+          "tree_id": "e12e277e4f13601fb290946be69c9f01fe9ba039",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/28eca42024c1f54c20faf47e2bda6cf2c64aae60"
+        },
+        "date": 1797940869592,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 190943.1865977981,
+            "unit": "iter/sec",
+            "range": "stddev: 6.07944963158961e-7",
+            "extra": "mean: 5.237159899852282 usec\nrounds: 42364"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 123062.75208497132,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000015642235337463",
+            "extra": "mean: 8.125935614616585 usec\nrounds: 23934"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 45577.11955609731,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000014745743621275805",
+            "extra": "mean: 21.940833684524062 usec\nrounds: 21826"
           }
         ]
       }
