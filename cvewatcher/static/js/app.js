@@ -375,6 +375,20 @@
         loadVersion();
     }
 
+    // A tooltip near the window's edge opens away from it, so it stays in view.
+    // 240px is the tooltip's max-width in app.css.
+    function placeTip(event) {
+        const el = event.target instanceof Element && event.target.closest("[data-tip]");
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        const centre = r.left + r.width / 2;
+        const half = 120 + 8;
+        el.toggleAttribute("data-tip-end", centre + half > document.documentElement.clientWidth);
+        el.toggleAttribute("data-tip-start", !el.hasAttribute("data-tip-end") && centre - half < 0);
+    }
+    document.addEventListener("pointerover", placeTip);
+    document.addEventListener("focusin", placeTip);
+
     // The running version, shown at the foot of the sidebar.
     async function loadVersion() {
         const res = await fetch("/health").catch(() => null);
@@ -1215,8 +1229,9 @@
                     ? `<a href="${esc(f.cve_url)}" target="_blank" rel="noopener">${esc(f.cve_id)}</a>`
                     : esc(f.cve_id);
                 const asset =
-                    esc(f.asset_name || "\u2014") +
+                    `<span class="asset-id">${esc(f.asset_name || "\u2014")}` +
                     (f.asset_version ? ` <span class="muted">v${esc(f.asset_version)}</span>` : "") +
+                    "</span>" +
                     (f.asset_ecosystem
                         ? ` <span class="pill pill--eco">${esc(f.asset_ecosystem)}</span>`
                         : "");

@@ -88,6 +88,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Horizontal scrollbars.** The overview scrolled sideways at every window
+  width: a hidden tooltip at the right edge widened the page. Tooltips now
+  open away from the window's edge, and nothing hidden widens the page. The
+  vulnerability list fits from 1280px up: its summary column takes the room
+  left and ends in an ellipsis, and an asset's name no longer breaks at its
+  hyphen. Narrower, only the tables scroll. Scrollbars are thin and follow
+  the theme.
 - **A status change cleared the triage notes.** A `PATCH` without `notes`,
   as sent by the dashboard's status select, saved them as empty. Notes left
   out are now kept, and `"notes": null` clears them.
