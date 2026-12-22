@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797869424079,
+  "lastUpdate": 1797937260547,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2205,6 +2205,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000010533031264975505",
             "extra": "mean: 24.222877136635688 usec\nrounds: 21178"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "0d193380916bf7af1f62cc4f18af724b05b1a890",
+          "message": "fix: change every colour at once when switching theme",
+          "timestamp": "2026-12-22T12:00:38+01:00",
+          "tree_id": "07b9ff0bd2fc74dcc69944ec1267239156dc5f10",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/0d193380916bf7af1f62cc4f18af724b05b1a890"
+        },
+        "date": 1797937259857,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 122090.0430277546,
+            "unit": "iter/sec",
+            "range": "stddev: 8.597029400687326e-7",
+            "extra": "mean: 8.19067612067817 usec\nrounds: 41605"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 88081.30204423337,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000011096940762570184",
+            "extra": "mean: 11.353147339917978 usec\nrounds: 22913"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 31153.411741920016,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000006032235805471795",
+            "extra": "mean: 32.099213026302365 usec\nrounds: 17979"
           }
         ]
       }
