@@ -190,13 +190,20 @@
     // fetch() wrapper that attaches the access token and, on a 401, tries a
     // silent refresh + one retry before giving up and logging the user out.
     async function apiFetch(url, options = {}) {
+        const from = teamSwitches;
+        // The team changed meanwhile: whoever waits for this answer must neither
+        // show it nor go on, so it never comes.
+        const stale = () => from !== teamSwitches && new Promise(() => {});
         const withAuth = () => ({
             ...options,
             headers: { ...(options.headers || {}), ...authHeaders(), ...teamHeader() },
         });
         let res = await fetch(url, withAuth());
+        if (stale()) return stale();
         if (res.status === 401) {
             const refreshed = await refreshAccessToken();
+            // Not sent again: it would be about the new team.
+            if (stale()) return stale();
             res = refreshed ? await fetch(url, withAuth()) : res;
             if (res.status === 401) logout();
         }
@@ -204,6 +211,7 @@
             const { detail } = await res.clone().json().catch(() => ({}));
             if (detail === "Team not found") leaveView(`You are no longer in the team "${team.name}".`);
         }
+        if (stale()) return stale();
         return res;
     }
 
@@ -436,8 +444,12 @@
         $("userEmailFull").textContent = email;
         $("userAvatar").textContent = initials(email);
         loadVersion();
+        // As it was before a reload, until the server answers: nothing moves.
+        restoreShell();
+        $("teamMenuBtn").disabled = true;
         // First of all: which team, and what its role allows.
         await Promise.all([loadTeams(), loadProfile()]);
+        $("teamMenuBtn").disabled = false;
         await joinInvited();
         // Signed out meanwhile: the session had expired.
         if (!token()) return;
@@ -454,6 +466,7 @@
 
     // --- Teams --------------------------------------------------------------
     const TEAM_KEY = "cvewatcher_team";
+    const SHELL_KEY = "cvewatcher_shell";
     const NOTICE_KEY = "cvewatcher_notice";
     const INVITE_KEY = "cvewatcher_invite";
     const ROLES = { owner: "Owner", admin: "Admin", editor: "Editor", viewer: "Viewer" };
@@ -461,6 +474,8 @@
     // The current one. Null until loaded or chosen: the personal team, as for the
     // server, which refuses what the role does not allow whatever is shown here.
     let team = null;
+    // How many times it changed: tells the answers for an earlier one (apiFetch).
+    let teamSwitches = 0;
     // The invitation behind an #invite= link, until it is accepted.
     let invite = null;
 
@@ -491,6 +506,7 @@
 
     function forgetTeam() {
         sessionStorage.removeItem(TEAM_KEY);
+        sessionStorage.removeItem(SHELL_KEY);
         teams = [];
         team = null;
     }
@@ -530,7 +546,28 @@
         $("teamMenuBtn").setAttribute("aria-expanded", String(open));
     }
 
+    // The sidebar of this tab, for the next reload. The server still decides.
+    function saveShell() {
+        if (team) sessionStorage.setItem(SHELL_KEY, JSON.stringify({ teams, id: team.id, isAdmin }));
+    }
+
+    function restoreShell() {
+        const saved = JSON.parse(sessionStorage.getItem(SHELL_KEY) || "null");
+        if (!saved || saved.id !== sessionStorage.getItem(TEAM_KEY)) return;
+        teams = saved.teams;
+        team = teams.find((t) => t.id === saved.id) || null;
+        isAdmin = saved.isAdmin;
+        renderAdmin();
+        renderTeamSwitch();
+    }
+
+    function renderAdmin() {
+        $("adminBadge").classList.toggle("hidden", !isAdmin);
+        $("adminNav").classList.toggle("hidden", !isAdmin);
+    }
+
     function renderTeamSwitch() {
+        saveShell();
         $("teamCurrent").textContent = team ? team.name : "Personal";
         $("teamCurrentRole").textContent = team ? roleIn(team) : "";
         $("teamMenuList").innerHTML = teamButtons();
@@ -545,21 +582,68 @@
         $("panelNotes").readOnly = !can("findings:triage");
     }
 
-    // The page starts again: nothing of the other team can be left in it.
-    async function openTeam(id, { section = "overview", notice = "" } = {}) {
-        if (!closePanel()) return;
-        await rememberTeam(id);
-        if (notice) sessionStorage.setItem(NOTICE_KEY, notice);
-        history.replaceState(null, "", location.pathname + location.search + "#/" + section);
-        location.reload();
+    // In place, on the same page: the old content stays, dimmed, until the new
+    // team's is ready.
+    async function openTeam(id, { section = currentSection, notice = "" } = {}) {
+        const next = teams.find((t) => t.id === id);
+        if (!next || !closePanel()) return;
+        teamSwitches++;
+        const mine = teamSwitches;
+        team = next;
+        rememberTeam(id);
+        if (section === "team" && team.personal) section = "overview";
+        clearTeamData(section);
+        renderTeamSwitch();
+        if (notice) showToast(notice);
+        const content = document.querySelector(".content");
+        content.classList.add("is-switching");
+        try {
+            await showSection(section, { replace: true, keep: section === currentSection });
+        } finally {
+            if (mine === teamSwitches) content.classList.remove("is-switching");
+        }
+    }
+
+    // Nothing of the other team may be left to see, or to act on. What the page
+    // being shown has is replaced when its new data arrives.
+    function clearTeamData(section) {
+        hideToast(); // its "Undo" is about the other team
+        Object.keys(MODAL_CLOSERS).forEach((id) => {
+            if (!$(id).classList.contains("hidden")) MODAL_CLOSERS[id]();
+        });
+        // Their requests were dropped with the team.
+        document.querySelectorAll(".is-busy").forEach((el) => el.classList.remove("is-busy"));
+        $("inviteSubmit").disabled = false;
+        $("inviteMsg").className = "hidden";
+        $("inviteForm").reset();
+        $("inviteRole").innerHTML = "";
+        clearTimeout(findSearchTimer);
+        selectPage(false);
+        assets = [];
+        exposureById = null;
+        clearAssetFilter();
+        findRequest++;
+        historyRequest++;
+        historyOlder = null;
+        scansRunning = 0;
+        if (section !== "findings") {
+            $("findingsTableWrap").classList.add("hidden");
+            $("findPager").classList.add("hidden");
+        }
+        if (section !== "history") {
+            historyLines = [];
+            $("historyList").innerHTML = "";
+        }
+        if (section !== "team") {
+            ["teamMembers", "teamInvitations", "teamTokens"].forEach((id) => ($(id).innerHTML = ""));
+        }
     }
 
     // Back to the personal team: this one was left, deleted, or left us.
-    let leaving = false;
     function leaveView(notice) {
         const personal = teams.find((t) => t.personal);
-        if (leaving || !personal) return;
-        leaving = true;
+        if (!personal || team === personal) return;
+        teams = teams.filter((t) => t !== team);
         closePanel({ force: true });
         openTeam(personal.id, { notice });
     }
@@ -669,6 +753,7 @@
         }
         closeTeamModal();
         if (!renaming) {
+            await loadTeams();
             openTeam(res.data.id, { section: "team", notice: `Team "${res.data.name}" created: invite its members.` });
             return;
         }
@@ -709,6 +794,7 @@
     async function loadTeam() {
         $("teamName").textContent = team.name;
         $("teamRole").textContent = ROLES[team.role];
+        const mine = teamSwitches;
         const manages = can("team:members");
         if (manages && !$("inviteRole").options.length) $("inviteRole").innerHTML = roleOptions("viewer");
         const [members, invitations, tokens] = await Promise.all([
@@ -716,6 +802,7 @@
             manages ? getTeam("/invitations") : { invitations: [] },
             manages ? getTeam("/tokens") : { tokens: [] },
         ]);
+        if (mine !== teamSwitches) return;
         const loaded = members && invitations && tokens;
         $("teamError").classList.toggle("hidden", Boolean(loaded));
         if (!loaded) return;
@@ -872,8 +959,8 @@
         if (!res || !res.ok) return;
         const profile = await res.json();
         isAdmin = profile.admin === true;
-        $("adminBadge").classList.toggle("hidden", !isAdmin);
-        $("adminNav").classList.toggle("hidden", !isAdmin);
+        renderAdmin();
+        saveShell();
         hasPassword = profile.has_password !== false;
         $("pwdBtn").classList.toggle("hidden", !hasPassword);
         $("deletePasswordField").classList.toggle("hidden", !hasPassword);
@@ -1012,7 +1099,8 @@
 
     // --- Section routing ---------------------------------------------------
     // replace: the URL entry is replaced, not added (first load, back/forward).
-    function showSection(name, { replace = false } = {}) {
+    // keep: what it shows stays until the new data arrives. Resolves once loaded.
+    function showSection(name, { replace = false, keep = false } = {}) {
         if (!closePanel()) return;
         currentSection = name;
         if (replace) replaceRoute = true;
@@ -1030,15 +1118,16 @@
             .forEach((s) => s.classList.add("hidden"));
         $("section-" + name).classList.remove("hidden");
         $("sectionTitle").textContent = SECTION_TITLES[name] || name;
-        if (name === "overview") loadOverview();
-        else if (name === "assets") loadAssets();
-        else if (name === "findings") loadFindings();
-        else if (name === "history") loadChanges();
-        else if (name === "team") {
+        if (name === "overview") return loadOverview(false, { keep });
+        if (name === "assets") return loadAssets({ keep });
+        if (name === "findings") return loadFindings();
+        if (name === "history") return loadChanges();
+        if (name === "team") {
             $("inviteLink").value = "";
             $("inviteNew").classList.add("hidden");
-            loadTeam();
-        } else if (name === "admin") loadAccounts();
+            return loadTeam();
+        }
+        return loadAccounts();
     }
 
     // --- Administration ------------------------------------------------------
@@ -1302,10 +1391,11 @@
     }
 
     // quiet: refresh in place (after a save in the panel), no loading state.
-    async function loadOverview(force = false, { quiet = false } = {}) {
+    async function loadOverview(force = false, { quiet = false, keep = false } = {}) {
+        const mine = teamSwitches;
         const btn = $("overviewRefresh");
         if (btn) btn.classList.add("is-busy");
-        if (!quiet) {
+        if (!quiet && !keep) {
             $("overviewLoading").classList.remove("hidden");
             $("overviewError").classList.add("hidden");
             $("overviewGrid").classList.add("hidden");
@@ -1330,9 +1420,11 @@
         } finally {
             if (btn) btn.classList.remove("is-busy");
         }
+        if (mine !== teamSwitches) return;
         $("overviewLoading").classList.add("hidden");
+        if (!quiet) $("overviewError").classList.toggle("hidden", Boolean(summary));
         if (!summary) {
-            if (!quiet) $("overviewError").classList.remove("hidden");
+            if (keep) $("overviewGrid").classList.add("hidden");
             return;
         }
         renderOverview(summary);
@@ -1462,11 +1554,15 @@
         $("findAssetName").textContent = findState.asset ? findState.asset.label : "";
     }
 
-    async function loadAssets() {
-        $("assetsLoading").classList.remove("hidden");
-        $("assetsTableWrap").classList.add("hidden");
-        $("assetsEmpty").classList.add("hidden");
+    async function loadAssets({ keep = false } = {}) {
+        const mine = teamSwitches;
+        if (!keep) {
+            $("assetsLoading").classList.remove("hidden");
+            $("assetsTableWrap").classList.add("hidden");
+            $("assetsEmpty").classList.add("hidden");
+        }
         const [list, exposure] = await Promise.all([fetchAllAssets(), fetchExposure()]);
+        if (mine !== teamSwitches) return;
         assets = list;
         exposureById = exposure;
         $("assetsLoading").classList.add("hidden");
@@ -1731,7 +1827,7 @@
         } catch (_) {
             /* shown as an error below */
         } finally {
-            if (refresh) scansRunning--;
+            if (refresh && scansRunning) scansRunning--;
         }
         if (request !== findRequest) {
             // A newer request owns the table; re-read it once the scan is done.
@@ -3304,6 +3400,7 @@
         const button = event.target.closest("[data-team]");
         if (!button) return;
         setTeamMenu(false);
+        $("teamMenuBtn").focus();
         if (button.dataset.team !== (team && team.id)) openTeam(button.dataset.team);
     });
     on("teamChooserOut", "click", (event) => {

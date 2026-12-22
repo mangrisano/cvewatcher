@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The team menu is always in the sidebar, with your role in each team and _New
   team_, which was in the user menu.
+- Switching team no longer reloads the dashboard: you stay on the same page, which
+  changes in one step.
 - Deleting an account is refused while it is the only instance admin and others
   have an account.
 
