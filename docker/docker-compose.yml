@@ -73,7 +73,7 @@ services:
   #   docker compose --profile oidc up -d
   # Development only (admin/admin, fixed client secret, plain HTTP).
   keycloak:
-    image: quay.io/keycloak/keycloak:26.7
+    image: quay.io/keycloak/keycloak:26.8
     container_name: cvewatcher_keycloak
     profiles: ["oidc"]
     command: ["start-dev", "--import-realm"]
