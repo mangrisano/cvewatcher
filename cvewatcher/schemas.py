@@ -277,6 +277,19 @@ class InvitationAccept(fastapi.Schema):
     token: InvitationToken
 
 
+class InvitationPreview(Schema):
+    """What the link's page shows before signing in."""
+
+    team_id: UUID
+    team_name: str
+    email: str
+    role: Role
+    # Whether a new account may be created with it.
+    can_sign_up: bool
+    # Null when the link was not emailed: it is not the address's owner asking.
+    has_account: bool | None
+
+
 class ApiTokenCreate(fastapi.Schema):
     name: Annotated[str, Field(min_length=1, max_length=100, pattern=r".*\S.*")]
     permissions: Annotated[list[TokenPermission], Field(min_length=1, max_length=10)]
@@ -302,6 +315,21 @@ class ApiTokenList(Schema):
     tokens: list[ApiTokenInfo]
 
 
+class TeamToken(Schema):
+    id: UUID
+    name: str
+    # Its creator.
+    user_email: str
+    permissions: list[TokenPermission]
+    created_at: datetime
+    expires_at: datetime
+    last_used_at: datetime | None
+
+
+class TeamTokenList(Schema):
+    tokens: list[TeamToken]
+
+
 class ApiTokenCreated(Schema):
     token: str
     info: ApiTokenInfo
@@ -315,9 +343,10 @@ class AlertSeverity(StrEnum):
 
 
 class NotificationSettings(Schema):
-    """A user's alert settings. Webhook URLs are secrets: only their presence."""
+    """Alert settings. Webhook URLs are secrets: only their presence."""
 
-    email: str
+    # None for a team's.
+    email: str | None
     email_available: bool
     min_severity: AlertSeverity
     always_kev: bool

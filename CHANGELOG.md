@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   link is given to who invites, and then it does not. Requests name their team
   with the `X-Team` header; without it they are about the personal team. New routes under `/teams`, and
   `POST /invitations/accept`. Migration `accounts 0005`.
+- **Teams in the dashboard.** _New team_ in the user menu; a team selector and a
+  _Team_ page with members, roles, invitations and every API token of the team,
+  which owners and admins can revoke. Who may only read is not offered what
+  they cannot do.
+- **Chat channels of a team**, set by its owners and admins, besides what each
+  member chose. Migration `accounts 0007`.
 - **API tokens with fine permissions.** A token works in one team and does only
   what you tick: check an SBOM, read, triage, change assets, start scans. It
   never does more than its creator's role allows now, and leaving the team

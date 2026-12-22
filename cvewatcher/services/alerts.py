@@ -2,7 +2,7 @@
 
 Every alert goes to the instance-wide (admin) channels. The members of the
 asset's team also get it, each filtered by their own preferences, by email and
-on the chat webhooks they configured.
+on the chat webhooks they configured, and so do the team's own chat channels.
 """
 
 from collections import defaultdict
@@ -11,7 +11,11 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from cvewatcher.apps.accounts.models import NotificationPreference, User
+from cvewatcher.apps.accounts.models import (
+    NotificationPreference,
+    TeamNotification,
+    User,
+)
 from cvewatcher.apps.inventory.models import AssetCve
 from cvewatcher.schemas import SUPPRESSED_STATUSES, FindingStatus
 from cvewatcher.services.notifications import (
@@ -127,7 +131,9 @@ class AlertPreferences:
     telegram_chat_id: str | None = None
 
     @classmethod
-    def from_row(cls, row: NotificationPreference | None) -> "AlertPreferences":
+    def from_row(
+        cls, row: NotificationPreference | TeamNotification | None
+    ) -> "AlertPreferences":
         if row is None:
             return cls()
         return cls(
@@ -210,9 +216,9 @@ async def deliver_alerts(
     await dispatch(alerts, admin_notifiers)
 
     by_user: dict[str, list[Finding]] = defaultdict(list)
-    members = await member_emails(
-        {UUID(alert["team_id"]) for alert in alerts if alert.get("team_id")}
-    )
+    team_ids = {UUID(alert["team_id"]) for alert in alerts if alert.get("team_id")}
+    await _deliver_to_teams(alerts, team_ids)
+    members = await member_emails(team_ids)
     for alert in alerts:
         if alert.get("team_id"):
             for email in members.get(UUID(alert["team_id"]), []):
@@ -236,3 +242,24 @@ async def deliver_alerts(
         if email.lower() in admin_inbox:
             notifiers.pop("email", None)
         await dispatch(selected, list(notifiers.values()))
+
+
+async def _deliver_to_teams(alerts: list[Finding], team_ids: set[UUID]) -> None:
+    """Send each team's alerts to the chat channels the team itself has."""
+    if not team_ids:
+        return
+    for row in await TeamNotification.filter(team_id__in=list(team_ids)):
+        prefs = AlertPreferences.from_row(row)
+        selected = [
+            alert
+            for alert in alerts
+            if alert.get("team_id") == str(row.team_id) and wants(alert, prefs)
+        ]
+        if selected:
+            channels = team_notifiers(prefs)
+            await dispatch(selected, list(channels.values()))
+
+
+def team_notifiers(prefs: AlertPreferences) -> dict[str, Notifier]:
+    """Chats only: the members are emailed by their own preferences."""
+    return personal_notifiers("", prefs, with_email=False)

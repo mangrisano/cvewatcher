@@ -34,6 +34,9 @@ class AuditQuery(fastapi.Schema):
         ]
         | None
     ) = None
+    team_only: Annotated[
+        bool, Field(description="Only the events of the current team")
+    ] = False
     action: audit.Action | None = None
     category: (
         Annotated[
@@ -74,6 +77,7 @@ async def get_audit_log(
     total, events = await audit.query_events(
         audit.AuditFilters(
             user_email=wanted,
+            team_id=team_of(caller) if query.team_only else None,
             visible_to=None if is_admin else audit.Viewer(own, team_of(caller)),
             action=query.action.value if query.action else None,
             category=query.category,

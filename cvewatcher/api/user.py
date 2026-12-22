@@ -1,9 +1,8 @@
 """The signed-in user's account and alert settings."""
 
-from typing import Any
+from hinoki import Caller, RouteGroup, db, http
 
-from hinoki import UNSET, Caller, RouteGroup, db, http
-
+from cvewatcher.api import alertsettings
 from cvewatcher.api.common import client_ip, http_error, too_many
 from cvewatcher.apps.accounts import emails
 from cvewatcher.apps.accounts.models import (
@@ -14,7 +13,6 @@ from cvewatcher.apps.accounts.models import (
 )
 from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.schemas import (
-    AlertSeverity,
     DeleteAccountRequest,
     Message,
     NotificationSettings,
@@ -33,61 +31,16 @@ from cvewatcher.security import (
 from cvewatcher.services import audit, teams
 from cvewatcher.services.alerts import AlertPreferences, personal_notifiers
 from cvewatcher.services.notifications import email_available
-from cvewatcher.utils import crypto
 from cvewatcher.utils.ratelimit import InMemoryRateLimiter
 
 user = RouteGroup(tags=("user",), access=signed_in)
 
-# Test messages hit external services: a few per user per hour is plenty.
-_test_rate_limiter = InMemoryRateLimiter(max_attempts=5, window_seconds=3600)
 # A stolen session must not be able to brute-force the current password.
 _password_rate_limiter = InMemoryRateLimiter(max_attempts=5, window_seconds=900)
-
-_SAMPLE_ALERT = {
-    "alert": "test",
-    "cve_id": "CVE-0000-0000",
-    "severity": "CRITICAL",
-    "score": 9.8,
-    "asset_name": "cvewatcher",
-    "asset_version": "test",
-    "kev": True,
-}
-_SECRET_FIELDS = (
-    "slack_webhook_url",
-    "teams_webhook_url",
-    "discord_webhook_url",
-    "telegram_bot_token",
-)
-
-_SETTING_FIELDS = (
-    "min_severity",
-    "always_kev",
-    "escalations",
-    *_SECRET_FIELDS,
-    "telegram_chat_id",
-)
 
 
 async def _preferences_row(account: User) -> NotificationPreference | None:
     return await NotificationPreference.aget_or_none(user_id=account.id)
-
-
-def _settings(
-    account: User, row: NotificationPreference | None
-) -> NotificationSettings:
-    prefs = AlertPreferences.from_row(row)
-    return NotificationSettings(
-        email=account.email,
-        email_available=email_available(),
-        min_severity=AlertSeverity(prefs.min_severity),
-        always_kev=prefs.always_kev,
-        escalations=prefs.escalations,
-        slack_configured=prefs.slack_webhook_url is not None,
-        teams_configured=prefs.teams_webhook_url is not None,
-        discord_configured=prefs.discord_webhook_url is not None,
-        telegram_configured=prefs.telegram_bot_token is not None
-        and prefs.telegram_chat_id is not None,
-    )
 
 
 @user.get("/user")
@@ -173,7 +126,7 @@ async def delete_account(body: DeleteAccountRequest, caller: Caller[User]) -> Me
 @user.get("/user/notifications")
 async def get_notification_settings(caller: Caller[User]) -> NotificationSettings:
     account = caller.user
-    return _settings(account, await _preferences_row(account))
+    return alertsettings.view(await _preferences_row(account), account.email)
 
 
 @user.put("/user/notifications", atomic=True)
@@ -184,28 +137,12 @@ async def update_notification_settings(
     row = await _preferences_row(account)
     if row is None:
         row = await NotificationPreference.acreate(user_id=account.id)
-    for field in ("min_severity", "always_kev", "escalations"):
-        value = getattr(update, field)
-        if value is not UNSET and value is not None:
-            setattr(row, field, value)
-    for field in ("slack_webhook_url", "teams_webhook_url", "discord_webhook_url"):
-        value = getattr(update, field)
-        if value is not UNSET:
-            text = value.strip() if value and value.strip() else None
-            setattr(row, field, crypto.encrypt(text) if text else None)
-    if update.telegram_bot_token is not UNSET or update.telegram_chat_id is not UNSET:
-        # The validator guarantees both are set, or this removes Telegram.
-        token = update.telegram_bot_token or None
-        row.telegram_bot_token = crypto.encrypt(token) if token else None
-        row.telegram_chat_id = update.telegram_chat_id or None
-    await row.asave()
-    # Which settings, never their values: webhook URLs and tokens are secrets.
-    sent = [f for f in _SETTING_FIELDS if getattr(update, f) is not UNSET]
-    if sent:
+    if sent := alertsettings.change(row, update):
         await audit.record(
             audit.Action.NOTIFICATIONS_CHANGED, account.email, details={"fields": sent}
         )
-    return _settings(account, row)
+    await row.asave()
+    return alertsettings.view(row, account.email)
 
 
 @user.post(
@@ -214,22 +151,7 @@ async def update_notification_settings(
 )
 async def send_test_notification(caller: Caller[User]) -> TestResults:
     account = caller.user
-    key = account.email.lower()
-    retry_after = _test_rate_limiter.retry_after(key)
-    if retry_after:
-        raise too_many("Too many test notifications. Try again later.", retry_after)
-
     prefs = AlertPreferences.from_row(await _preferences_row(account))
-    notifiers = personal_notifiers(account.email, prefs, email_available())
-    if not notifiers:
-        raise http_error(400, "No notification channel is configured")
-    _test_rate_limiter.record_failure(key)
-
-    sample: dict[str, Any] = {**_SAMPLE_ALERT, "user_email": account.email}
-    results: dict[str, bool] = {}
-    for name, notifier in notifiers.items():
-        try:
-            results[name] = bool(await notifier.notify([sample]))
-        except Exception:
-            results[name] = False
-    return TestResults(results=results)
+    return await alertsettings.send_test(
+        account.email, personal_notifiers(account.email, prefs, email_available())
+    )

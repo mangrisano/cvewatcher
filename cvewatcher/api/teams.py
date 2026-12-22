@@ -5,27 +5,41 @@ Each action names its team in the path; ``X-Team`` is for the team's data.
 
 from uuid import UUID
 
-from hinoki import Caller, RouteGroup
+from hinoki import Caller, RouteGroup, db
 
+from cvewatcher.api import alertsettings
 from cvewatcher.api.common import http_error, too_many
 from cvewatcher.apps.accounts import emails
-from cvewatcher.apps.accounts.models import Invitation, Membership, Team, User
+from cvewatcher.apps.accounts.models import (
+    ApiToken,
+    Invitation,
+    Membership,
+    Team,
+    TeamNotification,
+    User,
+)
 from cvewatcher.schemas import (
     InvitationAccept,
     InvitationCreate,
     InvitationCreated,
     InvitationInfo,
     InvitationList,
+    NotificationSettings,
+    NotificationSettingsUpdate,
     RoleUpdate,
     TeamCreate,
     TeamInfo,
     TeamList,
     TeamMember,
     TeamMembers,
+    TeamToken,
+    TeamTokenList,
+    TestResults,
 )
 from cvewatcher.security import signed_in
 from cvewatcher.services import apitokens, audit, invitations
 from cvewatcher.services import teams as service
+from cvewatcher.services.alerts import AlertPreferences, team_notifiers
 from cvewatcher.services.permissions import Permission, Role
 from cvewatcher.utils.ratelimit import InMemoryRateLimiter
 
@@ -293,6 +307,83 @@ async def revoke_invitation(
         caller.user.email,
         team_id=team.id,
         details={"email": row.email},
+    )
+
+
+@teams.get("/teams/{team_id}/tokens")
+async def list_team_tokens(team_id: UUID, caller: Caller[User]) -> TeamTokenList:
+    """Every member's API tokens for the team, never the tokens themselves."""
+    team, _ = await _reading(team_id, caller.user, Permission.MEMBERS)
+    return TeamTokenList(
+        tokens=[
+            TeamToken.from_model(
+                row,
+                user_email=row.user.email,
+                permissions=apitokens.permissions_of(row),
+            )
+            for row in await apitokens.of_team(team.id)
+        ]
+    )
+
+
+@teams.delete("/teams/{team_id}/tokens/{token_id}", status=204, atomic=True)
+async def revoke_team_token(
+    team_id: UUID, token_id: UUID, caller: Caller[User]
+) -> None:
+    """Anyone's, an owner's too: a leaked token must be stoppable at once."""
+    team, _ = await _changing(team_id, caller.user, Permission.MEMBERS)
+    row = await ApiToken.aget_or_none(id=token_id, team_id=team.id)
+    creator = None if row is None else await User.aget_or_none(id=row.user_id)
+    if row is None or creator is None:
+        raise http_error(404, "API token not found")
+    await ApiToken.adelete(id=row.id)
+    await audit.record(
+        audit.Action.TEAM_TOKEN_REVOKED,
+        caller.user.email,
+        team_id=team.id,
+        details={"name": row.name, "email": creator.email},
+    )
+
+
+@teams.get("/teams/{team_id}/notifications")
+async def get_team_notifications(
+    team_id: UUID, caller: Caller[User]
+) -> NotificationSettings:
+    """The team's chat channels. Members have their own settings besides."""
+    team, _ = await _reading(team_id, caller.user, Permission.MEMBERS)
+    return alertsettings.view(
+        await TeamNotification.aget_or_none(team_id=team.id), None
+    )
+
+
+@teams.put("/teams/{team_id}/notifications", atomic=True)
+async def update_team_notifications(
+    team_id: UUID, update: NotificationSettingsUpdate, caller: Caller[User]
+) -> NotificationSettings:
+    team, _ = await _changing(team_id, caller.user, Permission.MEMBERS)
+    row = await TeamNotification.aget_or_none(team_id=team.id)
+    if row is None:
+        row = await TeamNotification.acreate(team_id=team.id)
+    if sent := alertsettings.change(row, update):
+        await audit.record(
+            audit.Action.TEAM_NOTIFICATIONS_CHANGED,
+            caller.user.email,
+            team_id=team.id,
+            details={"fields": sent},
+        )
+    await row.asave()
+    return alertsettings.view(row, None)
+
+
+@teams.post(
+    "/teams/{team_id}/notifications/test",
+    atomic=db.NoTransaction("only sends test messages; nothing is written"),
+)
+async def send_team_test(team_id: UUID, caller: Caller[User]) -> TestResults:
+    team, _ = await _reading(team_id, caller.user, Permission.MEMBERS)
+    row = await TeamNotification.aget_or_none(team_id=team.id)
+    return await alertsettings.send_test(
+        caller.user.email, team_notifiers(AlertPreferences.from_row(row))
     )
 
 

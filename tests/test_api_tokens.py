@@ -293,4 +293,5 @@ _PUBLIC_AUTH = (
     "verify-email",
     "resend-verification",
     "oidc/exchange",
+    "invitation",
 )

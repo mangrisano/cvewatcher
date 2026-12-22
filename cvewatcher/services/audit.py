@@ -51,6 +51,8 @@ class Action(StrEnum):
     MEMBER_ROLE_CHANGED = "team.member_role_changed"
     MEMBER_REMOVED = "team.member_removed"
     MEMBER_LEFT = "team.member_left"
+    TEAM_NOTIFICATIONS_CHANGED = "team.notifications_changed"
+    TEAM_TOKEN_REVOKED = "team.token_revoked"
     ASSET_CREATED = "asset.created"
     ASSET_UPDATED = "asset.updated"
     ASSET_DELETED = "asset.deleted"

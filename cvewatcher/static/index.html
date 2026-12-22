@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=2">
-    <link rel="stylesheet" href="/static/css/app.css?v=40">
+    <link rel="stylesheet" href="/static/css/app.css?v=41">
 </head>
 
 <body>
@@ -91,6 +91,12 @@
                 <span class="logo__text"><span class="logo__cve">cve</span>watcher</span>
             </span>
 
+            <!-- Only for who belongs to a shared team. -->
+            <label id="teamSwitch" class="team-switch hidden">
+                <span class="team-switch__label">Team</span>
+                <select id="teamSelect"></select>
+            </label>
+
             <nav class="nav">
                 <a href="#/overview" class="nav__item is-active" data-section="overview">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
@@ -120,6 +126,16 @@
                         <path d="M12 16h.01" />
                     </svg>
                     <span>Vulnerabilities</span>
+                </a>
+                <a href="#/team" class="nav__item" data-section="team" data-shared>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <circle cx="9" cy="8" r="4" />
+                        <path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1" />
+                        <path d="M16 4.2a4 4 0 0 1 0 7.6" />
+                        <path d="M19 14.5a6 6 0 0 1 3 5.5v1" />
+                    </svg>
+                    <span>Team</span>
                 </a>
             </nav>
             <span id="appVersion" class="sidebar__version"></span>
@@ -171,6 +187,16 @@
                                 <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
                             </svg>
                             Notifications
+                        </button>
+                        <button type="button" class="menu-item" id="newTeamBtn">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="9" cy="8" r="4" />
+                                <path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1" />
+                                <path d="M19 8v6" />
+                                <path d="M16 11h6" />
+                            </svg>
+                            New team
                         </button>
                         <button type="button" class="menu-item" id="tokensBtn">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
@@ -225,7 +251,7 @@
                     <div class="section-head">
                         <div class="section-head__filters"></div>
                         <div class="section-head__actions">
-                            <button id="overviewRefresh" class="btn btn--sm"
+                            <button id="overviewRefresh" class="btn btn--sm" data-needs="scan:run"
                                 data-tip="Re-check all sources now (bypasses cache)">
                                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
                                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -301,10 +327,10 @@
                             <input id="assetFilter" class="input-sm" placeholder="Filter assets…">
                         </div>
                         <div class="section-head__actions">
-                            <button id="sbomImportBtn" class="btn"
+                            <button id="sbomImportBtn" class="btn" data-needs="assets:write"
                                 data-tip="Create assets from a CycloneDX or SPDX JSON file">Import SBOM</button>
                             <input type="file" id="sbomFile" accept=".json,application/json" hidden>
-                            <button id="assetAddBtn" class="btn btn--primary">+ Add asset</button>
+                            <button id="assetAddBtn" class="btn btn--primary" data-needs="assets:write">+ Add asset</button>
                         </div>
                     </div>
                     <div id="sbomResult" class="section-note hidden"></div>
@@ -363,7 +389,7 @@
                                 suppressed</label>
                         </div>
                         <div class="section-head__actions">
-                            <button id="findRefresh" class="btn btn--sm"
+                            <button id="findRefresh" class="btn btn--sm" data-needs="scan:run"
                                 data-tip="Scan all your assets now against NVD and OSV.dev">
                                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
                                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -444,6 +470,7 @@
                                 <button type="button" data-kind="vulnerabilities" aria-pressed="false">Vulnerabilities</button>
                                 <button type="button" data-kind="triage" aria-pressed="false">Triage</button>
                                 <button type="button" data-kind="assets" aria-pressed="false">Assets</button>
+                                <button type="button" data-kind="team" aria-pressed="false" data-shared>Team</button>
                             </div>
                         </div>
                         <div class="section-head__actions">
@@ -458,6 +485,58 @@
                         <button type="button" id="historyRetry" class="btn btn--sm">Try again</button>
                     </div>
                     <button type="button" id="historyMore" class="btn hidden">Show earlier changes</button>
+                </section>
+
+                <!-- Team: only when the current team is a shared one -->
+                <section id="section-team" class="section hidden">
+                    <div class="section-head">
+                        <div class="section-head__filters">
+                            <strong id="teamName" class="team-name"></strong>
+                            <span id="teamRole" class="pill pill--eco"></span>
+                        </div>
+                        <div class="section-head__actions">
+                            <button type="button" id="teamNotifBtn" class="btn btn--sm" data-needs="team:members">Chat channels</button>
+                            <button type="button" id="teamRename" class="btn btn--sm" data-needs="team:members">Rename</button>
+                            <button type="button" id="teamLeave" class="btn btn--sm">Leave</button>
+                            <button type="button" id="teamDelete" class="btn btn--sm btn--danger" data-needs="team:delete">Delete team</button>
+                        </div>
+                    </div>
+                    <div id="teamError" class="alert alert--error load-error hidden">
+                        <span>Could not load the team.</span>
+                        <button type="button" id="teamRetry" class="btn btn--sm">Try again</button>
+                    </div>
+                    <div class="card">
+                        <h2 class="card__title">Members</h2>
+                        <p class="card__hint">Owners do everything. Admins manage members. Editors change assets, scan
+                            and triage. Viewers only read.</p>
+                        <ul id="teamMembers" class="people"></ul>
+                    </div>
+                    <div class="card" data-needs="team:members">
+                        <h2 class="card__title">Invitations</h2>
+                        <p class="card__hint">The link works once, for that address only, and lasts 7 days.</p>
+                        <form id="inviteForm" class="invite-form">
+                            <input id="inviteEmail" class="input-sm" type="email" maxlength="100"
+                                placeholder="name@example.com" aria-label="Email address to invite" autocomplete="off"
+                                required>
+                            <select id="inviteRole" class="input-sm" aria-label="Role"></select>
+                            <button type="submit" id="inviteSubmit" class="btn btn--primary">Invite</button>
+                        </form>
+                        <div id="inviteMsg" class="hidden" role="status"></div>
+                        <div id="inviteNew" class="token-new hidden">
+                            <p>This server sends no email: <strong>copy the link</strong> and hand it over yourself. It is
+                                not shown again.</p>
+                            <div class="channel-row">
+                                <input id="inviteLink" class="input-sm token-new__text" readonly aria-label="Invitation link">
+                                <button type="button" id="inviteCopy" class="btn btn--sm btn--primary">Copy</button>
+                            </div>
+                        </div>
+                        <ul id="teamInvitations" class="people"></ul>
+                    </div>
+                    <div class="card" data-needs="team:members">
+                        <h2 class="card__title">API tokens</h2>
+                        <p class="card__hint">Every member's tokens for this team. Create your own from the user menu.</p>
+                        <ul id="teamTokens" class="people"></ul>
+                    </div>
                 </section>
             </div>
         </main>
@@ -491,10 +570,30 @@
             </div>
         </div>
 
+        <div id="teamModal" class="modal-overlay hidden">
+            <div class="modal">
+                <div class="modal__head">
+                    <span class="modal__title" id="teamModalTitle">New team</span>
+                    <button id="teamModalClose" class="modal__close" aria-label="Close">&times;</button>
+                </div>
+                <form id="teamForm" class="form">
+                    <p id="teamModalHint" class="hint">Its members share assets, vulnerabilities and history. Your
+                        personal ones stay yours only.</p>
+                    <label>Name <input id="teamFormName" maxlength="100" placeholder="e.g. Platform" autocomplete="off"
+                            required></label>
+                    <div id="teamFormMsg" class="hidden"></div>
+                    <div class="form__actions">
+                        <button type="button" id="teamCancel" class="btn">Cancel</button>
+                        <button type="submit" id="teamSubmit" class="btn btn--primary">Create team</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <div id="notifModal" class="modal-overlay hidden">
             <div class="modal">
                 <div class="modal__head">
-                    <span class="modal__title">Notifications</span>
+                    <span class="modal__title" id="notifTitle">Notifications</span>
                     <button id="notifClose" class="modal__close" aria-label="Close">&times;</button>
                 </div>
                 <form id="notifForm" class="form">
@@ -647,8 +746,8 @@
                     <button id="deleteClose" class="modal__close" aria-label="Close">&times;</button>
                 </div>
                 <form id="deleteForm" class="form">
-                    <p class="hint">This permanently deletes your account, your assets, their findings and
-                        your notification settings. It cannot be undone.</p>
+                    <p class="hint">This permanently deletes your account, your personal assets, their findings and
+                        your notification settings. Teams you share with others stay. It cannot be undone.</p>
                     <label id="deletePasswordField">Password
                         <input id="deletePassword" type="password" autocomplete="current-password" required>
                     </label>
@@ -729,7 +828,7 @@
                             placeholder="Why this status: a ticket, a workaround, who decided&hellip;"></textarea>
                     </label>
                     <div class="form__actions">
-                        <button type="submit" id="panelSave" class="btn btn--primary" disabled>Save</button>
+                        <button type="submit" id="panelSave" class="btn btn--primary" data-needs="findings:triage" disabled>Save</button>
                     </div>
                 </form>
                 <section class="panel__section">
@@ -745,7 +844,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=52"></script>
+    <script src="/static/js/app.js?v=53"></script>
 </body>
 
 </html>

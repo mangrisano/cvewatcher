@@ -126,6 +126,7 @@ class ApiToken(Model):
     """A token for scripts and CI, for one team; only its SHA-256 is kept."""
 
     team: ClassVar[Related[Team]]
+    user: ClassVar[Related[User]]
 
     id: UUID = pk(default_factory=uuid4)
     user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE)
@@ -153,6 +154,27 @@ class NotificationPreference(Model):
     # 2.x keyed this table by user_id alone; Hinoki models need their own key.
     id: UUID = pk(default_factory=uuid4)
     user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE, unique=True)
+    min_severity: str = field(max_length=10, default="HIGH")
+    always_kev: bool = True
+    escalations: bool = True
+    slack_webhook_url: str | None = None
+    teams_webhook_url: str | None = None
+    discord_webhook_url: str | None = None
+    telegram_bot_token: str | None = None
+    telegram_chat_id: str | None = field(max_length=64, default=None)
+    updated_at: datetime | None = field(default_factory=utc_now)
+
+
+@db.table("team_notifications")
+class TeamNotification(Model):
+    """The chat channels of a shared team; without a row it has none.
+
+    Members also get the team's alerts by their own ``NotificationPreference``.
+    Secrets are encrypted as there.
+    """
+
+    id: UUID = pk(default_factory=uuid4)
+    team_id: UUID = foreign_key(Team, on_delete=OnDelete.CASCADE, unique=True)
     min_severity: str = field(max_length=10, default="HIGH")
     always_kev: bool = True
     escalations: bool = True

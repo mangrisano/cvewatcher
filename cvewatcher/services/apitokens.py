@@ -61,6 +61,12 @@ async def listed(user_id: UUID) -> list[ApiToken]:
     return list(await rows.order_by("-created_at", "id"))
 
 
+async def of_team(team_id: UUID) -> list[ApiToken]:
+    """Every member's tokens for the team, with their ``user`` loaded."""
+    rows = ApiToken.filter(team_id=team_id).select_related("user")
+    return list(await rows.order_by("-created_at", "id"))
+
+
 async def find(text: str) -> tuple[ApiToken, User] | None:
     """The unexpired token with this text and its user; notes that it was used."""
     now = datetime.now(UTC)

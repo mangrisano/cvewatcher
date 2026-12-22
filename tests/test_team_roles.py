@@ -90,6 +90,9 @@ async def test_each_role_can_do_what_it_says_and_no_more(client):
         ("get", f"{team}/members", None, everyone),
         ("get", f"{team}/invitations", None, managers),
         ("post", f"{team}/invitations", {"email": "new@example.com"}, managers),
+        ("get", f"{team}/tokens", None, managers),
+        ("get", f"{team}/notifications", None, managers),
+        ("put", f"{team}/notifications", {"min_severity": "LOW"}, managers),
         ("patch", team, {"name": "Renamed"}, managers),
     ]
     for method, url, body, allowed in cases:
@@ -356,6 +359,7 @@ async def test_the_history_says_who_did_what_and_only_to_the_team(client):
         "finding.status_changed": "editor@example.com",
         "finding.detected": None,
         "asset.created": "owner@example.com",
+        "team.created": "owner@example.com",
     }
     # Other people's sign-ins are not the team's business, nor is this a stranger's.
     log = await client.get("/audit", token=tokens["viewer"], headers=in_team)
@@ -396,6 +400,66 @@ async def test_alerts_and_the_digest_reach_every_member(client, monkeypatch):
     assert sent["viewer@example.com"].endswith("(team Platform)")
 
 
+async def test_the_teams_own_channels_get_its_alerts_only(client, monkeypatch):
+    team_id, tokens = await _team_with_everyone(client)
+    url = f"/teams/{team_id}/notifications"
+    hook = "https://hooks.slack.com/services/T0/B0/team-secret"
+    reply = await client.put(
+        url, json={"slack_webhook_url": hook}, token=tokens["admin"]
+    )
+    assert (reply.body["slack_configured"], reply.body["email"]) == (True, None)
+    assert b"team-secret" not in reply.raw
+
+    sent = []
+
+    async def notify(self, findings):
+        sent.append((self.webhook_url, [f["cve_id"] for f in findings]))
+        return True
+
+    monkeypatch.setattr(alerts.SlackNotifier, "notify", notify)
+    alert = {"alert": "new", "severity": "HIGH", "status": "open"}
+    await alerts.deliver_alerts(
+        [
+            {**alert, "cve_id": _CVE, "team_id": str(team_id)},
+            {**alert, "cve_id": "CVE-LOW", "severity": "LOW", "team_id": str(team_id)},
+            {**alert, "cve_id": "CVE-ELSEWHERE", "team_id": str(uuid4())},
+        ],
+        [],
+    )
+    assert sent == [(hook, [_CVE])]
+    (event,) = await AuditEvent.filter(action="team.notifications_changed")
+    assert event.details == {"fields": ["slack_webhook_url"]}
+
+
+async def test_admins_see_and_revoke_the_teams_tokens(client):
+    team_id, tokens = await _team_with_everyone(client)
+    made = await _token(client, tokens["owner"], team_id, "findings:read")
+    # One for the personal team is nobody else's business.
+    personal = await _user_id("owner@example.com")
+    await _token(client, tokens["owner"], personal, "findings:read")
+    url = f"/teams/{team_id}/tokens"
+    reply = await client.get(url, token=tokens["admin"])
+    (listed,) = reply.body["tokens"]
+    assert (listed["name"], listed["user_email"]) == ("ci", "owner@example.com")
+    assert made.body["token"].encode() not in reply.raw
+    path = f"{url}/{listed['id']}"
+    assert (await client.delete(path, token=tokens["editor"])).status == 403
+    assert (await client.delete(path, token=tokens["admin"])).status == 204
+    assert (await client.get("/assets/", token=made.body["token"])).status == 401
+
+
+async def test_the_teams_own_events_are_in_its_history(client):
+    team_id, tokens = await _team_with_everyone(client)
+    owner = {"token": tokens["owner"], "headers": _in(team_id)}
+    changes = await client.get("/changes", query="kind=team", **owner)
+    (day,) = changes.body["days"]
+    assert [(c["action"], c["by"]) for c in day["changes"]] == [
+        ("team.created", "owner@example.com")
+    ]
+    log = await client.get("/audit", query="team_only=true", **owner)
+    assert [e["action"] for e in log.body["events"]] == ["team.created"]
+
+
 # ---------------------------------------------------------------------------
 # Invitations
 
@@ -423,8 +487,17 @@ async def test_without_email_the_link_is_given_to_who_invites(client):
     path, _, token = created["link"].partition("#invite=")
     assert path == "/dashboard" and token
 
-    _, other = await _sign_in(client, "other")
     body = {"token": token}
+    shown = await client.post("/auth/invitation", json=body)
+    assert shown.body == {
+        "team_id": str(team_id),
+        "team_name": "Platform",
+        "email": "guest@example.com",
+        "role": "editor",
+        "can_sign_up": True,
+        "has_account": None,
+    }
+    _, other = await _sign_in(client, "other")
     reply = await client.post("/invitations/accept", json=body, token=other)
     assert reply.status == 403
     _, guest = await _sign_in(client, "guest")
@@ -511,6 +584,8 @@ async def test_an_emailed_invitation_signs_up_even_when_registration_is_closed(
             }
             return await client.post("/auth/register", json=body)
 
+        shown = await client.post("/auth/invitation", json={"token": token})
+        assert (shown.body["can_sign_up"], shown.body["has_account"]) == (True, False)
         assert (await register()).status == 403
         assert (await register(invitation="wrong")).status == 400
         # The link opens the door to its own address only.
@@ -539,6 +614,9 @@ async def test_a_link_handed_over_does_not_open_a_closed_registration(make_app):
             },
         )
         assert reply.status == 403
+        token = {"token": created["link"].partition("#invite=")[2]}
+        shown = await app.client.post("/auth/invitation", json=token)
+        assert shown.body["can_sign_up"] is False
 
 
 @pytest.mark.parametrize("name", ["", "  ", "a\nSubject: b", "x" * 101])

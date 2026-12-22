@@ -37,6 +37,7 @@
         assets: "Assets",
         findings: "Vulnerabilities",
         history: "History",
+        team: "Team",
     };
     const EDIT_SVG =
         '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
@@ -190,13 +191,17 @@
     async function apiFetch(url, options = {}) {
         const withAuth = () => ({
             ...options,
-            headers: { ...(options.headers || {}), ...authHeaders() },
+            headers: { ...(options.headers || {}), ...authHeaders(), ...teamHeader() },
         });
         let res = await fetch(url, withAuth());
         if (res.status === 401) {
             const refreshed = await refreshAccessToken();
             res = refreshed ? await fetch(url, withAuth()) : res;
             if (res.status === 401) logout();
+        }
+        if (res.status === 404 && inSharedTeam()) {
+            const { detail } = await res.clone().json().catch(() => ({}));
+            if (detail === "Team not found") leaveView(`You are no longer in the team "${team.name}".`);
         }
         return res;
     }
@@ -219,7 +224,7 @@
         $("loginError").classList.add("hidden");
         $("resendVerifyLink").classList.add("hidden");
         $("regUsername").value = "";
-        $("loginEmail").value = "";
+        $("loginEmail").value = invite ? invite.email : "";
         $("loginPassword").value = "";
     }
 
@@ -259,10 +264,16 @@
         try {
             if (authMode === "register") {
                 const username = $("regUsername").value;
+                const invited = invite && invite.email === email.trim().toLowerCase();
                 const res = await fetch("/auth/register", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ username, email, password }),
+                    body: JSON.stringify({
+                        username,
+                        email,
+                        password,
+                        ...(invited ? { invitation: sessionStorage.getItem(INVITE_KEY) } : {}),
+                    }),
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) {
@@ -406,24 +417,386 @@
         localStorage.removeItem(TOKEN_KEY);
         localStorage.removeItem(REFRESH_KEY);
         localStorage.removeItem(EMAIL_KEY);
+        forgetTeam();
         history.replaceState(null, "", location.pathname + location.search);
         setAuthMode("login");
         $("appView").classList.add("hidden");
         $("loginView").classList.remove("hidden");
     }
 
-    function enterApp() {
+    async function enterApp() {
         $("loginView").classList.add("hidden");
         $("appView").classList.remove("hidden");
         const email = localStorage.getItem(EMAIL_KEY) || "";
         $("userEmail").textContent = email;
         $("userEmailFull").textContent = email;
         $("userAvatar").textContent = initials(email);
+        loadVersion();
+        // First of all: which team, and what its role allows.
+        await loadTeams();
+        await joinInvited();
+        // Signed out meanwhile: the session had expired.
+        if (!token()) return;
+        renderTeamSwitch();
         const route = readRoute();
         if (route) applyRoute(route);
         else showSection("overview", { replace: true });
         loadProfile();
-        loadVersion();
+        const notice = sessionStorage.getItem(NOTICE_KEY);
+        sessionStorage.removeItem(NOTICE_KEY);
+        if (notice) showToast(notice);
+    }
+
+    // --- Teams --------------------------------------------------------------
+    const TEAM_KEY = "cvewatcher_team";
+    const NOTICE_KEY = "cvewatcher_notice";
+    const INVITE_KEY = "cvewatcher_invite";
+    const ROLES = { owner: "Owner", admin: "Admin", editor: "Editor", viewer: "Viewer" };
+    let teams = [];
+    // The current one. Null until loaded: the personal team, as for the server,
+    // which refuses what the role does not allow whatever is shown here.
+    let team = null;
+    // The invitation behind an #invite= link, until it is accepted.
+    let invite = null;
+
+    const inSharedTeam = () => Boolean(team && !team.personal);
+    const teamHeader = () => (inSharedTeam() ? { "X-Team": team.id } : {});
+    const can = (permission) => !team || team.permissions.includes(permission);
+    const isMe = (email) => email === localStorage.getItem(EMAIL_KEY);
+
+    async function loadTeams() {
+        const res = await apiFetch("/teams").catch(() => null);
+        const data = res && res.ok ? await res.json().catch(() => null) : null;
+        teams = data ? data.teams : [];
+        // Each tab keeps its own team; a new one opens on the last chosen.
+        const wanted = sessionStorage.getItem(TEAM_KEY) || localStorage.getItem(TEAM_KEY);
+        team = teams.find((t) => t.id === wanted) || teams.find((t) => t.personal) || null;
+    }
+
+    function rememberTeam(id) {
+        sessionStorage.setItem(TEAM_KEY, id);
+        localStorage.setItem(TEAM_KEY, id);
+    }
+
+    function forgetTeam() {
+        sessionStorage.removeItem(TEAM_KEY);
+        localStorage.removeItem(TEAM_KEY);
+        teams = [];
+        team = null;
+    }
+
+    function renderTeamSwitch() {
+        $("teamSwitch").classList.toggle("hidden", teams.length < 2);
+        $("teamSelect").innerHTML = teams
+            .map((t) => `<option value="${esc(t.id)}"${t === team ? " selected" : ""}>${esc(t.name)}</option>`)
+            .join("");
+        document.querySelectorAll("[data-shared]").forEach((el) => {
+            el.classList.toggle("not-allowed", !inSharedTeam());
+        });
+        document.querySelectorAll("[data-needs]").forEach((el) => {
+            el.classList.toggle("not-allowed", !can(el.dataset.needs));
+        });
+        $("appView").classList.toggle("no-triage", !can("findings:triage"));
+        $("panelStatus").disabled = !can("findings:triage");
+        $("panelNotes").readOnly = !can("findings:triage");
+    }
+
+    // The page starts again: nothing of the other team can be left in it.
+    function openTeam(id, { section = "overview", notice = "" } = {}) {
+        if (!closePanel()) {
+            $("teamSelect").value = team ? team.id : "";
+            return;
+        }
+        rememberTeam(id);
+        if (notice) sessionStorage.setItem(NOTICE_KEY, notice);
+        history.replaceState(null, "", location.pathname + location.search + "#/" + section);
+        location.reload();
+    }
+
+    // Back to the personal team: this one was left, deleted, or left us.
+    let leaving = false;
+    function leaveView(notice) {
+        const personal = teams.find((t) => t.personal);
+        if (leaving || !personal) return;
+        leaving = true;
+        closePanel({ force: true });
+        openTeam(personal.id, { notice });
+    }
+
+    // --- Invitation link: #invite=<token> ---
+    async function openInviteLink() {
+        const match = location.hash.match(/^#invite=([A-Za-z0-9_-]+)$/);
+        if (match) {
+            history.replaceState(null, "", location.pathname + location.search);
+            sessionStorage.setItem(INVITE_KEY, match[1]);
+        } else if (token()) {
+            return false;
+        }
+        const text = sessionStorage.getItem(INVITE_KEY);
+        if (!text) return false;
+        const res = await fetch("/auth/invitation", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token: text }),
+        }).catch(() => null);
+        const data = res ? await res.json().catch(() => ({})) : {};
+        if (!res || !res.ok) {
+            sessionStorage.removeItem(INVITE_KEY);
+            const why = errorText(data, "Could not open the invitation");
+            if (token()) sessionStorage.setItem(NOTICE_KEY, why);
+            else {
+                $("loginError").textContent = why;
+                $("loginError").classList.remove("hidden");
+            }
+            return false;
+        }
+        const what = `the team "${data.team_name}" as ${ROLES[data.role].toLowerCase()}`;
+        if (token()) {
+            const mine = isMe(data.email);
+            const agreed = confirm(
+                mine ? `Join ${what}?` : `This invitation to ${what} is for ${data.email}. Sign out and continue?`
+            );
+            if (!agreed) sessionStorage.removeItem(INVITE_KEY);
+            if (!agreed || mine) return false;
+            await logout();
+        }
+        invite = data;
+        await registrationChecked;
+        document.querySelector(".auth-toggle").classList.toggle("hidden", !data.can_sign_up);
+        setAuthMode(data.can_sign_up && data.has_account === false ? "register" : "login");
+        showAuthCard("loginForm");
+        showCardMessage("loginNotice", `You are invited to ${what}. Continue as ${data.email}.`, true);
+        return true;
+    }
+
+    // Signed in with an invitation waiting: join, and open its team.
+    async function joinInvited() {
+        const text = sessionStorage.getItem(INVITE_KEY);
+        if (!text || !token()) return;
+        sessionStorage.removeItem(INVITE_KEY);
+        // Signing up with it has joined already.
+        let joined = invite && teams.find((t) => t.id === invite.team_id);
+        invite = null;
+        if (!joined) {
+            const res = await apiFetch("/invitations/accept", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ token: text }),
+            }).catch(() => null);
+            const data = res ? await res.json().catch(() => ({})) : {};
+            if (!res || !res.ok) {
+                sessionStorage.setItem(NOTICE_KEY, errorText(data, "Could not accept the invitation"));
+                return;
+            }
+            joined = data;
+        }
+        rememberTeam(joined.id);
+        sessionStorage.setItem(NOTICE_KEY, `You are in the team "${joined.name}".`);
+        await loadTeams();
+    }
+
+    // --- New team, rename ---
+    let renaming = false;
+    function openTeamModal(rename) {
+        $("userMenu").classList.add("hidden");
+        renaming = rename;
+        $("teamForm").reset();
+        $("teamFormMsg").className = "hidden";
+        $("teamSubmit").disabled = false;
+        $("teamModalTitle").textContent = rename ? "Rename team" : "New team";
+        $("teamModalHint").classList.toggle("hidden", rename);
+        $("teamSubmit").textContent = rename ? "Save" : "Create team";
+        if (rename) $("teamFormName").value = team.name;
+        $("teamModal").classList.remove("hidden");
+        $("teamFormName").focus();
+    }
+
+    function closeTeamModal() {
+        $("teamModal").classList.add("hidden");
+    }
+
+    async function submitTeam(event) {
+        event.preventDefault();
+        $("teamSubmit").disabled = true;
+        const res = await sendTeam(renaming ? "PATCH" : "POST", renaming ? teamPath() : "/teams", {
+            name: $("teamFormName").value,
+        });
+        $("teamSubmit").disabled = false;
+        if (!res.ok) {
+            showCardMessage("teamFormMsg", res.error || "Could not save the team.", false);
+            return;
+        }
+        closeTeamModal();
+        if (!renaming) {
+            openTeam(res.data.id, { section: "team", notice: `Team "${res.data.name}" created: invite its members.` });
+            return;
+        }
+        await loadTeams();
+        renderTeamSwitch();
+        loadTeam();
+    }
+
+    // --- Team page ---
+    const teamPath = (rest = "") => "/teams/" + encodeURIComponent(team.id) + rest;
+
+    // {ok, data, error} of a request that changes something.
+    async function sendTeam(method, url, body) {
+        const res = await apiFetch(url, {
+            method,
+            headers: { "Content-Type": "application/json" },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+        }).catch(() => null);
+        const data = res ? await res.json().catch(() => ({})) : {};
+        return { ok: Boolean(res && res.ok), data, error: errorText(data, "") };
+    }
+
+    async function getTeam(rest) {
+        const res = await apiFetch(teamPath(rest)).catch(() => null);
+        return res && res.ok ? res.json().catch(() => null) : null;
+    }
+
+    // As the server's Role.may_manage: only owners make, or unmake, owners.
+    const mayManage = (role) => can("team:members") && (team.role === "owner" || role !== "owner");
+
+    function roleOptions(selected) {
+        return Object.entries(ROLES)
+            .filter(([role]) => mayManage(role))
+            .map(([role, text]) => `<option value="${role}"${role === selected ? " selected" : ""}>${text}</option>`)
+            .join("");
+    }
+
+    async function loadTeam() {
+        $("teamName").textContent = team.name;
+        $("teamRole").textContent = ROLES[team.role];
+        const manages = can("team:members");
+        if (manages && !$("inviteRole").options.length) $("inviteRole").innerHTML = roleOptions("viewer");
+        const [members, invitations, tokens] = await Promise.all([
+            getTeam("/members"),
+            manages ? getTeam("/invitations") : { invitations: [] },
+            manages ? getTeam("/tokens") : { tokens: [] },
+        ]);
+        const loaded = members && invitations && tokens;
+        $("teamError").classList.toggle("hidden", Boolean(loaded));
+        if (!loaded) return;
+        $("teamMembers").innerHTML = members.members
+            .map((m) => {
+                const me = isMe(m.email);
+                const role = mayManage(m.role)
+                    ? `<select class="input-sm" data-role="${esc(m.user_id)}" data-current="${esc(m.role)}" aria-label="Role of ${esc(m.email)}">${roleOptions(m.role)}</select>`
+                    : `<span class="pill pill--cpe">${ROLES[m.role]}</span>`;
+                const remove =
+                    mayManage(m.role) && !me
+                        ? `<button type="button" class="btn btn--sm" data-remove="${esc(m.user_id)}" data-name="${esc(m.email)}">Remove</button>`
+                        : "";
+                return personRow(
+                    `<strong>${esc(m.username)}</strong>${me ? ' <span class="muted">(you)</span>' : ""}`,
+                    `${esc(m.email)} \u00b7 joined ${formatDate(m.joined_at)}`,
+                    role + remove
+                );
+            })
+            .join("");
+        $("teamInvitations").innerHTML =
+            invitations.invitations
+                .map((i) =>
+                    personRow(
+                        `<strong>${esc(i.email)}</strong> <span class="pill pill--cpe">${ROLES[i.role]}</span>`,
+                        `expires ${formatDate(i.expires_at)}`,
+                        mayManage(i.role)
+                            ? `<button type="button" class="btn btn--sm" data-uninvite="${esc(i.id)}">Revoke</button>`
+                            : ""
+                    )
+                )
+                .join("") || '<li class="muted">Nobody is waiting to join.</li>';
+        $("teamTokens").innerHTML =
+            tokens.tokens
+                .map((t) => {
+                    const used = t.last_used_at ? `last used ${formatDate(t.last_used_at)}` : "never used";
+                    const expired = new Date(t.expires_at) <= new Date();
+                    return personRow(
+                        `<strong>${esc(t.name)}</strong> <span class="muted">${esc(t.user_email)}</span>`,
+                        `${tokenCan(t)}<br>${expired ? "expired" : "expires"} ${formatDate(t.expires_at)} \u00b7 ${used}`,
+                        `<button type="button" class="btn btn--sm" data-team-token="${esc(t.id)}" data-name="${esc(t.name)}">Revoke</button>`
+                    );
+                })
+                .join("") || '<li class="muted">No API tokens for this team.</li>';
+    }
+
+    const personRow = (who, meta, actions) =>
+        `<li class="person"><div class="person__who">${who}<div class="person__meta">${meta}</div></div><div class="person__actions">${actions}</div></li>`;
+
+    async function changeRole(select) {
+        const path = teamPath("/members/" + encodeURIComponent(select.dataset.role));
+        const res = await sendTeam("PATCH", path, { role: select.value });
+        if (!res.ok) {
+            select.value = select.dataset.current;
+            showToast(res.error || "Could not change the role.", { error: true });
+            return;
+        }
+        showToast(`${res.data.email} is now ${ROLES[res.data.role].toLowerCase()}.`);
+        if (isMe(res.data.email)) {
+            await loadTeams();
+            renderTeamSwitch();
+            $("inviteRole").innerHTML = "";
+        }
+        loadTeam();
+    }
+
+    // Remove, revoke: ask, delete, reload the page's lists.
+    async function deleteFromTeam(button, path, question) {
+        if (question && !confirm(question)) return;
+        button.disabled = true;
+        const res = await sendTeam("DELETE", teamPath(path));
+        button.disabled = false;
+        if (!res.ok) showToast(res.error || "Could not do it.", { error: true });
+        loadTeam();
+    }
+
+    async function sendInvite(event) {
+        event.preventDefault();
+        $("inviteNew").classList.add("hidden");
+        $("inviteMsg").className = "hidden";
+        $("inviteSubmit").disabled = true;
+        const email = $("inviteEmail").value.trim();
+        const res = await sendTeam("POST", teamPath("/invitations"), { email, role: $("inviteRole").value });
+        $("inviteSubmit").disabled = false;
+        if (!res.ok) {
+            showCardMessage("inviteMsg", res.error || "Could not send the invitation.", false);
+            return;
+        }
+        $("inviteEmail").value = "";
+        if (res.data.link) {
+            $("inviteLink").value = new URL(res.data.link, location.origin).href;
+            $("inviteNew").classList.remove("hidden");
+            $("inviteLink").select();
+        } else {
+            showCardMessage("inviteMsg", `Invitation sent to ${email}.`, true);
+        }
+        loadTeam();
+    }
+
+    async function leaveTeam() {
+        if (!confirm(`Leave the team "${team.name}"? Your API tokens for it stop working.`)) return;
+        const me = teamMemberId();
+        const res = await sendTeam("DELETE", teamPath("/members/" + encodeURIComponent(me)));
+        if (res.ok) leaveView(`You left the team "${team.name}".`);
+        else showToast(res.error || "Could not leave the team.", { error: true });
+    }
+
+    // The personal team has its user's id.
+    const teamMemberId = () => teams.find((t) => t.personal).id;
+
+    async function deleteTeam() {
+        const typed = prompt(
+            `This deletes the team, its assets, their vulnerabilities and triage, for every member. Type its name to confirm: ${team.name}`
+        );
+        if (typed === null) return;
+        if (typed.trim() !== team.name) {
+            showToast("The name does not match: nothing was deleted.", { error: true });
+            return;
+        }
+        const res = await sendTeam("DELETE", teamPath());
+        if (res.ok) leaveView(`Team "${team.name}" deleted.`);
+        else showToast(res.error || "Could not delete the team.", { error: true });
     }
 
     // A tooltip near the window's edge opens away from it, so it stays in view.
@@ -487,9 +860,9 @@
     // --- The URL: the section shown and the vulnerability list's filters ---
     // #/overview, #/assets, #/findings?q=&severity=&status=&suppressed=1
     // &asset=<id>&sort=&order=&page=, #/history?kind=. Back and forward move between views, and
-    // a copied link opens the same list. (#oidc=, #verify= and #reset= are
-    // read and removed before this runs.)
-    const SECTIONS = ["overview", "assets", "findings", "history"];
+    // a copied link opens the same list. (#oidc=, #verify=, #reset= and #invite=
+    // are read and removed before this runs.)
+    const SECTIONS = ["overview", "assets", "findings", "history", "team"];
     let currentSection = null;
     // The next URL change replaces the entry instead of adding one.
     let replaceRoute = false;
@@ -526,6 +899,7 @@
     function readRoute() {
         const match = location.hash.match(/^#\/([a-z]+)(?:\?(.*))?$/);
         if (!match || !SECTIONS.includes(match[1])) return null;
+        if (match[1] === "team" && !inSharedTeam()) return null;
         return { section: match[1], params: new URLSearchParams(match[2] || "") };
     }
 
@@ -612,6 +986,11 @@
         else if (name === "assets") loadAssets();
         else if (name === "findings") loadFindings();
         else if (name === "history") loadChanges();
+        else if (name === "team") {
+            $("inviteLink").value = "";
+            $("inviteNew").classList.add("hidden");
+            loadTeam();
+        }
     }
 
     // --- Overview ----------------------------------------------------------
@@ -673,8 +1052,47 @@
                 return ["+", "", assets("added"), c.asset_deleted ? "" : "#/assets"];
             case "asset.deleted":
                 return ["\u2212", "", assets("deleted"), ""];
-            default:
+            case "asset.updated":
                 return ["\u270e", "", assets("changed"), c.asset_deleted ? "" : "#/assets"];
+            default:
+                return ["\u2022", "", c.count > 1 ? plural(c.count, "team change", "team changes") : teamText(c), ""];
+        }
+    }
+
+    const personName = (email) => (isMe(email) ? "you" : esc(email));
+
+    const namesActor = (action) => action === "team.member_joined" || action === "team.member_left";
+
+    // What happened in the team itself, from one of its audit events.
+    function teamText(event) {
+        const d = event.details || {};
+        const strong = (value) => `<strong>${esc(value)}</strong>`;
+        const role = (value) => strong(ROLES[value] || value);
+        const email = event.by || event.user_email;
+        const who = isMe(email) ? "You" : strong(email);
+        switch (event.action) {
+            case "team.created":
+                return `Team ${strong(d.name)} created`;
+            case "team.renamed":
+                return `Team renamed from ${strong(d.from)} to ${strong(d.to)}`;
+            case "team.member_invited":
+                return `${strong(d.email)} invited as ${role(d.role)}`;
+            case "team.invitation_revoked":
+                return `Invitation of ${strong(d.email)} revoked`;
+            case "team.member_joined":
+                return `${who} joined the team as ${role(d.role)}`;
+            case "team.member_role_changed":
+                return `${strong(d.email)} changed from ${role(d.from)} to ${role(d.to)}`;
+            case "team.member_removed":
+                return `${strong(d.email)} removed from the team`;
+            case "team.member_left":
+                return `${who} left the team`;
+            case "team.notifications_changed":
+                return "Chat channels changed";
+            case "team.token_revoked":
+                return `API token ${strong(d.name)} of ${strong(d.email)} revoked`;
+            default:
+                return esc(event.action);
         }
     }
 
@@ -686,9 +1104,10 @@
             c.asset_name ? esc(c.asset_name) : c.assets > 1 && c.action.startsWith("finding.") ? `on ${formatCount(c.assets)} assets` : "",
         ].filter(Boolean).join(" \u00b7 ");
         const note = (c.details || {}).notes;
+        const by = inSharedTeam() && c.by && !namesActor(c.action) ? ` <span class="change__about">by ${personName(c.by)}</span>` : "";
         const time = new Date(c.at).toLocaleTimeString(undefined, { timeStyle: "short" });
         const inner = `<span class="change__mark${tone ? ` change__mark--${tone}` : ""}" aria-hidden="true">${mark}</span>
-            <span class="change__text">${text}${c.critical ? ` <span class="badge-sev sev-critical">${formatCount(c.critical)} CRITICAL</span>` : ""}${about ? ` <span class="change__about">${about}</span>` : ""}${note ? `<span class="change__note">${esc(note)}</span>` : ""}</span>
+            <span class="change__text">${text}${c.critical ? ` <span class="badge-sev sev-critical">${formatCount(c.critical)} CRITICAL</span>` : ""}${about ? ` <span class="change__about">${about}</span>` : ""}${by}${note ? `<span class="change__note">${esc(note)}</span>` : ""}</span>
             <time class="change__time" datetime="${esc(c.at)}">${esc(time)}</time>`;
         if (opens !== null) {
             const id = `changeEvents${opens}`;
@@ -1038,6 +1457,10 @@
                 const match = a.cpe
                     ? `<span class="pill pill--cpe" title="${esc(a.cpe)}">CPE</span>`
                     : '<span class="pill pill--cpe">keyword</span>';
+                const actions = can("assets:write")
+                    ? `<button class="icon-btn" data-edit="${esc(a.id)}" title="Edit">${EDIT_SVG}</button>
+                        <button class="icon-btn icon-btn--danger" data-del="${esc(a.id)}" title="Delete">${TRASH_SVG}</button>`
+                    : "";
                 return `<tr>
                     <td class="mono">${esc(a.name)}</td>
                     <td>${a.version ? esc(a.version) : '<span class="dash">\u2014</span>'}</td>
@@ -1045,10 +1468,7 @@
                     <td>${eco}</td>
                     <td>${match}</td>
                     <td class="cell-summary">${a.description ? esc(a.description) : '<span class="dash">\u2014</span>'}</td>
-                    <td class="cell-actions"><div class="row-actions">
-                        <button class="icon-btn" data-edit="${esc(a.id)}" title="Edit">${EDIT_SVG}</button>
-                        <button class="icon-btn icon-btn--danger" data-del="${esc(a.id)}" title="Delete">${TRASH_SVG}</button>
-                    </div></td>
+                    <td class="cell-actions"><div class="row-actions">${actions}</div></td>
                 </tr>`;
             })
             .join("");
@@ -1334,7 +1754,7 @@
         }
         if (data.unscanned_assets) {
             parts.push(
-                `${data.unscanned_assets} asset(s) not scanned yet \u2014 use Rescan to check them.`
+                `${data.unscanned_assets} asset(s) not scanned yet${can("scan:run") ? " \u2014 use Rescan to check them" : ""}.`
             );
         }
         $("findScanInfo").textContent = parts.join(" \u00b7 ");
@@ -1527,6 +1947,7 @@
 
     function statusSelect(f) {
         const cur = f.status || "open";
+        if (!can("findings:triage")) return esc(STATUS_LABELS[cur] || cur);
         const opts = Object.entries(STATUS_LABELS)
             .map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`)
             .join("");
@@ -1697,10 +2118,10 @@
         }
     }
 
-    function historyItem(text, when, { actor, note } = {}) {
+    function historyItem(text, when, { actor, by, note } = {}) {
         const date = new Date(when);
         const time = date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-        const who = actor === "user" ? "You \u00b7 " : actor === "system" ? "Scan \u00b7 " : "";
+        const who = actor === "user" ? `${isMe(by) ? "You" : esc(by)} \u00b7 ` : actor === "system" ? "Scan \u00b7 " : "";
         return (
             `<li class="history__item${actor === "user" ? " history__item--user" : ""}">` +
             `<div>${text}</div>` +
@@ -1722,7 +2143,7 @@
             return;
         }
         const items = history.events.map((e) =>
-            historyItem(historyText(e), e.occurred_at, { actor: e.actor, note: (e.details || {}).notes })
+            historyItem(historyText(e), e.occurred_at, { actor: e.actor, by: e.user_email, note: (e.details || {}).notes })
         );
         // Findings older than the audit log have no event for their detection.
         const detected = history.events.some((e) => e.action === "finding.detected");
@@ -1733,7 +2154,7 @@
     // --- History: every change, a few lines per day ---------------------------
     const HISTORY_DAYS = 14;
     const EVENTS_PAGE = 100;
-    const HISTORY_KINDS = ["", "vulnerabilities", "triage", "assets"];
+    const HISTORY_KINDS = ["", "vulnerabilities", "triage", "assets", "team"];
     let historyKind = "";
     // The "before" of the next page; only the latest request may render.
     let historyOlder = null;
@@ -1819,8 +2240,8 @@
         box.querySelector(".change-events__more")?.remove();
         box.insertAdjacentHTML("beforeend", '<li class="muted">Loading&hellip;</li>');
         const params = new URLSearchParams({
-            // An admin would otherwise read every account's events.
-            user: localStorage.getItem(EMAIL_KEY) || "",
+            // An admin would otherwise read every team's events.
+            team_only: "true",
             action: change.action,
             since: dayStart(date),
             until: dayStart(date, 1),
@@ -1873,6 +2294,11 @@
             parts.push(`<span>${assetChangeText(e)}</span>`);
         } else if (e.action.startsWith("finding.")) {
             parts.push(`<span>${historyText(e)}</span>`);
+        } else if (e.action.startsWith("team.")) {
+            parts.push(`<span>${teamText(e)}</span>`);
+        }
+        if (inSharedTeam() && e.actor === "user" && !change.by && !namesActor(e.action)) {
+            parts.push(`<span class="muted">by ${personName(e.user_email)}</span>`);
         }
         if (!change.asset_id && e.asset_name) parts.push(`<span class="muted">${esc(e.asset_name)}</span>`);
         if (d.notes) parts.push(`<span class="change__note">${esc(d.notes)}</span>`);
@@ -1894,24 +2320,12 @@
         "assets:write": "Add, change and delete assets",
         "scan:run": "Start scans",
     };
-    let tokenTeams = [];
-
-    async function loadTokenTeams() {
-        const res = await apiFetch("/teams").catch(() => null);
-        const data = res && res.ok ? await res.json().catch(() => null) : null;
-        tokenTeams = data ? data.teams : [];
-        $("tokenTeam").innerHTML = tokenTeams
-            .map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`)
-            .join("");
-        // Who only has the personal team has nothing to choose.
-        $("tokenTeamField").classList.toggle("hidden", tokenTeams.length < 2);
-        showTokenPermissions();
-    }
+    const tokenCan = (t) => t.permissions.map((p) => esc(TOKEN_PERMISSIONS[p] || p)).join(" \u00b7 ");
 
     // Those the role in the chosen team has; a new token starts with the CI one.
     function showTokenPermissions() {
         const ticked = tickedPermissions();
-        const team = tokenTeams.find((t) => t.id === $("tokenTeam").value);
+        const team = teams.find((t) => t.id === $("tokenTeam").value);
         const inputs = Object.entries(TOKEN_PERMISSIONS)
             .filter(([value]) => !team || team.permissions.includes(value))
             .map(
@@ -1927,6 +2341,10 @@
 
     function resetTokenForm() {
         $("tokenForm").reset();
+        $("tokenTeam").innerHTML = $("teamSelect").innerHTML;
+        $("tokenTeam").value = team ? team.id : "";
+        // Who only has the personal team has nothing to choose.
+        $("tokenTeamField").classList.toggle("hidden", teams.length < 2);
         $("tokenPermissions").innerHTML = '<input type="checkbox" value="sbom:check" checked>';
         showTokenPermissions();
     }
@@ -1934,8 +2352,6 @@
     function openTokens() {
         $("userMenu").classList.add("hidden");
         resetTokenForm();
-        $("tokenTeamField").classList.add("hidden");
-        loadTokenTeams();
         $("tokenSubmit").disabled = false;
         hideNewToken();
         $("tokensMsg").className = "hidden";
@@ -1972,7 +2388,7 @@
                     return `<li class="token">
                         <div class="token__what">
                             <strong>${esc(t.name)}</strong> <span class="pill pill--cpe">${esc(t.team_name)}</span>
-                            <div class="token__meta">${t.permissions.map((p) => esc(TOKEN_PERMISSIONS[p] || p)).join(" \u00b7 ")}</div>
+                            <div class="token__meta">${tokenCan(t)}</div>
                             <div class="token__meta"><span class="token__hint">cvw_\u2026${esc(t.hint)}</span> \u00b7 <span${expired ? ' class="token__expired"' : ""}>${expired ? "expired" : "expires"} ${formatDate(t.expires_at)}</span> \u00b7 ${used}</div>
                         </div>
                         <button type="button" class="btn btn--sm" data-revoke="${esc(t.id)}" data-name="${esc(t.name)}">${expired ? "Remove" : "Revoke"}</button>
@@ -2017,13 +2433,13 @@
         loadTokens();
     }
 
-    async function copyToken() {
-        $("tokenText").select();
+    async function copyFrom(id, done) {
+        $(id).select();
         // Without HTTPS browsers offer no clipboard: the text is selected.
         const copied = navigator.clipboard
-            ? await navigator.clipboard.writeText($("tokenText").value).then(() => true, () => false)
+            ? await navigator.clipboard.writeText($(id).value).then(() => true, () => false)
             : false;
-        showToast(copied ? "Token copied" : "Press Ctrl+C or \u2318C to copy the token");
+        showToast(copied ? done : "Press Ctrl+C or \u2318C to copy it");
     }
 
     async function revokeToken(button) {
@@ -2287,7 +2703,9 @@
         $("notifMinSeverity").value = settings.min_severity;
         $("notifAlwaysKev").checked = settings.always_kev;
         $("notifEscalations").checked = settings.escalations;
-        $("notifEmailInfo").textContent = settings.email_available
+        $("notifEmailInfo").textContent = settings.email === null
+            ? "Alerts on this team's assets are sent to these chats, besides what each member chose for themselves."
+            : settings.email_available
             ? `Alerts are always emailed to ${settings.email}.`
             : "Email is not configured on this server: add a chat channel to get alerts.";
         clearedChannels.clear();
@@ -2300,12 +2718,17 @@
         renderChannel("telegram", settings.telegram_configured);
     }
 
-    async function openNotifications() {
+    // The account's settings, or the current team's.
+    let notifUrl = "/user/notifications";
+
+    async function openNotifications(ofTeam = false) {
         $("userMenu").classList.add("hidden");
         $("notifMsg").className = "hidden";
-        const res = await apiFetch("/user/notifications").catch(() => null);
+        notifUrl = ofTeam ? teamPath("/notifications") : "/user/notifications";
+        $("notifTitle").textContent = ofTeam ? "Chat channels of the team" : "Notifications";
+        const res = await apiFetch(notifUrl).catch(() => null);
         if (!res || !res.ok) {
-            showToast("Could not load your notification settings.", { error: true });
+            showToast("Could not load the notification settings.", { error: true });
             return;
         }
         fillNotifications(await res.json());
@@ -2348,7 +2771,7 @@
             payload.telegram_bot_token = "";
             payload.telegram_chat_id = "";
         }
-        const res = await apiFetch("/user/notifications", {
+        const res = await apiFetch(notifUrl, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
@@ -2364,7 +2787,7 @@
     }
 
     async function testNotifications() {
-        const res = await apiFetch("/user/notifications/test", { method: "POST" });
+        const res = await apiFetch(notifUrl + "/test", { method: "POST" });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
             showNotifMessage(errorText(data, "Test failed"), false);
@@ -2473,6 +2896,7 @@
             localStorage.removeItem(TOKEN_KEY);
             localStorage.removeItem(REFRESH_KEY);
             localStorage.removeItem(EMAIL_KEY);
+            forgetTeam();
             setAuthMode("login");
             $("appView").classList.add("hidden");
             $("loginView").classList.remove("hidden");
@@ -2597,7 +3021,7 @@
 
     // --- Init --------------------------------------------------------------
     applyTheme(localStorage.getItem(THEME_KEY) || "dark");
-    checkRegistration();
+    const registrationChecked = checkRegistration();
     document.querySelectorAll(".nav__item").forEach((item) => {
         item.addEventListener("click", (event) => {
             event.preventDefault();
@@ -2633,6 +3057,7 @@
     // Modals close with Escape or a click on the backdrop.
     const MODAL_CLOSERS = {
         assetModal: closeAssetModal,
+        teamModal: closeTeamModal,
         notifModal: closeNotifications,
         pwdModal: closePassword,
         deleteModal: closeDeleteAccount,
@@ -2767,7 +3192,7 @@
     on("tokensClose", "click", closeTokens);
     on("tokenForm", "submit", createToken);
     on("tokenTeam", "change", showTokenPermissions);
-    on("tokenCopy", "click", copyToken);
+    on("tokenCopy", "click", () => copyFrom("tokenText", "Token copied"));
     on("tokensList", "click", (event) => {
         const button = event.target.closest("[data-revoke]");
         if (button) revokeToken(button);
@@ -2780,7 +3205,29 @@
     on("assetModalClose", "click", closeAssetModal);
     on("assetCancel", "click", closeAssetModal);
     on("assetForm", "submit", submitAsset);
-    on("notifBtn", "click", openNotifications);
+    on("notifBtn", "click", () => openNotifications());
+    on("teamSelect", "change", () => openTeam($("teamSelect").value));
+    on("newTeamBtn", "click", () => openTeamModal(false));
+    on("teamRename", "click", () => openTeamModal(true));
+    on("teamModalClose", "click", closeTeamModal);
+    on("teamCancel", "click", closeTeamModal);
+    on("teamForm", "submit", submitTeam);
+    on("teamNotifBtn", "click", () => openNotifications(true));
+    on("teamLeave", "click", leaveTeam);
+    on("teamDelete", "click", deleteTeam);
+    on("teamRetry", "click", loadTeam);
+    on("inviteForm", "submit", sendInvite);
+    on("inviteCopy", "click", () => copyFrom("inviteLink", "Link copied"));
+    on("teamMembers", "change", (event) => changeRole(event.target));
+    on("section-team", "click", (event) => {
+        const b = event.target.closest("button");
+        if (!b) return;
+        const { remove, uninvite, teamToken, name } = b.dataset;
+        const id = encodeURIComponent(remove || uninvite || teamToken || "");
+        if (remove) deleteFromTeam(b, "/members/" + id, `Remove ${name} from the team? Their API tokens for it stop working.`);
+        else if (uninvite) deleteFromTeam(b, "/invitations/" + id);
+        else if (teamToken) deleteFromTeam(b, "/tokens/" + id, `Revoke "${name}"? Whatever uses it stops working at once.`);
+    });
     on("notifClose", "click", closeNotifications);
     on("notifCancel", "click", closeNotifications);
     on("notifForm", "submit", saveNotifications);
@@ -2805,6 +3252,7 @@
     if (!openResetLink()) {
         (async () => {
             if (await openOidcLink()) return;
+            if (await openInviteLink()) return;
             if (!(await openVerifyLink()) && token()) enterApp();
         })();
     }

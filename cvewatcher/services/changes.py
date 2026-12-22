@@ -34,6 +34,7 @@ _PER_EVENT = (
     Action.FINDING_ESCALATED,
     Action.FINDING_STATUS_CHANGED,
     Action.FINDING_NOTES_CHANGED,
+    *(a for a in Action if a.value.startswith("team.")),
 )
 
 
@@ -41,12 +42,15 @@ class Kind(StrEnum):
     VULNERABILITIES = "vulnerabilities"
     TRIAGE = "triage"
     ASSETS = "assets"
+    TEAM = "team"
 
     def covers(self, action: Action) -> bool:
         if action in (Action.FINDING_STATUS_CHANGED, Action.FINDING_NOTES_CHANGED):
             return self is Kind.TRIAGE
         if action.value.startswith("asset."):
             return self is Kind.ASSETS
+        if action.value.startswith("team."):
+            return self is Kind.TEAM
         return self is Kind.VULNERABILITIES
 
 

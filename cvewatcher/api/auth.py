@@ -6,10 +6,12 @@ from cvewatcher.api.common import client_ip, http_error, optional_body, too_many
 from cvewatcher.api.oidc import public_providers
 from cvewatcher.api.teams import join_team
 from cvewatcher.apps.accounts import emails
-from cvewatcher.apps.accounts.models import User
+from cvewatcher.apps.accounts.models import Team, User
 from cvewatcher.config import get_settings
 from cvewatcher.schemas import (
     ForgotPasswordRequest,
+    InvitationAccept,
+    InvitationPreview,
     LoginResponse,
     Message,
     OidcProviderInfo,
@@ -37,6 +39,7 @@ from cvewatcher.security import (
 from cvewatcher.services import apitokens, audit, invitations
 from cvewatcher.services.blocklist import is_token_revoked, revoke_token
 from cvewatcher.services.oidc.accounts import user_by_email
+from cvewatcher.services.permissions import Role
 from cvewatcher.services.teams import create_user
 from cvewatcher.utils.ratelimit import (
     login_ip_rate_limiter,
@@ -83,6 +86,28 @@ def _limit_email_links(request: http.Request, email: str) -> None:
         raise too_many("Too many requests. Please try again later.", retry_after)
     reset_ip_rate_limiter.record_failure(ip)
     reset_email_rate_limiter.record_failure(email)
+
+
+@auth.post(
+    "/auth/invitation",
+    access=_SIGN_IN,
+    atomic=db.NoTransaction("only reads; a POST keeps the token out of URLs and logs"),
+)
+async def preview_invitation(body: InvitationAccept) -> InvitationPreview:
+    """What an invitation link is for."""
+    row = await invitations.find(body.token)
+    team = None if row is None else await Team.aget_or_none(id=row.team_id)
+    if row is None or team is None:
+        raise http_error(400, "Invitation expired or revoked")
+    known = await user_by_email(row.email) is not None if row.emailed else None
+    return InvitationPreview(
+        team_id=team.id,
+        team_name=team.name,
+        email=row.email,
+        role=Role(row.role),
+        can_sign_up=row.emailed or await _registration_open(),
+        has_account=known,
+    )
 
 
 @auth.post("/auth/register", access=_SIGN_IN, atomic=True)

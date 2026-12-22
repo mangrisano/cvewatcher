@@ -16,6 +16,7 @@ _TEAM_MIGRATIONS = (
     "accounts/migrations/0004-teams",
     "accounts/migrations/0005-invitations",
     "accounts/migrations/0006-token-permissions",
+    "accounts/migrations/0007-team-notifications",
     "inventory/migrations/0006-asset-teams",
     "audit/migrations/0002-event-teams",
 )

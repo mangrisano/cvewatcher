@@ -334,6 +334,15 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.45; }
 }
 .sidebar .logo { color: var(--nav-text); margin-bottom: var(--space-6); padding: 0 var(--space-2); }
 .sidebar .logo__mark, .sidebar .logo__cve { color: var(--nav-brand); }
+/* What the role in the current team does not allow, or a personal team has not. */
+.not-allowed { display: none !important; }
+.team-switch { display: flex; flex-direction: column; gap: var(--space-1); margin: calc(-1 * var(--space-3)) 0 var(--space-4); padding: 0 var(--space-2); }
+.team-switch__label { color: var(--nav-muted); font-size: var(--fs-xs); }
+.team-switch select {
+    width: 100%; padding: var(--space-2); border: 1px solid var(--nav-border); border-radius: var(--radius-sm);
+    background: var(--nav-hover-bg); color: var(--nav-text); font-size: var(--fs-sm); text-overflow: ellipsis; cursor: pointer;
+}
+.team-switch option { background: var(--surface); color: var(--text); }
 .nav { display: flex; flex-direction: column; gap: var(--space-1); }
 /* The running version, at the foot of the sidebar */
 .sidebar__version {
@@ -577,6 +586,19 @@ a.link-btn { text-decoration: none; }
 .token-form__permissions legend { margin-bottom: var(--space-2); padding: 0; font-size: var(--fs-sm); }
 .token-form__row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 
+/* Team page */
+#section-team .card { margin-bottom: var(--space-4); }
+.team-name { font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.people { list-style: none; margin: 0; padding: 0; font-size: var(--fs-sm); }
+.person { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); padding: var(--space-2-5) 0; border-bottom: 1px solid var(--border); }
+.person:last-child { border-bottom: 0; }
+.person__who { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.person__meta { margin-top: var(--space-0-5); color: var(--text-muted); font-size: var(--fs-xs); }
+.person__actions { display: flex; align-items: center; gap: var(--space-2); }
+.invite-form { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+.invite-form input { flex: 1 1 220px; min-width: 0; }
+#inviteMsg:not(.hidden) { margin-bottom: var(--space-3); }
+
 /* Recent sign-ins */
 .signins { list-style: none; margin: 0 0 var(--space-3); padding: 0; font-size: var(--fs-sm); }
 .signin { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
@@ -734,6 +756,9 @@ a.link-btn { text-decoration: none; }
 
 /* Several rows at once: a checkbox column and a bar that floats at the bottom */
 .table { --select-w: 40px; }
+/* Who cannot triage has nothing to select. */
+.no-triage .table { --select-w: 0px; }
+.no-triage .cell-select { display: none; }
 /* Exactly --select-w wide: the sticky CVE column starts right after it. */
 .table .cell-select {
     box-sizing: border-box; width: var(--select-w); min-width: var(--select-w); max-width: var(--select-w);

@@ -39,7 +39,8 @@ curl -s "$BASE/assets/$ASSET/vulnerabilities" -H "Authorization: Bearer $TOKEN" 
 
 ## Features
 
-- **Asset inventory** — track software with name, version, optional CPE, **ecosystem** and description, scoped per user.
+- **Asset inventory** — track software with name, version, optional CPE, **ecosystem** and description, owned by a team or by you alone.
+- **Teams** — share assets, triage and history with owners, admins, editors and viewers; invite by email.
 - **SBOM import** — upload a **CycloneDX** or **SPDX** JSON SBOM to create one asset per package in one go, each with its OSV.dev ecosystem taken from the package URL (purl).
 - **CI check** — one command fails a build when its SBOM has vulnerabilities at or above the severity you choose, minus those you accepted.
 - **Precise CVE matching** — NVD `cpeName` lookups evaluate version ranges server-side (no keyword 100-result cap).
@@ -103,6 +104,10 @@ these sections:
   per day: vulnerabilities found and resolved, triage decisions with their
   notes, assets. A line that sums up several opens to list them.
 
+- **Team** — members and roles, invitations, the team's chat channels and API
+  tokens. It appears, with a team selector, once you belong to a shared team
+  (user menu → _New team_, or an invitation).
+
 The dashboard reads findings **from the database**, as stored by the last scan,
 so it stays fast with thousands of findings and keeps working when NVD or
 OSV.dev are down. A new, imported or re-identified asset is scanned in the
@@ -117,7 +122,7 @@ closed by default**: only the very first account (bootstrap) can always
 register — after that, new sign-ups require `REGISTRATION_ENABLED=true` (see
 [Authentication & Access Control](#authentication--access-control)). When
 single sign-on is configured, the card also shows one _Sign in with …_ button
-per provider. The user menu offers _API tokens_, _Recent sign-ins_ (with failed attempts and password
+per provider. The user menu offers _New team_, _API tokens_, _Recent sign-ins_ (with failed attempts and password
 changes), _Change password_ (accounts with a password)
 and _Delete account_. Sessions
 refresh themselves silently in the background using the refresh token, so you
@@ -308,7 +313,7 @@ Alerts go to two audiences:
 
 - **Admins** receive every alert on the `NOTIFY_*` channels; the email feed goes
   to `NOTIFY_EMAIL_TO` and to every address in `ADMIN_EMAILS`.
-- **Each user** receives the alerts on their own assets, by email to their
+- **Each member** of the asset's team receives its alerts, by email to their
   account address (always on when SMTP is configured) and optionally on their
   own Slack, Microsoft Teams or Discord webhook, or Telegram bot. In the
   dashboard (user menu →
@@ -316,9 +321,11 @@ Alerts go to two audiences:
   whether KEV findings always alert, and whether to be told about escalations.
   Findings marked _fixed_ or _false positive_ never alert; _accepted risk_ ones
   only alert when they enter KEV.
+- **Shared teams** can have their own Slack, Microsoft Teams, Discord or
+  Telegram channel (_Team_ → _Chat channels_), set by an owner or admin.
 
-Independently, `DIGEST_ENABLED` emails each user a periodic digest of their
-active findings.
+Independently, `DIGEST_ENABLED` emails each user a periodic digest of the
+active findings of their teams.
 
 ## API Endpoints
 
@@ -369,6 +376,36 @@ manages the account (password, notifications, tokens) and has no admin rights,
 even if its owner is an admin. A password **reset** by email revokes every token
 of the account; a password change keeps them.
 
+### Teams
+
+Every account has a personal team, never shared. Create others and invite
+people to them; each asset, finding and event belongs to one team.
+
+| Role   | Reads | Changes assets, scans, triages | Members, invitations, channels | Deletes the team |
+| ------ | ----- | ------------------------------ | ------------------------------ | ---------------- |
+| Owner  | yes   | yes                            | yes                            | yes              |
+| Admin  | yes   | yes                            | yes, except owners             | no               |
+| Editor | yes   | yes                            | no                             | no               |
+| Viewer | yes   | no                             | no                             | no               |
+
+Requests about assets, findings and history are about your personal team, or
+the one named by the `X-Team: <team id>` header.
+
+An invitation link works once, for that address only, for 7 days. With email
+configured (`NOTIFY_EMAIL_*` and `PUBLIC_URL`) it is mailed, and lets a new
+person **sign up even when registration is closed**. Without, the link is given
+to whoever invites and works for existing accounts only, or while registration
+is open.
+
+- `GET /teams`, `POST /teams` (`name`) - Your teams, with your role and permissions; create one
+- `PATCH /teams/{id}` (`name`), `DELETE /teams/{id}` - Rename; delete with all its data
+- `GET /teams/{id}/members` - Who is in it
+- `PATCH /teams/{id}/members/{user_id}` (`role`), `DELETE …` - Change a role; remove someone, or leave. A team always keeps an owner
+- `GET /teams/{id}/invitations`, `POST …` (`email`, `role`), `DELETE …/{invitation_id}` - Pending invitations; invite; revoke
+- `POST /invitations/accept` (`token`) - Join, signed in with the invited address
+- `GET /teams/{id}/tokens`, `DELETE …/{token_id}` - Every member's API tokens for the team; revoke one
+- `GET /teams/{id}/notifications`, `PUT …`, `POST …/test` - The team's chat channels, as `/user/notifications`
+
 ### Asset Management
 
 - `POST /assets/` - Create new asset
@@ -404,9 +441,9 @@ empty when none is known.
 
 ### Audit Log
 
-- `GET /audit` - Who did what and when, newest first: `limit` ≤ 200, `offset`, filtered by `action` or `category` (`account`, `settings`, `asset`, `finding`), `asset_id`, `cve_id`, `since`, `until` (times with an offset). You see your own account's events; admins (`ADMIN_EMAILS`) see every account's, or one with `user=<email>`
+- `GET /audit` - Who did what and when, newest first: `limit` ≤ 200, `offset`, filtered by `action` or `category` (`account`, `settings`, `team`, `asset`, `finding`), `asset_id`, `cve_id`, `since`, `until` (times with an offset). You see the team's events and your own account's (`team_only=true` for the former alone); admins (`ADMIN_EMAILS`) see every account's, or one with `user=<email>`
 
-- `GET /changes` - What changed in your assets and findings, by day, newest first: `days` ≤ 31 (default 7), `tz` (IANA time zone, default `UTC`), `kind` (`vulnerabilities`, `triage`, `assets`), `before` (a date; the answer's `older` is the next page's). Events are counted per asset; more than three lines of a kind in a day become one
+- `GET /changes` - What changed in your assets and findings, by day, newest first: `days` ≤ 31 (default 7), `tz` (IANA time zone, default `UTC`), `kind` (`vulnerabilities`, `triage`, `assets`, `team`), `before` (a date; the answer's `older` is the next page's). Events are counted per asset; more than three lines of a kind in a day become one
 
 Recorded: sign-ins (failed ones too), sign-outs, password changes and resets,
 alert settings (which ones changed, never their values), assets added, changed

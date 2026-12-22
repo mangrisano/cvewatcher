@@ -315,12 +315,12 @@ async def test_notification_settings_reject_invalid_values(client, payload):
 async def test_test_notification_needs_a_channel_and_reports_results(
     client, monkeypatch
 ):
-    from cvewatcher.api import user as user_routes
+    from cvewatcher.api import alertsettings
     from cvewatcher.utils.ratelimit import InMemoryRateLimiter
 
     # The limiter is per process: start from a fresh one in each backend's run.
     monkeypatch.setattr(
-        user_routes,
+        alertsettings,
         "_test_rate_limiter",
         InMemoryRateLimiter(max_attempts=5, window_seconds=3600),
     )
