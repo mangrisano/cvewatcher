@@ -7,12 +7,22 @@ enqueueing the next slot.
 """
 
 import time
+from contextlib import asynccontextmanager
 
 import pytest
+from hinoki import mail
 
 from cvewatcher import jobs
-from cvewatcher.jobs import DigestCycle, MonitoringCycle, run_monitoring_cycle
+from cvewatcher.apps.accounts import emails
+from cvewatcher.jobs import (
+    DigestCycle,
+    MailPurge,
+    MonitoringCycle,
+    run_monitoring_cycle,
+)
+from cvewatcher.services import admins
 from cvewatcher.services.alerts import extract_alerts
+from cvewatcher.services.teams import create_user
 
 MONITORING_RESULTS = {
     "asset_results": [
@@ -120,6 +130,7 @@ async def test_cycles_are_not_scheduled_when_disabled(make_app):
     [
         (MonitoringCycle, {"monitor_enabled": True, "monitor_interval_minutes": 60}),
         (DigestCycle, {"digest_enabled": True, "digest_interval_minutes": 60}),
+        (MailPurge, {}),
     ],
 )
 async def test_startup_schedules_one_pending_run_per_slot(make_app, cycle, settings):
@@ -177,3 +188,37 @@ async def test_a_disabled_cycle_stops_its_chain(make_app, monkeypatch):
         assert runs == []
         rows = await _cycle_jobs(a, MonitoringCycle)
         assert [row for row in rows if row["status"] == "pending"] == []
+
+
+@asynccontextmanager
+async def mail_on(a):
+    """The mailer the application itself has inside a request or a job."""
+    with mail.use(a.mailer):
+        yield
+
+
+async def test_delivered_emails_are_deleted_and_waiting_ones_kept(make_app):
+    async def ages(minutes):
+        await a.database.aexecute(
+            f"UPDATE hinoki_email_outbox SET updated_at = updated_at - {minutes * 60000}"
+        )
+
+    async def left():
+        rows = await a.database.afetch("SELECT status FROM hinoki_email_outbox")
+        return [row["status"] for row in rows]
+
+    async with make_app(email=True) as a, mail_on(a):
+        user = await create_user(username="ann", email="ann@example.com")
+        await admins.send_code(user)
+        await a.deliver_mail()
+        await emails.purge_delivered()
+        assert await left() == ["sent"]  # just now
+        await admins.send_code(user)
+        await ages(11)
+        assert await emails.purge_delivered() == 1
+        assert await left() == ["pending"]
+
+
+async def test_no_email_no_outbox_to_clean(make_app):
+    async with make_app():
+        assert not MailPurge.enabled()

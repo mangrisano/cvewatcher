@@ -21,10 +21,12 @@ from uuid import UUID
 from hinoki import Schema
 from hinoki.jobs import Job, JobContext
 
+from cvewatcher.apps.accounts import emails
 from cvewatcher.config import get_settings
 from cvewatcher.services import audit, digest, scanning
 from cvewatcher.services.alerts import deliver_alerts, extract_alerts
 from cvewatcher.services.monitoring import CVEMonitoringService
+from cvewatcher.services.notifications import email_available
 
 logger = logging.getLogger(__name__)
 
@@ -148,12 +150,29 @@ class AuditPurge(_Cycle):
         logger.info("Audit log: %d expired event(s) deleted", deleted)
 
 
-JOBS = (ScanAssets, MonitoringCycle, DigestCycle, AuditPurge)
+class MailPurge(_Cycle):
+    """Hourly: delete the emails delivered, whose text has codes and links."""
+
+    @classmethod
+    def enabled(cls) -> bool:
+        return email_available()
+
+    @classmethod
+    def interval_seconds(cls) -> int:
+        return 3600
+
+    async def work(self) -> None:
+        deleted = await emails.purge_delivered()
+        logger.info("Outbox: %d delivered or failed email(s) deleted", deleted)
+
+
+_CYCLES = (MonitoringCycle, DigestCycle, AuditPurge, MailPurge)
+JOBS = (ScanAssets, *_CYCLES)
 
 
 async def schedule_cycles() -> None:
     """Start (or restart) the periodic chains that are enabled."""
-    for cycle in (MonitoringCycle, DigestCycle, AuditPurge):
+    for cycle in _CYCLES:
         if cycle.enabled():
             await cycle.schedule()
             logger.info(

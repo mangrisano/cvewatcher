@@ -184,12 +184,35 @@ async def send_admin_code(email: str, code: str, *, minutes: int) -> None:
 async def send_admin_changed_notice(
     email: str, account: str, *, admin: bool, by: str
 ) -> None:
-    what = "is now an instance admin" if admin else "is no longer an instance admin"
+    if email == account:
+        who, what = "You", "are now" if admin else "are no longer"
+    else:
+        who, what = account, "is now" if admin else "is no longer"
+    change = f"{who} {what} an instance admin"
+    if email == by:
+        text = f"{change} of CVE Watcher, by your choice."
+        text += "\n\nIf it was not you, someone is using your account: "
+    else:
+        text = f"{change} of CVE Watcher. The change was made by {by}."
+        text += "\n\nIf you do not know why, ask them. If something is wrong, "
+    if email == account and not admin:
+        text += "change your password and tell another admin."
+    else:
+        text += (
+            "open Administration in the dashboard, remove the admins you do not "
+            "recognise and change your password."
+        )
     await _enqueue(
-        email,
-        f"[CVE Watcher] {account} {what}",
-        f"{account} {what} of CVE Watcher. The change was made by {by}.\n\n"
-        "If nobody you know did this, open Administration in the dashboard, remove "
-        "the admins you do not recognise and change your password.",
-        f"admin:{secrets.token_hex(16)}",
+        email, f"[CVE Watcher] {change}", text, f"admin:{secrets.token_hex(16)}"
     )
+
+
+async def purge_delivered() -> int:
+    """Delete the emails delivered, and those given up on after a week.
+
+    Their text has codes, links and addresses. The minutes left to a delivered
+    one keep its row from going while the mail worker is still closing it.
+    """
+    queue = EmailQueue()
+    sent = await queue.apurge(timedelta(minutes=10))
+    return sent + await queue.apurge(timedelta(days=7), statuses=("dead",))

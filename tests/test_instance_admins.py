@@ -245,8 +245,17 @@ async def test_an_admin_adds_and_removes_others(app):
     assert (await _remove(client, bob_token, boss, code)).status == 200
     assert (await client.get("/admin/admins", token=boss_token)).status == 403
 
-    notices = [m for m in await app.deliver_mail() if "instance admin" in m.subject]
-    assert sorted(m.to[0] for m in notices) == [bob, bob, boss, boss]
+    notices = [m for m in await app.deliver_mail() if " an instance admin" in m.subject]
+    # Told apart: whom it is about, who did it, and by whom.
+    assert {(m.to[0], m.subject.removeprefix("[CVE Watcher] ")) for m in notices} == {
+        (boss, f"{bob} is now an instance admin"),
+        (bob, "You are now an instance admin"),
+        (bob, f"{boss} is no longer an instance admin"),
+        (boss, "You are no longer an instance admin"),
+    }
+    assert len(notices) == 4
+    by = {m.to[0]: m.text for m in notices if "now an" in m.subject}
+    assert "by your choice" in by[boss] and f"made by {boss}" in by[bob]
     events = await AuditEvent.filter(
         action__in=["account.admin_granted", "account.admin_revoked"]
     ).order_by("occurred_at")

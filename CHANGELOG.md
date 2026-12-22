@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The email about a change of instance admins says _You are now an instance admin_
+  to whom it is about, and tells who made the change.
+
+### Security
+
+- Delivered emails are deleted from the database within about an hour, and those
+  that could not be delivered after a week: their text has codes and links.
+
 ## [3.3.0] - 2026-12-22
 
 Safer instance admins, who see nothing of who uses the service, and logs without
