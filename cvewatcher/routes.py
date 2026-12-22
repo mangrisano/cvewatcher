@@ -13,10 +13,11 @@ from cvewatcher.api.misc import misc
 from cvewatcher.api.oidc import oidc
 from cvewatcher.api.pages import pages
 from cvewatcher.api.slashes import slash_redirects
+from cvewatcher.api.tokens import tokens
 from cvewatcher.api.user import user
 
 static = http.Static("/static", Path(__file__).parent / "static")
 
-groups = [pages, auth, oidc, misc, user, assets, cves, findings, audit_log]
+groups = [pages, auth, oidc, misc, user, tokens, assets, cves, findings, audit_log]
 
 routes: list[Includable] = [*groups, slash_redirects(groups), static]

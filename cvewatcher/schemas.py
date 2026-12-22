@@ -15,6 +15,7 @@ from hinoki import UNSET, Field, Schema, Unset
 from hinoki.porting import fastapi
 from hinoki.schema import Invalid, JsonValue, field_check, field_normalize, object_check
 
+from cvewatcher.services.apitokens import Scope
 from cvewatcher.services.notifications import (
     check_telegram_chat_id,
     check_telegram_token,
@@ -203,6 +204,32 @@ class UserProfile(Schema):
     created_at: datetime | None
     has_password: bool
     sso: bool
+
+
+class ApiTokenCreate(fastapi.Schema):
+    name: Annotated[str, Field(min_length=1, max_length=100, pattern=r".*\S.*")]
+    scope: Scope = Scope.READ
+    expires_in_days: Annotated[int, Field(ge=1, le=365)] = 90
+
+
+class ApiTokenInfo(Schema):
+    id: UUID
+    name: str
+    # The token's last characters.
+    hint: str
+    scope: Scope
+    created_at: datetime
+    expires_at: datetime
+    last_used_at: datetime | None
+
+
+class ApiTokenList(Schema):
+    tokens: list[ApiTokenInfo]
+
+
+class ApiTokenCreated(Schema):
+    token: str
+    info: ApiTokenInfo
 
 
 class AlertSeverity(StrEnum):

@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=2">
-    <link rel="stylesheet" href="/static/css/app.css?v=38">
+    <link rel="stylesheet" href="/static/css/app.css?v=39">
 </head>
 
 <body>
@@ -171,6 +171,15 @@
                                 <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
                             </svg>
                             Notifications
+                        </button>
+                        <button type="button" class="menu-item" id="tokensBtn">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="8" cy="15" r="4" />
+                                <path d="m11 12 9-9" />
+                                <path d="m16 7 3 3" />
+                            </svg>
+                            API tokens
                         </button>
                         <button type="button" class="menu-item" id="signinsBtn">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
@@ -570,6 +579,51 @@
             </div>
         </div>
 
+        <div id="tokensModal" class="modal-overlay hidden">
+            <div class="modal modal--wide">
+                <div class="modal__head">
+                    <span class="modal__title">API tokens</span>
+                    <button id="tokensClose" class="modal__close" aria-label="Close">&times;</button>
+                </div>
+                <p class="card__hint">For scripts and CI. A token reads your assets and vulnerabilities, or changes
+                    them too; it cannot manage your account.</p>
+                <div id="tokenNew" class="token-new hidden">
+                    <p><strong>Copy the token now:</strong> it is not shown again.</p>
+                    <div class="channel-row">
+                        <input id="tokenText" class="input-sm token-new__text" readonly aria-label="New API token">
+                        <button type="button" id="tokenCopy" class="btn btn--sm btn--primary">Copy</button>
+                    </div>
+                </div>
+                <div id="tokensMsg" class="hidden"></div>
+                <ul id="tokensList" class="tokens"></ul>
+                <form id="tokenForm" class="form token-form">
+                    <label>Name
+                        <input id="tokenName" maxlength="100" placeholder="e.g. GitHub Actions" autocomplete="off"
+                            required>
+                    </label>
+                    <div class="token-form__row">
+                        <label>Access
+                            <select id="tokenScope">
+                                <option value="read">Read only</option>
+                                <option value="write">Read and write</option>
+                            </select>
+                        </label>
+                        <label>Expires in
+                            <select id="tokenDays">
+                                <option value="30">30 days</option>
+                                <option value="90" selected>90 days</option>
+                                <option value="180">180 days</option>
+                                <option value="365">1 year</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="form__actions">
+                        <button type="submit" id="tokenSubmit" class="btn btn--primary">Create token</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <div id="signinsModal" class="modal-overlay hidden">
             <div class="modal">
                 <div class="modal__head">
@@ -689,7 +743,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=50"></script>
+    <script src="/static/js/app.js?v=51"></script>
 </body>
 
 </html>

@@ -1886,6 +1886,110 @@
         return date.toISOString();
     }
 
+    // --- API tokens (user menu) -----------------------------------------------
+    function openTokens() {
+        $("userMenu").classList.add("hidden");
+        $("tokenForm").reset();
+        $("tokenSubmit").disabled = false;
+        hideNewToken();
+        $("tokensMsg").className = "hidden";
+        $("tokensList").innerHTML = '<li class="muted">Loading&hellip;</li>';
+        $("tokensModal").classList.remove("hidden");
+        $("tokensClose").focus();
+        loadTokens();
+    }
+
+    function closeTokens() {
+        hideNewToken();
+        $("tokensModal").classList.add("hidden");
+    }
+
+    // The text leaves the page with the box that shows it.
+    function hideNewToken() {
+        $("tokenText").value = "";
+        $("tokenNew").classList.add("hidden");
+    }
+
+    async function loadTokens() {
+        const res = await apiFetch("/user/tokens").catch(() => null);
+        const data = res && res.ok ? await res.json().catch(() => null) : null;
+        if (!data) {
+            $("tokensList").innerHTML = "";
+            showCardMessage("tokensMsg", "Could not load your API tokens.", false);
+            return;
+        }
+        $("tokensList").innerHTML =
+            data.tokens
+                .map((t) => {
+                    const expired = new Date(t.expires_at) <= new Date();
+                    const used = t.last_used_at ? `last used ${formatDate(t.last_used_at)}` : "never used";
+                    return `<li class="token">
+                        <div class="token__what">
+                            <strong>${esc(t.name)}</strong> <span class="pill pill--cpe">${t.scope === "write" ? "Read and write" : "Read only"}</span>
+                            <div class="token__meta"><span class="token__hint">cvw_\u2026${esc(t.hint)}</span> \u00b7 <span${expired ? ' class="token__expired"' : ""}>${expired ? "expired" : "expires"} ${formatDate(t.expires_at)}</span> \u00b7 ${used}</div>
+                        </div>
+                        <button type="button" class="btn btn--sm" data-revoke="${esc(t.id)}" data-name="${esc(t.name)}">${expired ? "Remove" : "Revoke"}</button>
+                    </li>`;
+                })
+                .join("") || '<li class="muted">No API tokens yet.</li>';
+    }
+
+    async function createToken(event) {
+        event.preventDefault();
+        hideNewToken();
+        $("tokensMsg").className = "hidden";
+        $("tokenSubmit").disabled = true;
+        const res = await apiFetch("/user/tokens", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                name: $("tokenName").value.trim(),
+                scope: $("tokenScope").value,
+                expires_in_days: Number($("tokenDays").value),
+            }),
+        }).catch(() => null);
+        const data = res ? await res.json().catch(() => ({})) : {};
+        $("tokenSubmit").disabled = false;
+        if (!res || !res.ok) {
+            showCardMessage("tokensMsg", errorText(data, "Could not create the token."), false);
+            return;
+        }
+        // Closed meanwhile: nobody would see it. The token stays in the list.
+        if ($("tokensModal").classList.contains("hidden")) return;
+        $("tokenForm").reset();
+        $("tokenText").value = data.token;
+        $("tokenNew").classList.remove("hidden");
+        $("tokenText").focus();
+        $("tokenText").select();
+        loadTokens();
+    }
+
+    async function copyToken() {
+        $("tokenText").select();
+        // Without HTTPS browsers offer no clipboard: the text is selected.
+        const copied = navigator.clipboard
+            ? await navigator.clipboard.writeText($("tokenText").value).then(() => true, () => false)
+            : false;
+        showToast(copied ? "Token copied" : "Press Ctrl+C or \u2318C to copy the token");
+    }
+
+    async function revokeToken(button) {
+        const name = button.dataset.name;
+        if (!confirm(`Revoke "${name}"? Whatever uses it stops working at once.`)) return;
+        button.disabled = true;
+        const res = await apiFetch("/user/tokens/" + encodeURIComponent(button.dataset.revoke), {
+            method: "DELETE",
+        }).catch(() => null);
+        // 404: already revoked, in another window.
+        if (res && (res.ok || res.status === 404)) {
+            hideNewToken();
+            loadTokens();
+        } else {
+            button.disabled = false;
+            showCardMessage("tokensMsg", "Could not revoke the token.", false);
+        }
+    }
+
     // --- Recent sign-ins (user menu) ------------------------------------------
     const SIGNINS_PAGE = 20;
     const ACCOUNT_EVENTS = {
@@ -1898,6 +2002,8 @@
         "auth.password_changed": "Password changed",
         "auth.password_reset_requested": "Password reset requested",
         "auth.password_reset": "Password reset",
+        "auth.token_created": "API token created",
+        "auth.token_revoked": "API token revoked",
     };
 
     function openSignins() {
@@ -1938,7 +2044,7 @@
                         timeStyle: "short",
                     });
                     return `<li class="signin${e.action === "auth.login_failed" ? " signin--failed" : ""}">
-                        <span>${esc(ACCOUNT_EVENTS[e.action] || e.action)}${how ? ` with ${esc(how)}` : ""}</span>
+                        <span>${esc(ACCOUNT_EVENTS[e.action] || e.action)}${how ? ` with ${esc(how)}` : ""}${d.name ? `: ${esc(d.name)}` : ""}</span>
                         <time datetime="${esc(e.occurred_at)}">${esc(time)}</time>
                         ${e.ip ? `<span class="signin__ip">${esc(e.ip)}</span>` : ""}
                     </li>`;
@@ -2478,6 +2584,7 @@
         pwdModal: closePassword,
         deleteModal: closeDeleteAccount,
         signinsModal: closeSignins,
+        tokensModal: closeTokens,
     };
     Object.entries(MODAL_CLOSERS).forEach(([id, close]) => {
         $(id).addEventListener("mousedown", (event) => {
@@ -2603,6 +2710,14 @@
     });
     on("historyMore", "click", () => loadChanges(true));
     on("historyRetry", "click", () => loadChanges($("historyList").childElementCount > 0));
+    on("tokensBtn", "click", openTokens);
+    on("tokensClose", "click", closeTokens);
+    on("tokenForm", "submit", createToken);
+    on("tokenCopy", "click", copyToken);
+    on("tokensList", "click", (event) => {
+        const button = event.target.closest("[data-revoke]");
+        if (button) revokeToken(button);
+    });
     on("signinsBtn", "click", openSignins);
     on("signinsClose", "click", closeSignins);
     on("signinsMore", "click", loadSignins);

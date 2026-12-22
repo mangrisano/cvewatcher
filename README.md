@@ -116,7 +116,7 @@ closed by default**: only the very first account (bootstrap) can always
 register — after that, new sign-ups require `REGISTRATION_ENABLED=true` (see
 [Authentication & Access Control](#authentication--access-control)). When
 single sign-on is configured, the card also shows one _Sign in with …_ button
-per provider. The user menu offers _Recent sign-ins_ (with failed attempts and password
+per provider. The user menu offers _API tokens_, _Recent sign-ins_ (with failed attempts and password
 changes), _Change password_ (accounts with a password)
 and _Delete account_. Sessions
 refresh themselves silently in the background using the refresh token, so you
@@ -335,6 +335,25 @@ active findings.
 - `GET /auth/oidc/login?provider=<id>` - Start single sign-on: redirects to that provider (`provider` may be left out when only one is configured)
 - `GET /auth/oidc/callback` - Where the provider sends the user back; redirects to the dashboard with a one-time code valid 60 seconds
 - `POST /auth/oidc/exchange` - Trade that `code` for an access and refresh token pair (works once)
+
+### API Tokens
+
+For scripts and CI, create a token in the dashboard (user menu → _API tokens_)
+and send it as any other bearer token:
+
+```bash
+curl -H "Authorization: Bearer cvw_..." "$BASE/findings?severity=CRITICAL"
+```
+
+- `GET /user/tokens` - Your tokens: name, scope, expiry, last use; never the token itself
+- `POST /user/tokens` - Create one: `name`, `scope` (`read`, the default, or `write`), `expires_in_days` (1–365, default 90). `token` is in this answer only; the server keeps its hash
+- `DELETE /user/tokens/{id}` - Revoke it, at once
+
+A token works on assets, vulnerabilities, CVEs, `/changes` and `/audit`, for its
+owner's data. With `read` it changes nothing and starts no scan. It never
+manages the account (password, notifications, tokens) and has no admin rights,
+even if its owner is an admin. A password **reset** by email revokes every token
+of the account; a password change keeps them.
 
 ### Asset Management
 

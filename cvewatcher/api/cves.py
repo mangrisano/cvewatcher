@@ -10,13 +10,13 @@ from hinoki.schema import JsonObject
 from cvewatcher.api.common import count_live_lookup, http_error
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.schemas import CVEResponse, VulnerabilityResponse
-from cvewatcher.security import admin, signed_in
+from cvewatcher.security import admin, data_read
 from cvewatcher.services.cvestore import cve_service
 from cvewatcher.services.findingsquery import FindingFilters, query_findings
 
 logger = logging.getLogger(__name__)
 
-cves = RouteGroup(tags=("CVE",), access=signed_in)
+cves = RouteGroup(tags=("CVE",), access=data_read)
 
 
 class FetchRecentQuery(fastapi.Schema):

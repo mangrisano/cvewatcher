@@ -34,7 +34,7 @@ from cvewatcher.schemas import (
     SbomImportResponse,
     VulnerabilityResponse,
 )
-from cvewatcher.security import signed_in
+from cvewatcher.security import data_read, data_write
 from cvewatcher.services import audit, findingsrepo
 from cvewatcher.services.findingsquery import (
     FindingFilters,
@@ -49,7 +49,7 @@ from cvewatcher.services.scanning import scan_and_alert
 
 logger = logging.getLogger(__name__)
 
-assets = RouteGroup(tags=("Assets",), access=signed_in)
+assets = RouteGroup(tags=("Assets",), access=data_read)
 
 # Fields that decide which CVEs match an asset.
 _IDENTITY_FIELDS = ("name", "version", "cpe", "ecosystem")
@@ -112,7 +112,7 @@ async def _reject_duplicate(
         )
 
 
-@assets.post("/assets/", atomic=True)
+@assets.post("/assets/", access=data_write, atomic=True)
 async def create_asset(asset_data: AssetCreate, caller: Caller[User]) -> AssetResponse:
     user_email = caller.user.email
     # A blank optional field is stored as NULL, as 2.x did.
@@ -132,7 +132,7 @@ async def create_asset(asset_data: AssetCreate, caller: Caller[User]) -> AssetRe
     return _view(new_asset)
 
 
-@assets.post("/assets/import-sbom", atomic=True)
+@assets.post("/assets/import-sbom", access=data_write, atomic=True)
 async def import_sbom(
     request: http.Request, caller: Caller[User]
 ) -> SbomImportResponse:
@@ -255,7 +255,9 @@ async def get_asset_vulnerabilities(
     )
 
 
-@assets.patch("/assets/{asset_id}/vulnerabilities/{cve_id}", atomic=True)
+@assets.patch(
+    "/assets/{asset_id}/vulnerabilities/{cve_id}", access=data_write, atomic=True
+)
 async def set_vulnerability_status(
     asset_id: UUID,
     cve_id: str,
@@ -271,7 +273,7 @@ async def set_vulnerability_status(
     return FindingStatusResponse.from_model(link, status=FindingStatus(link.status))
 
 
-@assets.patch("/assets/{asset_id}", atomic=True)
+@assets.patch("/assets/{asset_id}", access=data_write, atomic=True)
 async def update_asset(
     asset_id: UUID, asset_data: AssetUpdate, caller: Caller[User]
 ) -> AssetResponse:
@@ -314,7 +316,7 @@ async def update_asset(
     return _view(asset)
 
 
-@assets.delete("/assets/{asset_id}", status=204, atomic=True)
+@assets.delete("/assets/{asset_id}", access=data_write, status=204, atomic=True)
 async def delete_asset(asset_id: UUID, caller: Caller[User]) -> None:
     asset = await owned_asset(asset_id, caller.user.email)
     # Model.adelete is a class method (delete by conditions), even on an instance.
@@ -322,7 +324,7 @@ async def delete_asset(asset_id: UUID, caller: Caller[User]) -> None:
     await audit.record_asset(audit.Action.ASSET_DELETED, asset)
 
 
-@assets.get("/assets/{asset_id}/monitor")
+@assets.get("/assets/{asset_id}/monitor", access=data_write)
 async def monitor_asset_cves(asset_id: UUID, caller: Caller[User]) -> JsonObject:
     asset = await owned_asset(asset_id, caller.user.email)
     count_live_lookup(asset.user_email)
@@ -355,6 +357,7 @@ async def get_monitoring_report(
 
 @assets.post(
     "/assets/monitoring/scan-all",
+    access=data_write,
     atomic=db.NoTransaction("each asset's scan is stored in its own transaction"),
 )
 async def scan_all_assets(caller: Caller[User]) -> JsonObject:

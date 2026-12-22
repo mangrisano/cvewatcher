@@ -18,10 +18,10 @@ from cvewatcher.schemas import (
     ChangesDay,
     RecentChanges,
 )
-from cvewatcher.security import Permission, signed_in
+from cvewatcher.security import Permission, data_read
 from cvewatcher.services import audit, changes
 
-audit_log = RouteGroup(tags=("Audit",), access=signed_in)
+audit_log = RouteGroup(tags=("Audit",), access=data_read)
 
 
 class AuditQuery(fastapi.Schema):

@@ -33,7 +33,7 @@ from cvewatcher.security import (
     verified_claims,
     verify_password,
 )
-from cvewatcher.services import audit
+from cvewatcher.services import apitokens, audit
 from cvewatcher.services.blocklist import is_token_revoked, revoke_token
 from cvewatcher.services.oidc.accounts import user_by_email
 from cvewatcher.utils.ratelimit import (
@@ -276,6 +276,8 @@ async def reset_password(request: http.Request, body: PasswordResetRequest) -> M
     # The link reached this inbox, which is what confirming the address proves.
     db_user.email_verified = True
     await db_user.asave()
+    # Someone recovering an account must not leave an intruder's tokens behind.
+    await apitokens.revoke_all(db_user.id)
     await audit.record(
         audit.Action.PASSWORD_RESET, db_user.email, ip=client_ip(request)
     )

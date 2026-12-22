@@ -75,6 +75,24 @@ class EmailVerificationToken(Model):
     expires_at: datetime
 
 
+@db.table("api_tokens")
+@db.indexed("user_id")
+class ApiToken(Model):
+    """A personal token for scripts and CI; only its SHA-256 is kept."""
+
+    id: UUID = pk(default_factory=uuid4)
+    user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE)
+    name: str = field(max_length=100)
+    token_hash: str = field(max_length=64, unique=True)
+    # Its last characters, to tell one token from another.
+    hint: str = field(max_length=4)
+    # read, or write (which reads too).
+    scope: str = field(max_length=10)
+    created_at: datetime = field(default_factory=utc_now)
+    expires_at: datetime
+    last_used_at: datetime | None = None
+
+
 @db.table("notification_preferences")
 class NotificationPreference(Model):
     """A user's alert settings; users without a row get the defaults.

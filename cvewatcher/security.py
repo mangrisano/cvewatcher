@@ -4,6 +4,9 @@ Tokens are HS256/384/512 JWTs signed with ``JWT_SECRET_KEY``, as in 2.x, so
 sessions survive the upgrade: Hinoki's verifier reads the tokens 2.x issued and
 2.x-shaped claims (``sub`` = email, ``ver``, ``jti``, ``type``) are kept.
 
+API tokens (``services.apitokens``) are accepted only where an action names
+``data_read`` or ``data_write``; ``signed_in`` and ``admin`` need a session.
+
 Passwords are hashed with Argon2id (``hinoki.crypto.PasswordHasher``). The
 PBKDF2-SHA256 hashes 2.x stored are still verified, and replaced by an Argon2id
 hash at the next successful sign-in.
@@ -24,6 +27,7 @@ from hinoki.crypto import JWTAuth, JWTKey, PasswordHasher, Unauthorized
 
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.config import get_settings
+from cvewatcher.services import apitokens
 from cvewatcher.services.blocklist import is_token_revoked
 
 # ---------------------------------------------------------------------------
@@ -90,6 +94,8 @@ async def spend_password_check(password: str) -> None:
 
 class Permission(StrEnum):
     ADMIN = "admin"
+    # Change data or start a scan; a read-only API token lacks it.
+    WRITE = "write"
 
 
 def _keys() -> tuple[JWTKey, ...]:
@@ -127,12 +133,24 @@ class UserTokens(_Signed[User]):
         # A deleted account, or sessions invalidated by a password change/reset.
         if user is None or not token_matches_session(claims, user):
             raise Unauthorized("Session expired, please sign in again")
-        permissions = (
-            (Permission.ADMIN,)
-            if subject.lower() in get_settings().admin_email_set
-            else ()
-        )
+        permissions = [Permission.WRITE]
+        if subject.lower() in get_settings().admin_email_set:
+            permissions.append(Permission.ADMIN)
         return Caller(subject, user, permissions, claims)
+
+
+class DataTokens(UserTokens):
+    """A session's access token, or an API token (never with admin rights)."""
+
+    async def resolve_token(self, token: str) -> Caller[User] | None:
+        if not token.startswith(apitokens.PREFIX):
+            return await super().resolve_token(token)
+        found = await apitokens.find(token)
+        if found is None:
+            raise Unauthorized("Invalid or expired API token")
+        row, user = found
+        writes = row.scope == apitokens.Scope.WRITE.value
+        return Caller(user.email, user, [Permission.WRITE] if writes else [])
 
 
 class _PurposeTokens(_Signed[dict[str, Any]]):
@@ -145,10 +163,13 @@ class _PurposeTokens(_Signed[dict[str, Any]]):
 
 
 user_tokens = UserTokens()
+data_tokens = DataTokens()
 _purpose_tokens = _PurposeTokens()
 
 # Every private action names one of these.
 signed_in = Access(auth=user_tokens)
+data_read = Access(auth=data_tokens)
+data_write = Access(auth=data_tokens, permissions=[Permission.WRITE])
 admin = Access(auth=user_tokens, permissions=[Permission.ADMIN])
 
 

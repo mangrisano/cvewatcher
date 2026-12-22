@@ -36,6 +36,8 @@ class Action(StrEnum):
     PASSWORD_CHANGED = "auth.password_changed"
     PASSWORD_RESET_REQUESTED = "auth.password_reset_requested"
     PASSWORD_RESET = "auth.password_reset"
+    TOKEN_CREATED = "auth.token_created"
+    TOKEN_REVOKED = "auth.token_revoked"
     NOTIFICATIONS_CHANGED = "settings.notifications_changed"
     ASSET_CREATED = "asset.created"
     ASSET_UPDATED = "asset.updated"

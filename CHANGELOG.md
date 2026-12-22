@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **API tokens** for scripts and CI, in the user menu: read-only or read and
+  write, valid for up to a year, revoked at any time. They work on assets and
+  vulnerabilities only, not on the account, and never have admin rights. A
+  password reset revokes them. Migration `accounts 0003` adds the table; also
+  `GET`, `POST` and `DELETE /user/tokens`.
 - **What changed** in the overview: the last 7 days in a few lines per day. A
   scan's new vulnerabilities are one line per asset, with how many are
   critical; triage decisions show their note. Also `GET /changes`.

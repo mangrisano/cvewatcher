@@ -34,7 +34,7 @@ from cvewatcher.schemas import (
     FindingStatusResponse,
     VulnerabilityResponse,
 )
-from cvewatcher.security import signed_in
+from cvewatcher.security import Permission, data_read, data_write
 from cvewatcher.services import audit, findingsrepo
 from cvewatcher.services.findingsquery import (
     FindingFilters,
@@ -46,7 +46,7 @@ from cvewatcher.services.monitoring import CVEMonitoringService
 from cvewatcher.services.nvd import MAX_DATE_RANGE_DAYS
 from cvewatcher.services.scanning import scan_and_alert
 
-findings = RouteGroup(tags=("Findings",), access=signed_in)
+findings = RouteGroup(tags=("Findings",), access=data_read)
 
 
 class SeverityFilter(StrEnum):
@@ -136,6 +136,8 @@ async def findings_summary(
 ) -> FindingsSummary:
     user_email = caller.user.email
     if query.refresh:
+        if Permission.WRITE.value not in caller.permissions:
+            raise http_error(403, "A read-only API token cannot start a scan")
         count_live_lookup(user_email)
         assets = await Asset.filter(user_email=user_email)
         await scan_and_alert(CVEMonitoringService(), assets)
@@ -159,7 +161,7 @@ async def findings_summary(
     )
 
 
-@findings.post("/findings/status", atomic=True)
+@findings.post("/findings/status", access=data_write, atomic=True)
 async def set_findings_status(
     update: FindingStatusBulkUpdate, caller: Caller[User]
 ) -> FindingStatusBulkResponse:
