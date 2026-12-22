@@ -1,7 +1,8 @@
 """The audit log: who did what, and when. Persistence only.
 
 Events are written once and never updated. They leave the table only when they
-are older than AUDIT_RETENTION_DAYS or when their account is deleted.
+are older than AUDIT_RETENTION_DAYS or when their account is deleted; those of
+the teams it shared stay, without its email.
 """
 
 from datetime import datetime
@@ -21,10 +22,10 @@ from hinoki.utils import utc_now
 class AuditEvent(Model):
     id: UUID = pk(default_factory=uuid4)
     occurred_at: datetime = field(default_factory=utc_now)
-    # The account the event belongs to, by email as assets are: it sees the
-    # event, and deleting it deletes the event.
+    # The account that did it, by email; for a scan's events, who added the asset.
     user_email: str = field(max_length=100)
-    # The team of the asset; None for what concerns the account itself.
+    # The team it happened in, whose members see it; None for what concerns the
+    # account itself, which only that account sees.
     team_id: UUID | None = None
     # user: the account itself; system: a scan; anonymous: a failed sign-in.
     actor: str = field(max_length=10)

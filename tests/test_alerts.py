@@ -11,6 +11,7 @@ from cvewatcher.services.alerts import AlertPreferences, deliver_alerts, observe
 from cvewatcher.services.monitoring import CVEMonitoringService
 from cvewatcher.services.notifications import EmailNotifier
 from cvewatcher.services.sources import SourceResult
+from cvewatcher.services.teams import create_user
 
 
 def _alert(**overrides):
@@ -171,12 +172,8 @@ class _Recorder:
 async def test_deliver_alerts_sends_each_owner_only_their_filtered_alerts(
     database, monkeypatch
 ):
-    anna = await User.acreate(
-        username="deliver-anna", email="deliver-anna@example.com", password_hash="x"
-    )
-    bob = await User.acreate(
-        username="deliver-bob", email="deliver-bob@example.com", password_hash="x"
-    )
+    anna = await create_user(username="deliver-anna", email="deliver-anna@example.com")
+    bob = await create_user(username="deliver-bob", email="deliver-bob@example.com")
     await NotificationPreference.acreate(user_id=bob.id, min_severity="LOW")
 
     personal = {}
@@ -191,9 +188,9 @@ async def test_deliver_alerts_sends_each_owner_only_their_filtered_alerts(
     monkeypatch.setattr(admin_email, "notify", _Recorder().notify)
 
     found = [
-        _alert(cve_id="CVE-A1", severity="LOW", user_email=anna.email),
-        _alert(cve_id="CVE-A2", severity="CRITICAL", user_email=anna.email),
-        _alert(cve_id="CVE-B1", severity="LOW", user_email=bob.email),
+        _alert(cve_id="CVE-A1", severity="LOW", team_id=str(anna.id)),
+        _alert(cve_id="CVE-A2", severity="CRITICAL", team_id=str(anna.id)),
+        _alert(cve_id="CVE-B1", severity="LOW", team_id=str(bob.id)),
     ]
     await deliver_alerts(found, [admin, admin_email])
 

@@ -84,7 +84,7 @@ async def test_set_and_attach_finding_status(database):
 
     # Setting a status on a not-yet-persisted CVE creates a stub CVE + link.
     link = await findingsrepo.set_status(
-        asset, _CVE, "false_positive", "not exploitable"
+        asset, _CVE, "false_positive", "not exploitable", by=_EMAIL
     )
     assert link.status == "false_positive"
     assert link.notes == "not exploitable"
@@ -98,7 +98,7 @@ async def test_set_and_attach_finding_status(database):
     assert findings[1]["status"] == "open"
 
     # Updating the status is idempotent on the same (asset, cve).
-    await findingsrepo.set_status(asset, _CVE, "fixed", None)
+    await findingsrepo.set_status(asset, _CVE, "fixed", None, by=asset.user_email)
     link2 = await AssetCve.aget_or_none(asset_id=asset.id, cve_id=_CVE)
     assert link2.status == "fixed"
     assert link2.notes is None

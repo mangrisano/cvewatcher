@@ -7,7 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Shared teams.** Create a team and invite people by email, with a link that
+  lasts 7 days and works once, for that address only. Owners do everything,
+  admins manage members and invitations, editors change assets, scan and
+  triage, viewers only read. A team always has an owner. An emailed invitation
+  also lets a new person sign up when registration is closed; without SMTP the
+  link is given to who invites, and then it does not. Requests name their team
+  with the `X-Team` header; without it they are about the personal team. API
+  tokens work on the personal team only. New routes under `/teams`, and
+  `POST /invitations/accept`. Migration `accounts 0005`.
+- **Who did it.** In a shared team the history names who changed an asset or
+  triaged a finding; `GET /changes` has it as `by`. Alerts and the digest go to
+  every member, each with their own preferences.
+
 ### Changed
+
+- `GET /audit` shows the events of the team, whoever did them, and those of
+  your own account.
+- Deleting an account is refused while it is the only owner of a team that has
+  other members. What it did in shared teams stays, without its email.
 
 - **Assets belong to a team.** Every account has a personal team, and its
   assets, findings and history move there: nothing looks different to who works

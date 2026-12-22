@@ -1,6 +1,6 @@
-"""User-scoped vulnerability findings: global summary and export.
+"""Team-scoped vulnerability findings: global summary and export.
 
-A "finding" is a CVE that affects one of the user's assets. Findings are read
+A "finding" is a CVE that affects one of the team's assets. Findings are read
 from the database, as stored by the last scan; ``refresh=true`` scans first.
 Suppressed ones (status fixed / false_positive / accepted_risk) are hidden by
 default.
@@ -35,7 +35,7 @@ from cvewatcher.schemas import (
     FindingStatusResponse,
     VulnerabilityResponse,
 )
-from cvewatcher.security import Permission, data_read, data_write
+from cvewatcher.security import can_read, can_triage
 from cvewatcher.services import audit, findingsrepo
 from cvewatcher.services.findingsquery import (
     FindingFilters,
@@ -45,9 +45,10 @@ from cvewatcher.services.findingsquery import (
 )
 from cvewatcher.services.monitoring import CVEMonitoringService
 from cvewatcher.services.nvd import MAX_DATE_RANGE_DAYS
+from cvewatcher.services.permissions import Permission
 from cvewatcher.services.scanning import scan_and_alert
 
-findings = RouteGroup(tags=("Findings",), access=data_read)
+findings = RouteGroup(tags=("Findings",), access=can_read)
 
 
 class SeverityFilter(StrEnum):
@@ -137,8 +138,8 @@ async def findings_summary(
 ) -> FindingsSummary:
     team_id = team_of(caller)
     if query.refresh:
-        if Permission.WRITE.value not in caller.permissions:
-            raise http_error(403, "A read-only API token cannot start a scan")
+        if Permission.SCAN.value not in caller.permissions:
+            raise http_error(403, "You are not allowed to start a scan")
         count_live_lookup(caller.user.email)
         assets = await Asset.filter(team_id=team_id)
         await scan_and_alert(CVEMonitoringService(), assets)
@@ -162,13 +163,13 @@ async def findings_summary(
     )
 
 
-@findings.post("/findings/status", access=data_write, atomic=True)
+@findings.post("/findings/status", access=can_triage, atomic=True)
 async def set_findings_status(
     update: FindingStatusBulkUpdate, caller: Caller[User]
 ) -> FindingStatusBulkResponse:
     """Give many findings one triage status, in one transaction.
 
-    Their notes are kept. If any asset is missing or not the caller's, the
+    Their notes are kept. If any asset is missing or another team's, the
     answer is 404 and nothing changes.
     """
     asset_ids = {ref.asset_id for ref in update.findings}
@@ -185,7 +186,10 @@ async def set_findings_status(
             continue
         seen.add((ref.asset_id, ref.cve_id))
         link = await findingsrepo.set_status(
-            owned[ref.asset_id], ref.cve_id, update.status.value
+            owned[ref.asset_id],
+            ref.cve_id,
+            update.status.value,
+            by=caller.user.email,
         )
         # from_model refuses a str column for a StrEnum field: pass it converted.
         updated.append(

@@ -1,14 +1,15 @@
 """Vulnerability alerts: what changed in a monitoring pass, and who gets told.
 
-Every alert goes to the instance-wide (admin) channels. Each asset owner also
-gets the alerts on their own assets, filtered by their preferences, by email
-and on the chat webhooks they configured.
+Every alert goes to the instance-wide (admin) channels. The members of the
+asset's team also get it, each filtered by their own preferences, by email and
+on the chat webhooks they configured.
 """
 
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
+from uuid import UUID
 
 from cvewatcher.apps.accounts.models import NotificationPreference, User
 from cvewatcher.apps.inventory.models import AssetCve
@@ -25,6 +26,7 @@ from cvewatcher.services.notifications import (
     email_available,
 )
 from cvewatcher.services.severity import band_rank, severity_band
+from cvewatcher.services.teams import member_emails
 from cvewatcher.utils import crypto
 
 
@@ -89,13 +91,14 @@ def observe(link: AssetCve, finding: Finding, kev_known: bool) -> list[Finding]:
 
 
 def extract_alerts(monitoring_results: dict[str, Any]) -> list[Finding]:
-    """Flatten a monitoring pass into alerts tagged with asset and owner."""
+    """Flatten a monitoring pass into alerts tagged with asset and team."""
     alerts: list[Finding] = []
     for asset_result in monitoring_results.get("asset_results", []):
         base = {
             "asset_name": asset_result.get("asset_name"),
             "asset_version": asset_result.get("asset_version"),
             "user_email": asset_result.get("user_email"),
+            "team_id": asset_result.get("team_id"),
         }
         for vuln in asset_result.get("new_vulnerabilities", []):
             alerts.append(_alert(base, vuln, AlertKind.NEW.value))
@@ -149,7 +152,7 @@ def _secret(ciphertext: str | None) -> str | None:
 
 
 def wants(alert: Finding, prefs: AlertPreferences) -> bool:
-    """Whether an owner with these preferences should receive the alert."""
+    """Whether someone with these preferences should receive the alert."""
     status = alert.get("status") or FindingStatus.OPEN.value
     kind = alert.get("alert") or AlertKind.NEW.value
     if status in _SILENT_STATUSES:
@@ -201,15 +204,19 @@ async def load_preferences(emails: list[str]) -> dict[str, AlertPreferences]:
 async def deliver_alerts(
     alerts: list[Finding], admin_notifiers: list[Notifier]
 ) -> None:
-    """Send every alert to the admin channels and each owner's to their own."""
+    """Send every alert to the admin channels and each team's to its members."""
     if not alerts:
         return
     await dispatch(alerts, admin_notifiers)
 
     by_user: dict[str, list[Finding]] = defaultdict(list)
+    members = await member_emails(
+        {UUID(alert["team_id"]) for alert in alerts if alert.get("team_id")}
+    )
     for alert in alerts:
-        if alert.get("user_email"):
-            by_user[alert["user_email"]].append(alert)
+        if alert.get("team_id"):
+            for email in members.get(UUID(alert["team_id"]), []):
+                by_user[email].append(alert)
     preferences = await load_preferences(list(by_user))
     with_email = email_available()
     # Whoever gets the admin email feed already has every alert by email.

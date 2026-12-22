@@ -5,10 +5,11 @@ Table names are those of CVE Watcher 2.x, pinned so existing databases keep them
 """
 
 from datetime import datetime
+from typing import ClassVar
 from uuid import UUID, uuid4
 
 from hinoki import db
-from hinoki.orm import Model, OnDelete, field, foreign_key, pk
+from hinoki.orm import Model, OnDelete, Related, field, foreign_key, pk
 from hinoki.utils import utc_now
 
 
@@ -50,12 +51,33 @@ class Team(Model):
 @db.unique("team_id", "user_id")
 @db.indexed("user_id")
 class Membership(Model):
+    # The loaded relations (``select_related("team", "user")``), typed.
+    team: ClassVar[Related[Team]]
+    user: ClassVar[Related[User]]
+
     id: UUID = pk(default_factory=uuid4)
     team_id: UUID = foreign_key(Team, on_delete=OnDelete.CASCADE)
     user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE)
-    # services.teams.Role: owner, admin, editor or viewer.
+    # services.permissions.Role: owner, admin, editor or viewer.
     role: str = field(max_length=10)
     created_at: datetime = field(default_factory=utc_now)
+
+
+@db.table("invitations")
+@db.unique("team_id", "email")
+class Invitation(Model):
+    """A pending invitation to a team; only the SHA-256 of its token is kept."""
+
+    id: UUID = pk(default_factory=uuid4)
+    team_id: UUID = foreign_key(Team, on_delete=OnDelete.CASCADE)
+    email: str = field(max_length=100, validators=(lowercase_email,))
+    role: str = field(max_length=10)
+    token_hash: str = field(max_length=64, unique=True)
+    # True if the link went to the address itself: whoever has it reads that
+    # mailbox. False if it was handed to whoever invited, for lack of email.
+    emailed: bool
+    created_at: datetime = field(default_factory=utc_now)
+    expires_at: datetime
 
 
 @db.table("user_identities")

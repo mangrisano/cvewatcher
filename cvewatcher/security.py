@@ -4,8 +4,12 @@ Tokens are HS256/384/512 JWTs signed with ``JWT_SECRET_KEY``, as in 2.x, so
 sessions survive the upgrade: Hinoki's verifier reads the tokens 2.x issued and
 2.x-shaped claims (``sub`` = email, ``ver``, ``jti``, ``type``) are kept.
 
-API tokens (``services.apitokens``) are accepted only where an action names
-``data_read`` or ``data_write``; ``signed_in`` and ``admin`` need a session.
+API tokens (``services.apitokens``) are accepted only where an action names one
+of the ``can_*`` policies; ``signed_in`` and ``admin`` need a session.
+
+The ``can_*`` policies are about one team's data: the one named by the
+``X-Team`` header, or the caller's personal team. The role there decides the
+permissions.
 
 Passwords are hashed with Argon2id (``hinoki.crypto.PasswordHasher``). The
 PBKDF2-SHA256 hashes 2.x stored are still verified, and replaced by an Argon2id
@@ -17,18 +21,20 @@ import hashlib
 import hmac
 import uuid
 from datetime import UTC, datetime
-from enum import StrEnum
 from functools import cached_property
 from typing import Any
+from uuid import UUID
 
 from hinoki import Access
-from hinoki.auth import Caller
+from hinoki.auth import Caller, Credentials
 from hinoki.crypto import JWTAuth, JWTKey, PasswordHasher, Unauthorized
+from hinoki.errors import Forbidden, NotFound
 
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.config import get_settings
-from cvewatcher.services import apitokens
+from cvewatcher.services import apitokens, teams
 from cvewatcher.services.blocklist import is_token_revoked
+from cvewatcher.services.permissions import READ_ONLY, READ_WRITE, Permission, Role
 
 # ---------------------------------------------------------------------------
 # Passwords
@@ -92,12 +98,6 @@ async def spend_password_check(password: str) -> None:
 # Tokens
 
 
-class Permission(StrEnum):
-    ADMIN = "admin"
-    # Change data or start a scan; a read-only API token lacks it.
-    WRITE = "write"
-
-
 def _keys() -> tuple[JWTKey, ...]:
     settings = get_settings()
     return (JWTKey(None, settings.jwt_algorithm, settings.jwt_secret_key.reveal()),)
@@ -133,14 +133,21 @@ class UserTokens(_Signed[User]):
         # A deleted account, or sessions invalidated by a password change/reset.
         if user is None or not token_matches_session(claims, user):
             raise Unauthorized("Session expired, please sign in again")
-        permissions = [Permission.WRITE]
-        if subject.lower() in get_settings().admin_email_set:
-            permissions.append(Permission.ADMIN)
-        return Caller(subject, user, permissions, claims)
+        is_admin = subject.lower() in get_settings().admin_email_set
+        return Caller(subject, user, [Permission.ADMIN] if is_admin else [], claims)
 
 
 class DataTokens(UserTokens):
-    """A session's access token, or an API token (never with admin rights)."""
+    """A session's access token, or an API token (never with admin rights).
+
+    The caller acts in one team: its id is ``claims["team_id"]``.
+    """
+
+    async def authenticate(self, credentials: Credentials) -> Caller[User] | None:
+        caller = await super().authenticate(credentials)
+        if caller is None:
+            return None
+        return await _in_team(caller, credentials.headers.get("x-team"))
 
     async def resolve_token(self, token: str) -> Caller[User] | None:
         if not token.startswith(apitokens.PREFIX):
@@ -150,7 +157,35 @@ class DataTokens(UserTokens):
             raise Unauthorized("Invalid or expired API token")
         row, user = found
         writes = row.scope == apitokens.Scope.WRITE.value
-        return Caller(user.email, user, [Permission.WRITE] if writes else [])
+        return Caller(
+            user.email,
+            user,
+            READ_WRITE if writes else READ_ONLY,
+            {"api_token": str(row.id)},
+        )
+
+
+async def _in_team(caller: Caller[User], header: str | None) -> Caller[User]:
+    """The caller with the team the request is about, and what it may do there."""
+    user = caller.user
+    personal = teams.personal_team_id(user)
+    try:
+        team_id = UUID(header) if header else personal
+    except ValueError:
+        raise NotFound("Team not found") from None
+    if "api_token" in caller.claims:
+        if team_id != personal:
+            raise Forbidden("API tokens work on your personal team only")
+        permissions = caller.permissions
+    else:
+        role = (
+            Role.OWNER if team_id == personal else await teams.role_in(team_id, user.id)
+        )
+        if role is None:
+            # As for a team that does not exist.
+            raise NotFound("Team not found")
+        permissions = caller.permissions | role.permissions
+    return Caller(caller.id, user, permissions, {**caller.claims, "team_id": team_id})
 
 
 class _PurposeTokens(_Signed[dict[str, Any]]):
@@ -168,8 +203,11 @@ _purpose_tokens = _PurposeTokens()
 
 # Every private action names one of these.
 signed_in = Access(auth=user_tokens)
-data_read = Access(auth=data_tokens)
-data_write = Access(auth=data_tokens, permissions=[Permission.WRITE])
+can_read = Access(auth=data_tokens, permissions=[Permission.READ])
+can_check = Access(auth=data_tokens, permissions=[Permission.CHECK])
+can_triage = Access(auth=data_tokens, permissions=[Permission.TRIAGE])
+can_edit_assets = Access(auth=data_tokens, permissions=[Permission.ASSETS])
+can_scan = Access(auth=data_tokens, permissions=[Permission.SCAN])
 admin = Access(auth=user_tokens, permissions=[Permission.ADMIN])
 
 

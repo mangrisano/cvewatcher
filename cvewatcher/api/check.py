@@ -6,11 +6,11 @@ from hinoki.porting import fastapi
 from cvewatcher.api.common import count_live_lookup, http_error, sbom_from, team_of
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.schemas import SbomCheckResponse, SbomVulnerability
-from cvewatcher.security import data_read
+from cvewatcher.security import can_check
 from cvewatcher.services.osv import OsvError
 from cvewatcher.services.sbomcheck import FailOn, check_packages
 
-check = RouteGroup(tags=("CI",), access=data_read)
+check = RouteGroup(tags=("CI",), access=can_check)
 
 
 class CheckQuery(fastapi.Schema):

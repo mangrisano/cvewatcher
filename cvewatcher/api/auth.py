@@ -4,6 +4,7 @@ from hinoki import Caller, Public, RouteGroup, db, http
 
 from cvewatcher.api.common import client_ip, http_error, optional_body, too_many
 from cvewatcher.api.oidc import public_providers
+from cvewatcher.api.teams import join_team
 from cvewatcher.apps.accounts import emails
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.config import get_settings
@@ -33,7 +34,7 @@ from cvewatcher.security import (
     verified_claims,
     verify_password,
 )
-from cvewatcher.services import apitokens, audit
+from cvewatcher.services import apitokens, audit, invitations
 from cvewatcher.services.blocklist import is_token_revoked, revoke_token
 from cvewatcher.services.oidc.accounts import user_by_email
 from cvewatcher.services.teams import create_user
@@ -88,7 +89,16 @@ def _limit_email_links(request: http.Request, email: str) -> None:
 async def register_user(
     request: http.Request, user: UserRegistrationRequest
 ) -> RegistrationResponse:
-    if not await _registration_open():
+    email = user.email.lower()
+    invitation = None
+    if user.invitation:
+        invitation = await invitations.find(user.invitation)
+        if invitation is None or invitation.email != email:
+            raise http_error(400, "Invitation expired, revoked or for another address")
+    # An emailed link proves the address is theirs, so it opens the door and
+    # needs no confirmation. One handed over by the inviter proves nothing.
+    invited = invitation is not None and invitation.emailed
+    if not invited and not await _registration_open():
         raise http_error(403, "Registration is disabled")
 
     ip = client_ip(request)
@@ -99,7 +109,6 @@ async def register_user(
         )
     registration_rate_limiter.record_failure(ip)
 
-    email = user.email.lower()
     if (
         await user_by_email(email) is not None
         or await User.filter(username=user.username).aexists()
@@ -107,7 +116,7 @@ async def register_user(
         raise http_error(400, "User already exists")
 
     # With email set up, a new account stays inactive until its link is opened.
-    verify = emails.email_links_available()
+    verify = emails.email_links_available() and not invited
     db_user = await create_user(
         username=user.username,
         email=email,
@@ -117,6 +126,8 @@ async def register_user(
     await audit.record(
         audit.Action.ACCOUNT_CREATED, email, ip=ip, details={"method": "password"}
     )
+    if invited and invitation is not None:
+        await join_team(invitation, db_user)
     if verify:
         token = await emails.issue_verification_token(db_user)
         await emails.send_verification_email(email, token)

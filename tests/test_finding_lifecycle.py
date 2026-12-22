@@ -76,7 +76,9 @@ async def test_a_triaged_finding_that_comes_back_keeps_its_status_and_no_alert(
     asset = await _asset()
     source = _Source([_finding("CVE-2097-0020")])
     await _scan(asset, source)
-    await findingsrepo.set_status(asset, "CVE-2097-0020", "accepted_risk", "ok")
+    await findingsrepo.set_status(
+        asset, "CVE-2097-0020", "accepted_risk", "ok", by=asset.user_email
+    )
     source.findings = []
     await _scan(asset, source)
     assert (await _link(asset, "CVE-2097-0020")).resolved_at is not None
@@ -112,9 +114,11 @@ async def test_a_resolved_finding_stays_resolved_at_its_first_resolution(databas
 async def test_resolving_untriaged_findings_keeps_the_triaged_ones(database):
     asset = await _asset()
     await _scan(asset, _Source([_finding("CVE-2097-0050"), _finding("CVE-2097-0051")]))
-    await findingsrepo.set_status(asset, "CVE-2097-0051", "acknowledged")
+    await findingsrepo.set_status(
+        asset, "CVE-2097-0051", "acknowledged", by=asset.user_email
+    )
 
-    await findingsrepo.resolve_untriaged(asset)
+    await findingsrepo.resolve_untriaged(asset, by=asset.user_email)
 
     assert (await _link(asset, "CVE-2097-0050")).resolved_at is not None
     assert (await _link(asset, "CVE-2097-0051")).resolved_at is None

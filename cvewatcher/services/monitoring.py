@@ -168,6 +168,7 @@ class CVEMonitoringService:
             "asset_name": view.name,
             "asset_version": view.version,
             "user_email": view.user_email,
+            "team_id": str(asset.team_id),
             "total_vulnerabilities": len(current_vulnerabilities),
             "new_vulnerabilities": new_vulnerabilities,
             "escalations": escalations,
@@ -224,7 +225,7 @@ class CVEMonitoringService:
             await findingsrepo.record(
                 view.id, vuln, kev_known, scanned_at, link, complete=complete
             )
-        await audit.record_findings(asset, events, actor=audit.Actor.SYSTEM)
+        await audit.record_findings(asset, events, by=None)
         # A source that did not answer may have hidden findings: keep them all.
         if complete:
             await findingsrepo.close_scan(asset, scanned_at)

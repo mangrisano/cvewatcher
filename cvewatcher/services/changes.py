@@ -1,4 +1,4 @@
-"""What changed lately in an account's assets and findings, from the audit log.
+"""What changed lately in a team's assets and findings, from the audit log.
 
 A scan writes one event per finding, thousands at once: they are counted in the
 database, and each day keeps a few lines whatever happened in it.
@@ -11,11 +11,11 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from hinoki.orm import Count, Max, QuerySet
+from hinoki.orm import Count, Max, Min, QuerySet
 
 from cvewatcher.apps.audit.models import AuditEvent
 from cvewatcher.apps.inventory.models import Asset
-from cvewatcher.services.audit import Action
+from cvewatcher.services.audit import Action, Actor
 
 # Up to this many lines of one kind in a day; more become a single line.
 _LINES = 3
@@ -64,6 +64,8 @@ class Change:
     # Of the findings detected, those rated critical.
     critical: int = 0
     asset_deleted: bool = False
+    # Who did it, by email; None for a scan, or for several people.
+    by: str | None = None
     details: Any = None
 
 
@@ -120,7 +122,10 @@ async def _changes_of(
         occurred_at__lt=_midnight(day + timedelta(days=1), tz),
     )
     rows = await events.group_by("action", "asset_id", "asset_name").aaggregate(
-        n=Count(), at=Max("occurred_at")
+        n=Count(),
+        at=Max("occurred_at"),
+        first_by=Min("user_email"),
+        last_by=Max("user_email"),
     )
     by_action: dict[str, list[Change]] = {}
     for row in rows:
@@ -132,6 +137,9 @@ async def _changes_of(
             asset_id=row["asset_id"],
             asset_name=row["asset_name"],
         )
+        # Findings are resolved by scans too, whose events are nobody's.
+        if row["action"].startswith("asset.") and row["first_by"] == row["last_by"]:
+            change.by = row["first_by"]
         by_action.setdefault(change.action, []).append(change)
 
     if detected := by_action.get(Action.FINDING_DETECTED.value):
@@ -172,6 +180,7 @@ async def _single_events(events: QuerySet[AuditEvent], action: str) -> list[Chan
             asset_name=event.asset_name,
             cve_id=event.cve_id,
             details=event.details,
+            by=event.user_email if event.actor == Actor.USER.value else None,
         )
         for event in await events.filter(action=action)
     ]
@@ -180,6 +189,7 @@ async def _single_events(events: QuerySet[AuditEvent], action: str) -> list[Chan
 def _merged(action: str, lines: list[Change]) -> Change:
     assets = {line.asset_id for line in lines}
     one = lines[0] if len(assets) == 1 else None
+    people = {line.by for line in lines}
     return Change(
         action=action,
         at=max(line.at for line in lines),
@@ -188,6 +198,7 @@ def _merged(action: str, lines: list[Change]) -> Change:
         asset_id=one.asset_id if one else None,
         asset_name=one.asset_name if one else None,
         critical=sum(line.critical for line in lines),
+        by=people.pop() if len(people) == 1 else None,
     )
 
 

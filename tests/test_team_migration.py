@@ -14,6 +14,7 @@ from tests.conftest import PG_SERVER, ROOT, TEST_ENV, _pg_admin, _pg_url
 # What the release before teams had; the migrations after these add them.
 _TEAM_MIGRATIONS = (
     "accounts/migrations/0004-teams",
+    "accounts/migrations/0005-invitations",
     "inventory/migrations/0006-asset-teams",
     "audit/migrations/0002-event-teams",
 )

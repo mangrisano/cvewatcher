@@ -19,6 +19,7 @@ from cvewatcher.apps.accounts.models import (
     User,
 )
 from cvewatcher.config import get_settings
+from cvewatcher.services import invitations
 from cvewatcher.services.notifications import email_available, email_settings
 
 RESET_TOKEN_TTL = timedelta(minutes=30)
@@ -84,7 +85,12 @@ async def consume_verification_token(token: str) -> User | None:
 
 def _link(fragment: str) -> str:
     # The token goes in the fragment, which browsers never send to the server.
-    return f"{get_settings().base_url}/dashboard#{fragment}"
+    return f"{get_settings().base_url or ''}/dashboard#{fragment}"
+
+
+def invitation_link(token: str) -> str:
+    """Without a public URL, the path only."""
+    return _link(f"invite={token}")
 
 
 async def _enqueue(email: str, subject: str, text: str, key: str) -> None:
@@ -125,12 +131,26 @@ async def send_verification_email(email: str, token: str) -> None:
     )
 
 
+async def send_invitation_email(
+    email: str, token: str, *, team: str, role: str, invited_by: str
+) -> None:
+    await _enqueue(
+        email,
+        f"[CVE Watcher] Invitation to the team {team}",
+        f'{invited_by} invited you to the team "{team}" on CVE Watcher, as '
+        f"{role}.\n\nTo accept, open this link within {invitations.TTL.days} days "
+        f"and sign in, or sign up, as {email}:\n\n{invitation_link(token)}\n\n"
+        "If you do not know who sent it, ignore this email: nothing happens.",
+        f"invite:{_hash(token)[:40]}",
+    )
+
+
 async def send_account_deleted_notice(email: str) -> None:
     await _enqueue(
         email,
         "[CVE Watcher] Your account was deleted",
-        f"Your CVE Watcher account ({email}) and all of its assets and findings "
-        "have been deleted, as requested. If you did not do this, tell your "
+        f"Your CVE Watcher account ({email}) and the assets and findings of its "
+        "personal team have been deleted, as requested. If you did not do this, tell your "
         "administrator.",
         f"deleted:{secrets.token_hex(16)}",
     )

@@ -22,6 +22,7 @@ from cvewatcher.services.notifications import (
     check_webhook_url,
 )
 from cvewatcher.services.osv import normalize_ecosystem
+from cvewatcher.services.permissions import Role
 
 # Debian's rules accept "6.12..110-1" and order it above every 6.12.x, so a
 # typo silently hides every fixed CVE; no real version looks like this.
@@ -35,6 +36,15 @@ Ecosystem = Annotated[str, Field(max_length=50)]
 Description = Annotated[str, Field(max_length=10_000)]
 Password = Annotated[str, Field(max_length=1024)]
 EmailAddress = Annotated[str, Field(format="email", max_length=100)]
+InvitationToken = Annotated[str, Field(min_length=1, max_length=100)]
+# It goes in emails: one line, and not blank.
+TeamName = Annotated[
+    str,
+    Field(
+        max_length=100,
+        pattern=r"[^\x00-\x1f\x7f]*[^\s\x00-\x1f\x7f][^\x00-\x1f\x7f]*",
+    ),
+]
 
 
 def check_version(value: str | None | Unset) -> None:
@@ -93,6 +103,8 @@ class UserRegistrationRequest(fastapi.Schema):
     username: Annotated[str, Field(min_length=1, max_length=50)]
     email: EmailAddress
     password: Password
+    # Of an emailed invitation: it signs up and joins the team in one step.
+    invitation: InvitationToken | None = None
 
     @field_check("password")
     def strong_password(self, value: str) -> None:
@@ -204,6 +216,66 @@ class UserProfile(Schema):
     created_at: datetime | None
     has_password: bool
     sso: bool
+
+
+class TeamCreate(fastapi.Schema):
+    name: TeamName
+
+
+class TeamInfo(Schema):
+    id: UUID
+    name: str
+    personal: bool
+    # The caller's role, and what it allows.
+    role: Role
+    permissions: list[str]
+
+
+class TeamList(Schema):
+    teams: list[TeamInfo]
+
+
+class TeamMember(Schema):
+    user_id: UUID
+    username: str
+    email: str
+    role: Role
+    joined_at: datetime
+
+
+class TeamMembers(Schema):
+    members: list[TeamMember]
+
+
+class RoleUpdate(fastapi.Schema):
+    role: Role
+
+
+class InvitationCreate(fastapi.Schema):
+    email: EmailAddress
+    role: Role = Role.VIEWER
+
+
+class InvitationInfo(Schema):
+    id: UUID
+    email: str
+    role: Role
+    created_at: datetime
+    expires_at: datetime
+
+
+class InvitationList(Schema):
+    invitations: list[InvitationInfo]
+
+
+class InvitationCreated(Schema):
+    info: InvitationInfo
+    # Only when it could not be emailed: hand it over yourself.
+    link: str | None
+
+
+class InvitationAccept(fastapi.Schema):
+    token: InvitationToken
 
 
 class ApiTokenCreate(fastapi.Schema):
@@ -599,6 +671,8 @@ class ChangeResponse(Schema):
     critical: int = 0
     asset_deleted: bool = False
     details: JsonValue | None = None
+    # Who did it, by email; null for a scan, or for several people.
+    by: str | None = None
 
 
 class ChangesDay(Schema):

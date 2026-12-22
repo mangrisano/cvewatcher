@@ -143,20 +143,25 @@ async def close_scan(asset: Asset, scanned_at: datetime) -> None:
         *await current.filter(last_seen__isnull=True).aupdate(resolved),
         *await current.filter(last_seen__lt=scanned_at).aupdate(resolved),
     ]
-    await _record_resolved(asset, gone, "not_found_by_scan", audit.Actor.SYSTEM)
+    await _record_resolved(asset, gone, "not_found_by_scan", by=None)
 
 
 async def set_status(
-    asset: Asset, cve_id: str, status: str, notes: str | None | Unset = UNSET
+    asset: Asset,
+    cve_id: str,
+    status: str,
+    notes: str | None | Unset = UNSET,
+    *,
+    by: str,
 ) -> AssetCve:
     """Create or update the triage status of an (asset, CVE) finding.
 
-    What changed goes to the audit log, as done by the asset's owner.
+    What changed goes to the audit log, as done by ``by`` (an email).
     ``notes`` left ``UNSET`` keeps the stored ones; ``None`` clears them.
     """
     async with db.atomic():
         link = await AssetCve.aget_or_none(asset_id=asset.id, cve_id=cve_id)
-        await _record_triage(asset, cve_id, link, status, notes)
+        await _record_triage(asset, cve_id, link, status, notes, by)
         if link is None:
             # The finding may not have been stored yet: the shared CVE row must
             # exist first (foreign key).
@@ -183,6 +188,7 @@ async def _record_triage(
     link: AssetCve | None,
     status: str,
     notes: str | None | Unset,
+    by: str,
 ) -> None:
     """Record a new status, new notes or both; nothing if neither changes."""
     old_status = link.status if link is not None else FindingStatus.OPEN.value
@@ -195,13 +201,11 @@ async def _record_triage(
         action = audit.Action.FINDING_STATUS_CHANGED
         details = {"from": old_status, "to": status, **details}
     if details:
-        await audit.record_findings(
-            asset, [(action, cve_id, details)], actor=audit.Actor.USER
-        )
+        await audit.record_findings(asset, [(action, cve_id, details)], by=by)
 
 
 async def _record_resolved(
-    asset: Asset, links: Iterable[AssetCve], reason: str, actor: audit.Actor
+    asset: Asset, links: Iterable[AssetCve], reason: str, *, by: str | None
 ) -> None:
     await audit.record_findings(
         asset,
@@ -209,11 +213,11 @@ async def _record_resolved(
             (audit.Action.FINDING_RESOLVED, link.cve_id, {"reason": reason})
             for link in links
         ],
-        actor=actor,
+        by=by,
     )
 
 
-async def resolve_untriaged(asset: Asset) -> None:
+async def resolve_untriaged(asset: Asset, *, by: str) -> None:
     """Resolve the asset's current ``open`` links, within the caller's transaction.
 
     For a change of the asset's identity: they belonged to the old one, and
@@ -223,7 +227,7 @@ async def resolve_untriaged(asset: Asset) -> None:
     gone = await AssetCve.filter(
         asset_id=asset.id, status=FindingStatus.OPEN.value, resolved_at__isnull=True
     ).aupdate({"resolved_at": now, "updated_at": now})
-    await _record_resolved(asset, gone, "asset_changed", audit.Actor.USER)
+    await _record_resolved(asset, gone, "asset_changed", by=by)
 
 
 def parse_date(value: str | None) -> datetime | None:

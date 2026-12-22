@@ -7,11 +7,12 @@ from hinoki import UNSET, Caller, RouteGroup, db, http
 from cvewatcher.api.common import client_ip, http_error, too_many
 from cvewatcher.apps.accounts import emails
 from cvewatcher.apps.accounts.models import (
+    Invitation,
     NotificationPreference,
-    Team,
     User,
     UserIdentity,
 )
+from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.schemas import (
     AlertSeverity,
     DeleteAccountRequest,
@@ -29,10 +30,9 @@ from cvewatcher.security import (
     signed_in,
     verify_password,
 )
-from cvewatcher.services import audit
+from cvewatcher.services import audit, teams
 from cvewatcher.services.alerts import AlertPreferences, personal_notifiers
 from cvewatcher.services.notifications import email_available
-from cvewatcher.services.teams import personal_team_id
 from cvewatcher.utils import crypto
 from cvewatcher.utils.ratelimit import InMemoryRateLimiter
 
@@ -150,8 +150,18 @@ async def delete_account(body: DeleteAccountRequest, caller: Caller[User]) -> Me
 
     # The personal team takes its assets and their findings with it; the rest
     # cascades from users.
-    await Team.adelete(id=personal_team_id(account))
-    await audit.delete_account_events(email)
+    try:
+        await teams.leave_all(account)
+    except teams.LastOwnerError as e:
+        raise http_error(
+            409,
+            f"You are the only owner of the team '{e.team.name}': make someone "
+            "else an owner, or delete the team",
+        ) from None
+    await audit.delete_account_events(email, teams.personal_team_id(account))
+    # What it added to shared teams stays there.
+    await Asset.filter(user_email=email).aupdate({"user_email": audit.DELETED_ACCOUNT})
+    await Invitation.filter(email=email).adelete()
     # Model.adelete is a class method (delete by conditions), even on an instance.
     await User.adelete(id=account.id)
 

@@ -11,7 +11,6 @@ from cvewatcher.apps.accounts.models import User
 from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.schemas import FINDING_ID_MAX_LENGTH, FINDING_ID_PATTERN
 from cvewatcher.services.sbom import ParsedSbom, SbomError, parse_sbom
-from cvewatcher.services.teams import personal_team_id
 from cvewatcher.utils import ratelimit
 
 MAX_SBOM_BYTES = 5 * 1024 * 1024
@@ -41,8 +40,10 @@ def client_ip(request: http.Request) -> str:
 
 
 def team_of(caller: Caller[User]) -> UUID:
-    """The team whose data the request is about."""
-    return personal_team_id(caller.user)
+    """The team whose data the request is about; for the ``can_*`` policies only."""
+    team_id = caller.claims["team_id"]
+    assert isinstance(team_id, UUID)
+    return team_id
 
 
 async def owned_asset(asset_id: UUID, team_id: UUID) -> Asset:

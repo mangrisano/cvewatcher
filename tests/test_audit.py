@@ -168,10 +168,10 @@ async def test_a_scan_that_finds_the_same_records_nothing(database):
 async def test_only_what_changes_in_the_triage_is_recorded(database):
     asset = await _asset()
     cve = "CVE-2096-0020"
-    await findingsrepo.set_status(asset, cve, "open")
-    await findingsrepo.set_status(asset, cve, "open", "a note")
-    await findingsrepo.set_status(asset, cve, "fixed", "a note")
-    await findingsrepo.set_status(asset, cve, "fixed", None)
+    await findingsrepo.set_status(asset, cve, "open", by=asset.user_email)
+    await findingsrepo.set_status(asset, cve, "open", "a note", by=asset.user_email)
+    await findingsrepo.set_status(asset, cve, "fixed", "a note", by=asset.user_email)
+    await findingsrepo.set_status(asset, cve, "fixed", None, by=asset.user_email)
     assert [(e.action, e.details) for e in await _stored(cve)] == [
         ("finding.notes_changed", {"notes": "a note"}),
         ("finding.status_changed", {"from": "open", "to": "fixed"}),
@@ -183,7 +183,9 @@ async def test_a_change_rolled_back_leaves_no_event(database):
     asset = await _asset()
     with pytest.raises(RuntimeError):
         async with db.atomic():
-            await findingsrepo.set_status(asset, "CVE-2096-0030", "fixed")
+            await findingsrepo.set_status(
+                asset, "CVE-2096-0030", "fixed", by=asset.user_email
+            )
             raise RuntimeError
     assert await _stored() == []
 
@@ -193,7 +195,7 @@ async def test_a_large_scan_is_recorded_whole(database):
     changes = [
         (audit.Action.FINDING_DETECTED, f"CVE-2095-{n:05}", None) for n in range(1201)
     ]
-    await audit.record_findings(asset, changes, actor=audit.Actor.SYSTEM)
+    await audit.record_findings(asset, changes, by=None)
     assert await AuditEvent.all().acount() == 1201
 
 

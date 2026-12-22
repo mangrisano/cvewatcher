@@ -11,10 +11,13 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from hinoki.orm import QuerySet
+from hinoki.orm import Q, QuerySet
 
 from cvewatcher.apps.audit.models import AuditEvent
 from cvewatcher.apps.inventory.models import Asset
+
+# Stands for the email of a deleted account in the history of shared teams.
+DELETED_ACCOUNT = "deleted account"
 
 # Rows per INSERT: SQLite and PostgreSQL bound a statement's parameters.
 _BATCH = 500
@@ -39,6 +42,15 @@ class Action(StrEnum):
     TOKEN_CREATED = "auth.token_created"
     TOKEN_REVOKED = "auth.token_revoked"
     NOTIFICATIONS_CHANGED = "settings.notifications_changed"
+    TEAM_CREATED = "team.created"
+    TEAM_RENAMED = "team.renamed"
+    TEAM_DELETED = "team.deleted"
+    MEMBER_INVITED = "team.member_invited"
+    INVITATION_REVOKED = "team.invitation_revoked"
+    MEMBER_JOINED = "team.member_joined"
+    MEMBER_ROLE_CHANGED = "team.member_role_changed"
+    MEMBER_REMOVED = "team.member_removed"
+    MEMBER_LEFT = "team.member_left"
     ASSET_CREATED = "asset.created"
     ASSET_UPDATED = "asset.updated"
     ASSET_DELETED = "asset.deleted"
@@ -55,6 +67,7 @@ class Category(StrEnum):
 
     ACCOUNT = "account"
     SETTINGS = "settings"
+    TEAM = "team"
     ASSET = "asset"
     FINDING = "finding"
 
@@ -69,6 +82,7 @@ def _event(
     user_email: str,
     *,
     actor: Actor = Actor.USER,
+    team_id: UUID | None = None,
     asset: Asset | None = None,
     cve_id: str | None = None,
     ip: str | None = None,
@@ -80,7 +94,7 @@ def _event(
     return {
         "occurred_at": datetime.now(UTC),
         "user_email": user_email,
-        "team_id": asset.team_id if asset is not None else None,
+        "team_id": asset.team_id if asset is not None else team_id,
         "actor": actor.value,
         "action": action.value,
         "asset_id": asset.id if asset is not None else None,
@@ -96,42 +110,57 @@ async def record(
     user_email: str,
     *,
     actor: Actor = Actor.USER,
+    team_id: UUID | None = None,
     ip: str | None = None,
     details: Mapping[str, Any] | None = None,
 ) -> None:
-    """Record something about the account itself."""
-    event = _event(action, user_email, actor=actor, ip=ip, details=details)
+    """Record something about the account itself, or done by it in a team.
+
+    A team's events are read by all its members: leave ``ip`` out of them.
+    """
+    event = _event(
+        action, user_email, actor=actor, team_id=team_id, ip=ip, details=details
+    )
     await AuditEvent.acreate(**event)
 
 
 async def record_asset(
-    action: Action, asset: Asset, details: Mapping[str, Any] | None = None
+    action: Action,
+    asset: Asset,
+    *,
+    by: str,
+    details: Mapping[str, Any] | None = None,
 ) -> None:
-    await record_assets(action, [asset], details)
+    await record_assets(action, [asset], by=by, details=details)
 
 
 async def record_assets(
-    action: Action, assets: Iterable[Asset], details: Mapping[str, Any] | None = None
+    action: Action,
+    assets: Iterable[Asset],
+    *,
+    by: str,
+    details: Mapping[str, Any] | None = None,
 ) -> None:
-    """One event per asset, done by the asset's owner."""
-    await _store(
-        [_event(action, a.user_email, asset=a, details=details) for a in assets]
-    )
+    """One event per asset; ``by`` is the email of who did it."""
+    await _store([_event(action, by, asset=a, details=details) for a in assets])
 
 
 async def record_findings(
     asset: Asset,
     changes: Iterable[tuple[Action, str, Mapping[str, Any] | None]],
     *,
-    actor: Actor,
+    by: str | None,
 ) -> None:
-    """One event per ``(action, CVE id, details)`` on the asset's findings."""
+    """One event per ``(action, CVE id, details)`` on the asset's findings.
+
+    ``by`` is the email of who did it, None for a scan.
+    """
     await _store(
         [
             _event(
                 action,
-                asset.user_email,
-                actor=actor,
+                asset.user_email if by is None else by,
+                actor=Actor.SYSTEM if by is None else Actor.USER,
                 asset=asset,
                 cve_id=cve_id,
                 details=details,
@@ -147,8 +176,17 @@ async def _store(events: list[dict[str, Any]]) -> None:
 
 
 @dataclass(frozen=True)
+class Viewer:
+    """Sees the events of one team, and those about their own account."""
+
+    email: str
+    team_id: UUID
+
+
+@dataclass(frozen=True)
 class AuditFilters:
-    # Neither: every account's events (admins).
+    # None: every account's and every team's events (admins).
+    visible_to: Viewer | None = None
     user_email: str | None = None
     team_id: UUID | None = None
     action: str | None = None
@@ -164,6 +202,10 @@ async def query_events(
 ) -> tuple[int, list[AuditEvent]]:
     """How many events match, and one page of them, newest first."""
     matching: QuerySet[AuditEvent] = AuditEvent.all()
+    if (viewer := filters.visible_to) is not None:
+        matching = matching.filter(
+            Q(team_id=viewer.team_id) | Q(team_id__isnull=True, user_email=viewer.email)
+        )
     if filters.user_email is not None:
         matching = matching.filter(user_email=filters.user_email)
     if filters.team_id is not None:
@@ -185,8 +227,12 @@ async def query_events(
     return total, list(rows)
 
 
-async def delete_account_events(user_email: str) -> None:
-    await AuditEvent.filter(user_email=user_email).adelete()
+async def delete_account_events(user_email: str, personal_team: UUID) -> None:
+    """Delete an account's events; those in shared teams only lose its email."""
+    await AuditEvent.filter(team_id=personal_team).adelete()
+    own = AuditEvent.filter(user_email=user_email)
+    await own.filter(team_id__isnull=True).adelete()
+    await own.aupdate({"user_email": DELETED_ACCOUNT})
 
 
 async def purge(retention_days: int) -> int:

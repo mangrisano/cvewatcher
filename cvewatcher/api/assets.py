@@ -1,4 +1,4 @@
-"""The user's assets: CRUD, SBOM import, findings per asset and live scans."""
+"""The team's assets: CRUD, SBOM import, findings per asset and live scans."""
 
 import logging
 from datetime import UTC, datetime
@@ -35,7 +35,7 @@ from cvewatcher.schemas import (
     SbomImportResponse,
     VulnerabilityResponse,
 )
-from cvewatcher.security import data_read, data_write
+from cvewatcher.security import can_edit_assets, can_read, can_scan, can_triage
 from cvewatcher.services import audit, findingsrepo
 from cvewatcher.services.findingsquery import (
     FindingFilters,
@@ -49,7 +49,7 @@ from cvewatcher.services.scanning import scan_and_alert
 
 logger = logging.getLogger(__name__)
 
-assets = RouteGroup(tags=("Assets",), access=data_read)
+assets = RouteGroup(tags=("Assets",), access=can_read)
 
 # Fields that decide which CVEs match an asset.
 _IDENTITY_FIELDS = ("name", "version", "cpe", "ecosystem")
@@ -111,7 +111,7 @@ async def _reject_duplicate(
         )
 
 
-@assets.post("/assets/", access=data_write, atomic=True)
+@assets.post("/assets/", access=can_edit_assets, atomic=True)
 async def create_asset(asset_data: AssetCreate, caller: Caller[User]) -> AssetResponse:
     user_email = caller.user.email
     # A blank optional field is stored as NULL, as 2.x did.
@@ -128,12 +128,12 @@ async def create_asset(asset_data: AssetCreate, caller: Caller[User]) -> AssetRe
         user_email=user_email,
         description=asset_data.description or None,
     )
-    await audit.record_asset(audit.Action.ASSET_CREATED, new_asset)
+    await audit.record_asset(audit.Action.ASSET_CREATED, new_asset, by=user_email)
     await scan_later([new_asset.id])
     return _view(new_asset)
 
 
-@assets.post("/assets/import-sbom", access=data_write, atomic=True)
+@assets.post("/assets/import-sbom", access=can_edit_assets, atomic=True)
 async def import_sbom(
     request: http.Request, caller: Caller[User]
 ) -> SbomImportResponse:
@@ -174,7 +174,11 @@ async def import_sbom(
     await audit.record_assets(
         audit.Action.ASSET_CREATED,
         rows,
-        {"source": "sbom", "project": sbom.project[:200] if sbom.project else None},
+        by=user_email,
+        details={
+            "source": "sbom",
+            "project": sbom.project[:200] if sbom.project else None,
+        },
     )
     await scan_later([row.id for row in rows])
     return SbomImportResponse(
@@ -246,7 +250,7 @@ async def get_asset_vulnerabilities(
 
 
 @assets.patch(
-    "/assets/{asset_id}/vulnerabilities/{cve_id}", access=data_write, atomic=True
+    "/assets/{asset_id}/vulnerabilities/{cve_id}", access=can_triage, atomic=True
 )
 async def set_vulnerability_status(
     asset_id: UUID,
@@ -257,13 +261,13 @@ async def set_vulnerability_status(
     check_finding_id(cve_id)
     asset = await owned_asset(asset_id, team_of(caller))
     link = await findingsrepo.set_status(
-        asset, cve_id, update.status.value, update.notes
+        asset, cve_id, update.status.value, update.notes, by=caller.user.email
     )
     # from_model refuses a str column for a StrEnum field: pass it converted.
     return FindingStatusResponse.from_model(link, status=FindingStatus(link.status))
 
 
-@assets.patch("/assets/{asset_id}", access=data_write, atomic=True)
+@assets.patch("/assets/{asset_id}", access=can_edit_assets, atomic=True)
 async def update_asset(
     asset_id: UUID, asset_data: AssetUpdate, caller: Caller[User]
 ) -> AssetResponse:
@@ -295,26 +299,29 @@ async def update_asset(
     await asset.asave()
     if changed:
         await audit.record_asset(
-            audit.Action.ASSET_UPDATED, asset, {"changes": changed}
+            audit.Action.ASSET_UPDATED,
+            asset,
+            by=caller.user.email,
+            details={"changes": changed},
         )
 
     if identity_changed:
         # Untriaged findings belonged to the old identity: resolved; the rescan
         # reopens those that still apply. Triaged ones keep their status.
-        await findingsrepo.resolve_untriaged(asset)
+        await findingsrepo.resolve_untriaged(asset, by=caller.user.email)
         await scan_later([asset.id])
     return _view(asset)
 
 
-@assets.delete("/assets/{asset_id}", access=data_write, status=204, atomic=True)
+@assets.delete("/assets/{asset_id}", access=can_edit_assets, status=204, atomic=True)
 async def delete_asset(asset_id: UUID, caller: Caller[User]) -> None:
     asset = await owned_asset(asset_id, team_of(caller))
     # Model.adelete is a class method (delete by conditions), even on an instance.
     await Asset.adelete(id=asset.id)
-    await audit.record_asset(audit.Action.ASSET_DELETED, asset)
+    await audit.record_asset(audit.Action.ASSET_DELETED, asset, by=caller.user.email)
 
 
-@assets.get("/assets/{asset_id}/monitor", access=data_write)
+@assets.get("/assets/{asset_id}/monitor", access=can_scan)
 async def monitor_asset_cves(asset_id: UUID, caller: Caller[User]) -> JsonObject:
     asset = await owned_asset(asset_id, team_of(caller))
     count_live_lookup(caller.user.email)
@@ -347,7 +354,7 @@ async def get_monitoring_report(
 
 @assets.post(
     "/assets/monitoring/scan-all",
-    access=data_write,
+    access=can_scan,
     atomic=db.NoTransaction("each asset's scan is stored in its own transaction"),
 )
 async def scan_all_assets(caller: Caller[User]) -> JsonObject:
