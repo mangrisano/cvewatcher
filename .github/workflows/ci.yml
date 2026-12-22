@@ -28,8 +28,8 @@ jobs:
       # `hinoki check` loads the application, which needs a signing key.
       CVEWATCHER_JWT_SECRET_KEY: ci-only-signing-key-0123456789abcdef0123456789
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.13"
       - run: uv sync --locked
