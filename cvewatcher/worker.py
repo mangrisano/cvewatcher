@@ -17,9 +17,9 @@ import sys
 from hinoki.db import Database
 from hinoki.jobs import DatabaseJobBackend, JobRegistry, JobWorker
 from hinoki.modules import ModuleContext
-from hinoki.orm import use_database
 from hinoki.runtime.executor import SyncExecutor
 from hinoki.runtime.lifespan import Lifespan
+from hinoki.runtime.services import bound_services
 
 
 def _arguments(argv: list[str] | None) -> argparse.Namespace:
@@ -56,7 +56,9 @@ async def serve(args: argparse.Namespace) -> None:
     await lifespan.startup()
     try:
         database = ctx.get(Database)
-        with use_database(database):
+        # The database and the mailer, as each request has them: without the
+        # latter no job could send an email.
+        with bound_services(ctx, executor.run, app.events):
             worker = JobWorker(
                 DatabaseJobBackend(database=database),
                 ctx.find(JobRegistry) or JobRegistry(),

@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The email about a change of instance admins says _You are now an instance admin_
   to whom it is about, and tells who made the change.
 
+### Fixed
+
+- **Vulnerability alerts and digests by email were never sent** by the background
+  worker since 3.0: its jobs did not have the mailer. Chat channels worked.
+
 ### Security
 
 - Delivered emails are deleted from the database within about an hour, and those
