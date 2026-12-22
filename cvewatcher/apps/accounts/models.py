@@ -121,17 +121,21 @@ class EmailVerificationToken(Model):
 
 @db.table("api_tokens")
 @db.indexed("user_id")
+@db.indexed("team_id")
 class ApiToken(Model):
-    """A personal token for scripts and CI; only its SHA-256 is kept."""
+    """A token for scripts and CI, for one team; only its SHA-256 is kept."""
+
+    team: ClassVar[Related[Team]]
 
     id: UUID = pk(default_factory=uuid4)
     user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE)
+    team_id: UUID = foreign_key(Team, on_delete=OnDelete.CASCADE)
     name: str = field(max_length=100)
     token_hash: str = field(max_length=64, unique=True)
     # Its last characters, to tell one token from another.
     hint: str = field(max_length=4)
-    # read, or write (which reads too).
-    scope: str = field(max_length=10)
+    # services.permissions.TokenPermission values, separated by spaces.
+    permissions: str = field(max_length=200)
     created_at: datetime = field(default_factory=utc_now)
     expires_at: datetime
     last_used_at: datetime | None = None

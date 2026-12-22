@@ -18,6 +18,16 @@ class Permission(auth.Permission):
     DELETE_TEAM = "team:delete"
 
 
+class TokenPermission(StrEnum):
+    """What an API token may be given: a team's data, never its members."""
+
+    CHECK = Permission.CHECK.value
+    READ = Permission.READ.value
+    TRIAGE = Permission.TRIAGE.value
+    ASSETS = Permission.ASSETS.value
+    SCAN = Permission.SCAN.value
+
+
 class Role(StrEnum):
     """What a member may do; each role includes the ones after it."""
 

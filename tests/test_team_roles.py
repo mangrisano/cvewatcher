@@ -160,18 +160,60 @@ async def test_an_unknown_team_is_not_found(client, header):
     assert (reply.status, reply.body) == (404, {"detail": "Team not found"})
 
 
-async def test_an_api_token_stays_in_the_personal_team(client):
+async def _token(client, session, team_id, *permissions):
+    return await client.post(
+        "/user/tokens",
+        json={"name": "ci", "team_id": str(team_id), "permissions": permissions},
+        token=session,
+    )
+
+
+async def test_an_api_token_works_in_its_team_only(client):
     _, session = await _sign_in(client, "robot")
     team_id = await _new_team(client, session)
-    reply = await client.post(
-        "/user/tokens", json={"name": "ci", "scope": "write"}, token=session
-    )
-    token = reply.body["token"]
-    assert (await client.get("/assets/", token=token)).status == 200
-    reply = await client.get("/assets/", token=token, headers=_in(team_id))
+    await client.post("/assets/", json={"name": "mine"}, token=session)
+    reply = await _token(client, session, team_id, "findings:read", "assets:write")
+    assert reply.status == 201, reply.body
+    token, info = reply.body["token"], reply.body["info"]
+    assert (info["team_id"], info["team_name"]) == (str(team_id), "Platform")
+    # No header needed: a token knows its team.
+    await client.post("/assets/", json={"name": "ours"}, token=token)
+    for headers in ({}, _in(team_id)):
+        found = await client.get("/assets/", token=token, headers=headers)
+        assert [a["name"] for a in found.body] == ["ours"]
+    personal = _in(await _user_id("robot@example.com"))
+    reply = await client.get("/assets/", token=token, headers=personal)
     assert reply.status == 403
     # Nor does it manage teams.
     assert (await client.get("/teams", token=token)).status == 401
+
+
+async def test_a_token_never_does_more_than_its_creator(client):
+    team_id, tokens = await _team_with_everyone(client)
+    assert (
+        await _token(client, tokens["viewer"], team_id, "assets:write")
+    ).status == 403
+    assert (
+        await _token(client, tokens["stranger"], team_id, "findings:read")
+    ).status == 404
+
+    reply = await _token(
+        client, tokens["editor"], team_id, "findings:read", "assets:write"
+    )
+    token = reply.body["token"]
+    editor = await _user_id("editor@example.com")
+    member = f"/teams/{team_id}/members/{editor}"
+    asset = {"json": {"name": "app"}, "token": token}
+    assert (await client.post("/assets/", **asset)).status == 200
+    # Demoted: the token still reads, and no longer writes.
+    await client.patch(member, json={"role": "viewer"}, token=tokens["owner"])
+    assert (await client.post("/assets/", **asset)).status == 403
+    assert (await client.get("/assets/", token=token)).status == 200
+    # Removed: it is revoked, so joining again does not bring it back.
+    await client.delete(member, token=tokens["owner"])
+    assert (await client.get("/assets/", token=token)).status == 401
+    await Membership.acreate(team_id=team_id, user_id=editor, role="editor")
+    assert (await client.get("/assets/", token=token)).status == 401
 
 
 async def test_leaving_or_being_removed_closes_the_door_at_once(client):

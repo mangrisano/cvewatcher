@@ -24,7 +24,7 @@ from cvewatcher.schemas import (
     TeamMembers,
 )
 from cvewatcher.security import signed_in
-from cvewatcher.services import audit, invitations
+from cvewatcher.services import apitokens, audit, invitations
 from cvewatcher.services import teams as service
 from cvewatcher.services.permissions import Permission, Role
 from cvewatcher.utils.ratelimit import InMemoryRateLimiter
@@ -217,6 +217,7 @@ async def remove_member(team_id: UUID, user_id: UUID, caller: Caller[User]) -> N
     if await service.is_last_owner(member):
         raise http_error(409, _LAST_OWNER)
     await Membership.adelete(id=member.id)
+    await apitokens.revoke_all(person.id, team.id)
     await audit.record(
         audit.Action.MEMBER_LEFT if leaving else audit.Action.MEMBER_REMOVED,
         account.email,

@@ -346,8 +346,20 @@ and send it as any other bearer token:
 curl -H "Authorization: Bearer cvw_..." "$BASE/findings?severity=CRITICAL"
 ```
 
-- `GET /user/tokens` - Your tokens: name, scope, expiry, last use; never the token itself
-- `POST /user/tokens` - Create one: `name`, `scope` (`read`, the default, or `write`), `expires_in_days` (1–365, default 90). `token` is in this answer only; the server keeps its hash
+A token works in one team, without the `X-Team` header, and does only what its
+permissions say, as long as your own role in that team allows it. Leaving the
+team revokes it.
+
+| Permission        | Allows                                                    |
+| ----------------- | --------------------------------------------------------- |
+| `sbom:check`      | The CI check, `POST /check/sbom`                          |
+| `findings:read`   | Reading assets, vulnerabilities and their history         |
+| `findings:triage` | Changing the status and notes of vulnerabilities          |
+| `assets:write`    | Adding, importing, changing and deleting assets           |
+| `scan:run`        | Starting scans                                            |
+
+- `GET /user/tokens` - Your tokens: name, team, permissions, expiry, last use; never the token itself
+- `POST /user/tokens` - Create one: `name`, `permissions` (a list, at least one), `team_id` (your personal team if left out), `expires_in_days` (1–365, default 90). `token` is in this answer only; the server keeps its hash
 - `DELETE /user/tokens/{id}` - Revoke it, at once
 
 A token works on assets, vulnerabilities, CVEs, `/changes` and `/audit`, for its
@@ -627,8 +639,8 @@ background right after the import (see `SCAN_NEW_ASSETS`).
 
 Your server offers a small command, `check.py` (Python 3.9+, no dependencies),
 that sends the project's SBOM and fails the build if a package has a known
-vulnerability of the chosen severity or above. Create a **read-only** API token
-and store it as a secret of your CI.
+vulnerability of the chosen severity or above. Create an API token
+that can only _Check an SBOM_ (`sbom:check`) and store it as a secret of your CI.
 
 ```bash
 export CVEWATCHER_URL=https://cvw.example.com CVEWATCHER_TOKEN=cvw_...

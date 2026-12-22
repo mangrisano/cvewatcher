@@ -8,8 +8,8 @@ API tokens (``services.apitokens``) are accepted only where an action names one
 of the ``can_*`` policies; ``signed_in`` and ``admin`` need a session.
 
 The ``can_*`` policies are about one team's data: the one named by the
-``X-Team`` header, or the caller's personal team. The role there decides the
-permissions.
+``X-Team`` header, or the caller's personal team; an API token has its own. The
+role there decides the permissions, which a token can only narrow.
 
 Passwords are hashed with Argon2id (``hinoki.crypto.PasswordHasher``). The
 PBKDF2-SHA256 hashes 2.x stored are still verified, and replaced by an Argon2id
@@ -34,7 +34,7 @@ from cvewatcher.apps.accounts.models import User
 from cvewatcher.config import get_settings
 from cvewatcher.services import apitokens, teams
 from cvewatcher.services.blocklist import is_token_revoked
-from cvewatcher.services.permissions import READ_ONLY, READ_WRITE, Permission, Role
+from cvewatcher.services.permissions import Permission, Role
 
 # ---------------------------------------------------------------------------
 # Passwords
@@ -156,34 +156,32 @@ class DataTokens(UserTokens):
         if found is None:
             raise Unauthorized("Invalid or expired API token")
         row, user = found
-        writes = row.scope == apitokens.Scope.WRITE.value
-        return Caller(
-            user.email,
-            user,
-            READ_WRITE if writes else READ_ONLY,
-            {"api_token": str(row.id)},
-        )
+        permissions = [p.value for p in apitokens.permissions_of(row)]
+        return Caller(user.email, user, permissions, {"token_team_id": row.team_id})
 
 
 async def _in_team(caller: Caller[User], header: str | None) -> Caller[User]:
     """The caller with the team the request is about, and what it may do there."""
     user = caller.user
-    personal = teams.personal_team_id(user)
+    token_team = caller.claims.get("token_team_id")
     try:
-        team_id = UUID(header) if header else personal
+        team_id = UUID(header) if header else token_team or teams.personal_team_id(user)
     except ValueError:
         raise NotFound("Team not found") from None
-    if "api_token" in caller.claims:
-        if team_id != personal:
-            raise Forbidden("API tokens work on your personal team only")
-        permissions = caller.permissions
+    if token_team is not None and team_id != token_team:
+        raise Forbidden("This API token is for another team")
+    role = (
+        Role.OWNER
+        if team_id == teams.personal_team_id(user)
+        else await teams.role_in(team_id, user.id)
+    )
+    if role is None:
+        # As for a team that does not exist.
+        raise NotFound("Team not found")
+    if token_team is not None:
+        # Never more than its creator may do now.
+        permissions = caller.permissions & role.permissions
     else:
-        role = (
-            Role.OWNER if team_id == personal else await teams.role_in(team_id, user.id)
-        )
-        if role is None:
-            # As for a team that does not exist.
-            raise NotFound("Team not found")
         permissions = caller.permissions | role.permissions
     return Caller(caller.id, user, permissions, {**caller.claims, "team_id": team_id})
 

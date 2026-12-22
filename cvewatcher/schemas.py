@@ -15,14 +15,13 @@ from hinoki import UNSET, Field, Schema, Unset
 from hinoki.porting import fastapi
 from hinoki.schema import Invalid, JsonValue, field_check, field_normalize, object_check
 
-from cvewatcher.services.apitokens import Scope
 from cvewatcher.services.notifications import (
     check_telegram_chat_id,
     check_telegram_token,
     check_webhook_url,
 )
 from cvewatcher.services.osv import normalize_ecosystem
-from cvewatcher.services.permissions import Role
+from cvewatcher.services.permissions import Role, TokenPermission
 
 # Debian's rules accept "6.12..110-1" and order it above every 6.12.x, so a
 # typo silently hides every fixed CVE; no real version looks like this.
@@ -280,7 +279,9 @@ class InvitationAccept(fastapi.Schema):
 
 class ApiTokenCreate(fastapi.Schema):
     name: Annotated[str, Field(min_length=1, max_length=100, pattern=r".*\S.*")]
-    scope: Scope = Scope.READ
+    permissions: Annotated[list[TokenPermission], Field(min_length=1, max_length=10)]
+    # Your personal team if left out.
+    team_id: UUID | None = None
     expires_in_days: Annotated[int, Field(ge=1, le=365)] = 90
 
 
@@ -289,7 +290,9 @@ class ApiTokenInfo(Schema):
     name: str
     # The token's last characters.
     hint: str
-    scope: Scope
+    team_id: UUID
+    team_name: str
+    permissions: list[TokenPermission]
     created_at: datetime
     expires_at: datetime
     last_used_at: datetime | None

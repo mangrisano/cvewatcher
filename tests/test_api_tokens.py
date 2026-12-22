@@ -1,4 +1,4 @@
-"""API tokens: created by a session, limited to the data API and their scope."""
+"""API tokens: created by a session, limited to the data API and their permissions."""
 
 import re
 from datetime import UTC, datetime, timedelta
@@ -10,11 +10,13 @@ from tests.test_audit import PASSWORD, _sign_in
 from cvewatcher.apps.accounts.models import ApiToken
 from cvewatcher.services import apitokens
 
+READ = ["sbom:check", "findings:read"]
+WRITE = [*READ, "findings:triage", "assets:write", "scan:run"]
+
 
 async def _create(client, session, **values):
-    reply = await client.post(
-        "/user/tokens", json={"name": "ci", **values}, token=session
-    )
+    body = {"name": "ci", "permissions": READ, **values}
+    reply = await client.post("/user/tokens", json=body, token=session)
     assert reply.status == 201, reply.body
     return reply.body["token"], reply.body["info"]
 
@@ -23,9 +25,9 @@ async def test_a_token_is_shown_once_and_stored_hashed(client):
     _, session = await _sign_in(client, "maker")
     token, info = await _create(client, session, name="  GitHub  ")
     assert token.startswith("cvw_") and len(token) > 40
-    assert (info["name"], info["scope"], info["last_used_at"]) == (
+    assert (info["name"], info["permissions"], info["last_used_at"]) == (
         "GitHub",
-        "read",
+        READ,
         None,
     )
     assert info["hint"] == token[-4:]
@@ -64,7 +66,7 @@ async def test_a_write_token_changes_its_owners_assets_only(client):
     _, session = await _sign_in(client, "writer")
     _, other = await _sign_in(client, "stranger")
     theirs = await client.post("/assets/", json={"name": "secret"}, token=other)
-    token, _ = await _create(client, session, scope="write")
+    token, _ = await _create(client, session, permissions=WRITE)
     mine = await client.post("/assets/", json={"name": "mine"}, token=token)
     assert mine.status == 200
     assert [a["name"] for a in (await client.get("/assets/", token=token)).body] == [
@@ -74,9 +76,35 @@ async def test_a_write_token_changes_its_owners_assets_only(client):
     assert reply.status == 404
 
 
+@pytest.mark.parametrize("given", WRITE)
+async def test_each_permission_opens_its_own_actions_only(client, given):
+    _, session = await _sign_in(client, "picky")
+    made = await client.post("/assets/", json={"name": "nginx"}, token=session)
+    path = f"/assets/{made.body['id']}"
+    token, _ = await _create(client, session, permissions=[given])
+    needs = {
+        # An empty SBOM is refused (400) only after the permission is checked.
+        "sbom:check": ("post", "/check/sbom", {}),
+        "findings:read": ("get", "/findings", None),
+        "findings:triage": (
+            "patch",
+            f"{path}/vulnerabilities/CVE-2095-0009",
+            {"status": "fixed"},
+        ),
+        "assets:write": ("patch", path, {"description": "x"}),
+        # No such asset, so no scan starts.
+        "scan:run": ("get", f"/assets/{uuid4()}/monitor", None),
+    }
+    for needed, (method, url, body) in needs.items():
+        values = {} if body is None else {"json": body}
+        reply = await getattr(client, method)(url, token=token, **values)
+        assert (reply.status != 403) == (needed == given), (needed, reply.status)
+        assert reply.status != 401
+
+
 async def test_a_token_cannot_touch_the_account(client):
     _, session = await _sign_in(client, "careful")
-    token, info = await _create(client, session, scope="write")
+    token, info = await _create(client, session, permissions=WRITE)
     replies = [
         await client.get("/user", token=token),
         await client.get("/user/tokens", token=token),
@@ -98,7 +126,7 @@ async def test_an_admins_token_has_no_admin_rights(make_app):
     async with make_app(admin_emails="boss@example.com") as app:
         _, session = await _sign_in(app.client, "boss")
         await _sign_in(app.client, "ann")
-        token, _ = await _create(app.client, session, scope="write")
+        token, _ = await _create(app.client, session, permissions=WRITE)
         log = await app.client.get("/audit", token=token)
         assert {e["user_email"] for e in log.body["events"]} == {"boss@example.com"}
         reply = await app.client.get(
@@ -154,7 +182,7 @@ async def test_tokens_are_in_the_audit_log_without_their_text(client):
     log = await client.get("/audit", query="category=account", token=session)
     assert [(e["action"], e["details"]) for e in log.body["events"][:2]] == [
         ("auth.token_revoked", {"name": "ci"}),
-        ("auth.token_created", {"name": "ci", "scope": "read"}),
+        ("auth.token_created", {"name": "ci", "team": "Personal", "permissions": READ}),
     ]
     assert token.encode() not in log.raw
 
@@ -205,7 +233,10 @@ async def test_deleting_the_account_deletes_its_tokens(client):
         {"name": ""},
         {"name": "   "},
         {"name": "x" * 101},
-        {"scope": "admin"},
+        {"permissions": []},
+        {"permissions": ["admin"]},
+        {"permissions": ["team:members"]},
+        {"permissions": None},
         {"expires_in_days": 0},
         {"expires_in_days": 366},
     ],
@@ -213,7 +244,9 @@ async def test_deleting_the_account_deletes_its_tokens(client):
 async def test_invalid_requests_are_refused(client, values):
     _, session = await _sign_in(client, "invalid")
     reply = await client.post(
-        "/user/tokens", json={"name": "ci", **values}, token=session
+        "/user/tokens",
+        json={"name": "ci", "permissions": READ, **values},
+        token=session,
     )
     assert reply.status == 422
 
@@ -222,7 +255,9 @@ async def test_there_is_a_limit_of_tokens(client, monkeypatch):
     monkeypatch.setattr(apitokens, "MAX_TOKENS", 1)
     _, session = await _sign_in(client, "hoarder")
     await _create(client, session)
-    reply = await client.post("/user/tokens", json={"name": "two"}, token=session)
+    reply = await client.post(
+        "/user/tokens", json={"name": "two", "permissions": READ}, token=session
+    )
     assert reply.status == 400
 
 

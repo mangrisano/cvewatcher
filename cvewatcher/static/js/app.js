@@ -1887,9 +1887,55 @@
     }
 
     // --- API tokens (user menu) -----------------------------------------------
+    const TOKEN_PERMISSIONS = {
+        "sbom:check": "Check an SBOM (CI)",
+        "findings:read": "Read assets and vulnerabilities",
+        "findings:triage": "Triage vulnerabilities",
+        "assets:write": "Add, change and delete assets",
+        "scan:run": "Start scans",
+    };
+    let tokenTeams = [];
+
+    async function loadTokenTeams() {
+        const res = await apiFetch("/teams").catch(() => null);
+        const data = res && res.ok ? await res.json().catch(() => null) : null;
+        tokenTeams = data ? data.teams : [];
+        $("tokenTeam").innerHTML = tokenTeams
+            .map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`)
+            .join("");
+        // Who only has the personal team has nothing to choose.
+        $("tokenTeamField").classList.toggle("hidden", tokenTeams.length < 2);
+        showTokenPermissions();
+    }
+
+    // Those the role in the chosen team has; a new token starts with the CI one.
+    function showTokenPermissions() {
+        const ticked = tickedPermissions();
+        const team = tokenTeams.find((t) => t.id === $("tokenTeam").value);
+        const inputs = Object.entries(TOKEN_PERMISSIONS)
+            .filter(([value]) => !team || team.permissions.includes(value))
+            .map(
+                ([value, text]) =>
+                    `<label class="check"><input type="checkbox" value="${value}"${ticked.includes(value) ? " checked" : ""}> ${text}</label>`,
+            );
+        $("tokenPermissions").innerHTML = "<legend>It can</legend>" + inputs.join("");
+    }
+
+    function tickedPermissions() {
+        return [...$("tokenPermissions").querySelectorAll("input:checked")].map((box) => box.value);
+    }
+
+    function resetTokenForm() {
+        $("tokenForm").reset();
+        $("tokenPermissions").innerHTML = '<input type="checkbox" value="sbom:check" checked>';
+        showTokenPermissions();
+    }
+
     function openTokens() {
         $("userMenu").classList.add("hidden");
-        $("tokenForm").reset();
+        resetTokenForm();
+        $("tokenTeamField").classList.add("hidden");
+        loadTokenTeams();
         $("tokenSubmit").disabled = false;
         hideNewToken();
         $("tokensMsg").className = "hidden";
@@ -1925,7 +1971,8 @@
                     const used = t.last_used_at ? `last used ${formatDate(t.last_used_at)}` : "never used";
                     return `<li class="token">
                         <div class="token__what">
-                            <strong>${esc(t.name)}</strong> <span class="pill pill--cpe">${t.scope === "write" ? "Read and write" : "Read only"}</span>
+                            <strong>${esc(t.name)}</strong> <span class="pill pill--cpe">${esc(t.team_name)}</span>
+                            <div class="token__meta">${t.permissions.map((p) => esc(TOKEN_PERMISSIONS[p] || p)).join(" \u00b7 ")}</div>
                             <div class="token__meta"><span class="token__hint">cvw_\u2026${esc(t.hint)}</span> \u00b7 <span${expired ? ' class="token__expired"' : ""}>${expired ? "expired" : "expires"} ${formatDate(t.expires_at)}</span> \u00b7 ${used}</div>
                         </div>
                         <button type="button" class="btn btn--sm" data-revoke="${esc(t.id)}" data-name="${esc(t.name)}">${expired ? "Remove" : "Revoke"}</button>
@@ -1938,13 +1985,19 @@
         event.preventDefault();
         hideNewToken();
         $("tokensMsg").className = "hidden";
+        const permissions = tickedPermissions();
+        if (!permissions.length) {
+            showCardMessage("tokensMsg", "Tick at least one thing the token can do.", false);
+            return;
+        }
         $("tokenSubmit").disabled = true;
         const res = await apiFetch("/user/tokens", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 name: $("tokenName").value.trim(),
-                scope: $("tokenScope").value,
+                permissions,
+                team_id: $("tokenTeam").value || null,
                 expires_in_days: Number($("tokenDays").value),
             }),
         }).catch(() => null);
@@ -1956,7 +2009,7 @@
         }
         // Closed meanwhile: nobody would see it. The token stays in the list.
         if ($("tokensModal").classList.contains("hidden")) return;
-        $("tokenForm").reset();
+        resetTokenForm();
         $("tokenText").value = data.token;
         $("tokenNew").classList.remove("hidden");
         $("tokenText").focus();
@@ -2713,6 +2766,7 @@
     on("tokensBtn", "click", openTokens);
     on("tokensClose", "click", closeTokens);
     on("tokenForm", "submit", createToken);
+    on("tokenTeam", "change", showTokenPermissions);
     on("tokenCopy", "click", copyToken);
     on("tokensList", "click", (event) => {
         const button = event.target.closest("[data-revoke]");

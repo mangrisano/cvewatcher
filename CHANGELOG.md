@@ -15,9 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   triage, viewers only read. A team always has an owner. An emailed invitation
   also lets a new person sign up when registration is closed; without SMTP the
   link is given to who invites, and then it does not. Requests name their team
-  with the `X-Team` header; without it they are about the personal team. API
-  tokens work on the personal team only. New routes under `/teams`, and
+  with the `X-Team` header; without it they are about the personal team. New routes under `/teams`, and
   `POST /invitations/accept`. Migration `accounts 0005`.
+- **API tokens with fine permissions.** A token works in one team and does only
+  what you tick: check an SBOM, read, triage, change assets, start scans. It
+  never does more than its creator's role allows now, and leaving the team
+  revokes it. `POST /user/tokens` takes `permissions` and `team_id` instead of
+  `scope`. Migration `accounts 0006` keeps the existing tokens, in the personal
+  team, with what their scope allowed.
 - **Who did it.** In a shared team the history names who changed an asset or
   triaged a finding; `GET /changes` has it as `by`. Alerts and the digest go to
   every member, each with their own preferences.

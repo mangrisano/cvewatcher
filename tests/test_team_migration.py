@@ -15,6 +15,7 @@ from tests.conftest import PG_SERVER, ROOT, TEST_ENV, _pg_admin, _pg_url
 _TEAM_MIGRATIONS = (
     "accounts/migrations/0004-teams",
     "accounts/migrations/0005-invitations",
+    "accounts/migrations/0006-token-permissions",
     "inventory/migrations/0006-asset-teams",
     "audit/migrations/0002-event-teams",
 )
@@ -69,6 +70,12 @@ async def test_existing_data_moves_to_personal_teams(empty_url, tmp_path):
                 f"email_verified) VALUES ('{user}', '{name}', "
                 f"'{name}@example.com', 0, TRUE)"
             )
+        for scope in ("read", "write"):
+            await db.aexecute(
+                "INSERT INTO api_tokens (id, user_id, name, token_hash, hint, scope, "
+                f"created_at, expires_at) VALUES ('{uuid4()}', '{ann}', '{scope}', "
+                f"'{scope}', 'abcd', '{scope}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            )
         await db.aexecute("INSERT INTO cves (id) VALUES ('CVE-2026-1')")
         owners = ((asset, "ann"), (other, "bob"), (orphan, "gone"))
         for row, name in owners:
@@ -105,6 +112,14 @@ async def test_existing_data_moves_to_personal_teams(empty_url, tmp_path):
         assert await rows("SELECT asset_id, status, notes FROM asset_cves") == sorted(
             [(asset, "accepted_risk", "ann"), (other, "accepted_risk", "bob")]
         )
+        assert await rows("SELECT name, team_id, permissions FROM api_tokens") == [
+            ("read", ann, "sbom:check findings:read"),
+            (
+                "write",
+                ann,
+                "sbom:check findings:read findings:triage assets:write scan:run",
+            ),
+        ]
         assert await rows("SELECT team_id, user_id, role FROM memberships") == sorted(
             [(ann, ann, "owner"), (bob, bob, "owner")]
         )

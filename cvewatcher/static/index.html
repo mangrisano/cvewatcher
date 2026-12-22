@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=2">
-    <link rel="stylesheet" href="/static/css/app.css?v=39">
+    <link rel="stylesheet" href="/static/css/app.css?v=40">
 </head>
 
 <body>
@@ -585,9 +585,9 @@
                     <span class="modal__title">API tokens</span>
                     <button id="tokensClose" class="modal__close" aria-label="Close">&times;</button>
                 </div>
-                <p class="card__hint">For scripts and CI. A token reads your assets and vulnerabilities, or changes
-                    them too; it cannot manage your account. To fail a build on known vulnerabilities, a read-only
-                    token is enough: see <a href="https://github.com/mangrisano/cvewatcher#failing-a-build-on-vulnerabilities"
+                <p class="card__hint">For scripts and CI. A token works in one team and does only what you tick;
+                    it cannot manage your account or the team. To fail a build on known vulnerabilities, <em>Check an
+                    SBOM</em> is enough: see <a href="https://github.com/mangrisano/cvewatcher#failing-a-build-on-vulnerabilities"
                         target="_blank" rel="noopener">the CI check</a>.</p>
                 <div id="tokenNew" class="token-new hidden">
                     <p><strong>Copy the token now:</strong> it is not shown again.</p>
@@ -603,12 +603,12 @@
                         <input id="tokenName" maxlength="100" placeholder="e.g. GitHub Actions" autocomplete="off"
                             required>
                     </label>
+                    <fieldset id="tokenPermissions" class="token-form__permissions">
+                        <legend>It can</legend>
+                    </fieldset>
                     <div class="token-form__row">
-                        <label>Access
-                            <select id="tokenScope">
-                                <option value="read">Read only</option>
-                                <option value="write">Read and write</option>
-                            </select>
+                        <label id="tokenTeamField">Team
+                            <select id="tokenTeam"></select>
                         </label>
                         <label>Expires in
                             <select id="tokenDays">
@@ -745,7 +745,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=51"></script>
+    <script src="/static/js/app.js?v=52"></script>
 </body>
 
 </html>
