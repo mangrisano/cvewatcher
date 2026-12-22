@@ -12,11 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **What changed** in the overview: the last 7 days in a few lines per day. A
   scan's new vulnerabilities are one line per asset, with how many are
   critical; triage decisions show their note. Also `GET /changes`.
-- **Activity page** in the dashboard: the audit log as a table, filtered by
-  type of event and by date, with the filters in the URL (`#/activity?…`).
-  A CVE opens its finding. Admins see every account's events and can filter by
-  account. `GET /audit` takes a `category` (`account`, `settings`, `asset`,
-  `finding`), and `GET /user` returns `admin`.
+- **History**, opened from _What changed_: every change by day, filtered by
+  vulnerabilities, triage or assets. A line that sums up several events opens
+  to list them.
+- **Recent sign-ins** in the user menu: sign-ins, failed attempts and password
+  changes of your account, with the IP address. `GET /audit` takes a
+  `category` (`account`, `settings`, `asset`, `finding`).
 - **Show password.** Every password field has a button that shows what you
   typed; it is hidden again when the form is sent or closed.
 - **The version that fixes a vulnerability.** Each finding lists the versions

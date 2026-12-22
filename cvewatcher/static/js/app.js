@@ -36,7 +36,7 @@
         overview: "Overview",
         assets: "Assets",
         findings: "Vulnerabilities",
-        activity: "Activity",
+        history: "History",
     };
     const EDIT_SVG =
         '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
@@ -419,10 +419,10 @@
         $("userEmail").textContent = email;
         $("userEmailFull").textContent = email;
         $("userAvatar").textContent = initials(email);
-        profileReady = loadProfile().catch(() => {});
         const route = readRoute();
         if (route) applyRoute(route);
         else showSection("overview", { replace: true });
+        loadProfile();
         loadVersion();
     }
 
@@ -451,16 +451,10 @@
     // Single sign-on accounts have no password: no "Change password", and they
     // confirm deletion by typing their email instead.
     let hasPassword = true;
-    // Admins read every account's activity.
-    let isAdmin = false;
-    let profileReady = Promise.resolve();
     async function loadProfile() {
-        isAdmin = false;
         const res = await apiFetch("/user");
         if (!res.ok) return;
-        const profile = await res.json();
-        hasPassword = profile.has_password !== false;
-        isAdmin = profile.admin === true;
+        hasPassword = (await res.json()).has_password !== false;
         $("pwdBtn").classList.toggle("hidden", !hasPassword);
         $("deletePasswordField").classList.toggle("hidden", !hasPassword);
         $("deletePassword").required = hasPassword;
@@ -492,16 +486,16 @@
 
     // --- The URL: the section shown and the vulnerability list's filters ---
     // #/overview, #/assets, #/findings?q=&severity=&status=&suppressed=1
-    // &asset=<id>&sort=&order=&page=, #/activity?type=&from=&to=&user=&page=. Back and forward move between views, and
+    // &asset=<id>&sort=&order=&page=, #/history?kind=. Back and forward move between views, and
     // a copied link opens the same list. (#oidc=, #verify= and #reset= are
     // read and removed before this runs.)
-    const SECTIONS = ["overview", "assets", "findings", "activity"];
+    const SECTIONS = ["overview", "assets", "findings", "history"];
     let currentSection = null;
     // The next URL change replaces the entry instead of adding one.
     let replaceRoute = false;
 
     function routeHash() {
-        if (currentSection === "activity") return activityHash();
+        if (currentSection === "history") return "#/history" + (historyKind ? "?kind=" + historyKind : "");
         if (currentSection !== "findings") return "#/" + currentSection;
         const p = new URLSearchParams();
         const q = ($("findSearch").value || "").trim();
@@ -567,7 +561,10 @@
             const page = parseInt(p.get("page") || "1", 10);
             findState.offset = page > 1 && page < 100000 ? (page - 1) * FIND_PAGE : 0;
         }
-        if (route.section === "activity") readActivityRoute(route.params);
+        if (route.section === "history") {
+            const kind = route.params.get("kind") || "";
+            historyKind = HISTORY_KINDS.includes(kind) ? kind : "";
+        }
         // Normalises the URL in place (an invalid value dropped, say).
         showSection(route.section, { replace: true });
     }
@@ -597,15 +594,15 @@
         if (!closePanel()) return;
         currentSection = name;
         if (replace) replaceRoute = true;
-        // These two write their URL once the filters are applied, as they load.
-        if (name !== "findings" && name !== "activity") writeRoute();
+        // findings writes its URL once the filters are applied, in loadFindings.
+        if (name !== "findings") writeRoute();
         if (navIsOpen()) {
             setNavOpen(false);
             $("navToggle").focus();
         }
         document
             .querySelectorAll(".nav__item")
-            .forEach((n) => n.classList.toggle("is-active", n.dataset.section === name));
+            .forEach((n) => n.classList.toggle("is-active", n.dataset.section === (name === "history" ? "overview" : name)));
         document
             .querySelectorAll(".section")
             .forEach((s) => s.classList.add("hidden"));
@@ -614,7 +611,7 @@
         if (name === "overview") loadOverview();
         else if (name === "assets") loadAssets();
         else if (name === "findings") loadFindings();
-        else if (name === "activity") loadActivity();
+        else if (name === "history") loadChanges();
     }
 
     // --- Overview ----------------------------------------------------------
@@ -632,11 +629,10 @@
     // What changed in the last week, by day in the user's time zone.
     const CHANGES_SHOWN = 8;
 
-    async function fetchChanges() {
+    async function fetchChanges(params) {
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-        const res = await apiFetch("/changes?" + new URLSearchParams({ days: 7, tz })).catch(() => null);
-        if (!res || !res.ok) return null;
-        return (await res.json()).days;
+        const res = await apiFetch("/changes?" + new URLSearchParams({ ...params, tz })).catch(() => null);
+        return res && res.ok ? res.json().catch(() => null) : null;
     }
 
     const plural = (n, one, many) => `${formatCount(n)} ${n === 1 ? one : many}`;
@@ -644,11 +640,13 @@
     // [mark, tone, text, link] of one change.
     function changeView(c) {
         const vulns = (what) => plural(c.count, `${what} vulnerability`, `${what} vulnerabilities`);
-        const list = c.asset_id
+        const list = c.asset_deleted
+            ? ""
+            : c.asset_id
             ? "#/findings?" + new URLSearchParams({ asset: c.asset_id })
             : c.asset_name ? "" : "#/findings";
         const cve =
-            c.cve_id && c.asset_id
+            c.cve_id && c.asset_id && !c.asset_deleted
                 ? "#/findings?" + new URLSearchParams({ q: c.cve_id, suppressed: "1", asset: c.asset_id })
                 : "";
         const assets = (what) => (c.assets === 1 ? `Asset ${what}` : `${formatCount(c.assets)} assets ${what}`);
@@ -663,20 +661,25 @@
                 return c.cve_id
                     ? ["!", "up", historyText(c), cve]
                     : ["!", "up", `${plural(c.count, "vulnerability", "vulnerabilities")} became more serious`, list];
+            case "finding.notes_changed":
+                return c.cve_id
+                    ? ["\u270e", "", historyText(c), cve]
+                    : ["\u270e", "", plural(c.count, "note changed", "notes changed"), ""];
             case "finding.status_changed":
                 return c.cve_id
                     ? ["\u270e", "", historyText(c), cve]
                     : ["\u270e", "", plural(c.count, "triage decision", "triage decisions"), ""];
             case "asset.created":
-                return ["+", "", assets("added"), "#/assets"];
+                return ["+", "", assets("added"), c.asset_deleted ? "" : "#/assets"];
             case "asset.deleted":
                 return ["\u2212", "", assets("deleted"), ""];
             default:
-                return ["\u270e", "", assets("changed"), "#/assets"];
+                return ["\u270e", "", assets("changed"), c.asset_deleted ? "" : "#/assets"];
         }
     }
 
-    function changeRow(c) {
+    // opens: the line's place in historyLines, when it opens to list its events.
+    function changeRow(c, opens = null) {
         const [mark, tone, text, href] = changeView(c);
         const about = [
             c.cve_id ? `<span class="mono">${esc(c.cve_id)}</span>` : "",
@@ -687,6 +690,10 @@
         const inner = `<span class="change__mark${tone ? ` change__mark--${tone}` : ""}" aria-hidden="true">${mark}</span>
             <span class="change__text">${text}${c.critical ? ` <span class="badge-sev sev-critical">${formatCount(c.critical)} CRITICAL</span>` : ""}${about ? ` <span class="change__about">${about}</span>` : ""}${note ? `<span class="change__note">${esc(note)}</span>` : ""}</span>
             <time class="change__time" datetime="${esc(c.at)}">${esc(time)}</time>`;
+        if (opens !== null) {
+            const id = `changeEvents${opens}`;
+            return `<li><button type="button" class="change change--link change--opens" data-change="${opens}" aria-expanded="false" aria-controls="${id}">${inner}<span class="change__chevron">${CHEVRON_SVG}</span></button><ul id="${id}" class="change-events hidden"></ul></li>`;
+        }
         return href
             ? `<li><a class="change change--link" href="${esc(href)}">${inner}</a></li>`
             : `<li><div class="change">${inner}</div></li>`;
@@ -702,7 +709,13 @@
         return day.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
     }
 
-    function renderChanges(days) {
+    function renderChanges(data) {
+        // Notes alone are left to the history.
+        const days =
+            data &&
+            data.days
+                .map((d) => ({ ...d, changes: d.changes.filter((c) => c.action !== "finding.notes_changed") }))
+                .filter((d) => d.changes.length);
         const box = $("changesList");
         $("changesMore").textContent = "";
         if (!days || !days.length) {
@@ -717,7 +730,7 @@
                 room -= shown.length;
                 hidden += day.changes.length - shown.length;
                 if (!shown.length) return "";
-                return `<h3 class="changes__day">${esc(dayLabel(day.date))}</h3><ul class="changes">${shown.map(changeRow).join("")}</ul>`;
+                return `<h3 class="changes__day">${esc(dayLabel(day.date))}</h3><ul class="changes">${shown.map((c) => changeRow(c)).join("")}</ul>`;
             })
             .join("");
         if (hidden) $("changesMore").textContent = `and ${plural(hidden, "earlier change", "earlier changes")} this week`;
@@ -803,7 +816,7 @@
             if (res.ok) summary = await res.json();
             // After the counts: a rescan (force) has refreshed the findings.
             if (summary) {
-                [urgent, triage, changes] = await Promise.all([fetchUrgent(), fetchTriage(), fetchChanges()]);
+                [urgent, triage, changes] = await Promise.all([fetchUrgent(), fetchTriage(), fetchChanges({ days: 7 })]);
             }
         } catch (_) {
             /* shown as an error below */
@@ -1717,12 +1730,164 @@
         $("panelHistory").innerHTML = items.join("") || '<li class="muted">Nothing recorded yet.</li>';
     }
 
-    // --- Activity (the audit log) -------------------------------------------
-    const ACTIVITY_PAGE = 50;
-    const activityState = { offset: 0, total: 0 };
-    // Only the latest request may render, as for the vulnerabilities.
-    let activityRequest = 0;
+    // --- History: every change, a few lines per day ---------------------------
+    const HISTORY_DAYS = 14;
+    const EVENTS_PAGE = 100;
+    const HISTORY_KINDS = ["", "vulnerabilities", "triage", "assets"];
+    let historyKind = "";
+    // The "before" of the next page; only the latest request may render.
+    let historyOlder = null;
+    let historyRequest = 0;
+    // What each line that opens is about, by its data-change.
+    let historyLines = [];
 
+    const words = (name) => esc(String(name).replaceAll("_", " "));
+
+    function assetChangeText(event) {
+        const value = (v) => (v ? `<strong>${esc(v)}</strong>` : "none");
+        const changes = Object.entries((event.details || {}).changes || {}).map(
+            ([key, c]) => `${words(key)} from ${value(c.from)} to ${value(c.to)}`
+        );
+        return changes.length ? changes.join(", ") : "Asset changed";
+    }
+
+    async function loadChanges(earlier = false) {
+        const request = ++historyRequest;
+        $("historyError").classList.add("hidden");
+        $("historyLoading").classList.remove("hidden");
+        $("historyMore").disabled = true;
+        if (!earlier) {
+            document.querySelectorAll("#historyKind [data-kind]").forEach((b) => {
+                b.setAttribute("aria-pressed", String(b.dataset.kind === historyKind));
+            });
+        }
+        const params = { days: HISTORY_DAYS };
+        if (historyKind) params.kind = historyKind;
+        if (earlier && historyOlder) params.before = historyOlder;
+        const data = await fetchChanges(params);
+        if (request !== historyRequest) return;
+        $("historyLoading").classList.add("hidden");
+        $("historyMore").disabled = false;
+        $("historyError").classList.toggle("hidden", !!data);
+        if (!earlier) {
+            historyLines = [];
+            $("historyList").innerHTML = "";
+        }
+        if (!data) {
+            if (!earlier) $("historyEmpty").classList.add("hidden");
+            return;
+        }
+        historyOlder = data.older;
+        // The last days were empty, but there are older ones: go on to them.
+        if (!earlier && !data.days.length && historyOlder) {
+            loadChanges(true);
+            return;
+        }
+        $("historyList").insertAdjacentHTML(
+            "beforeend",
+            data.days
+                .map((day) => {
+                    const rows = day.changes.map((c) => {
+                        if (!changeOpens(c)) return changeRow(c);
+                        historyLines.push({ change: c, date: day.date });
+                        return changeRow(c, historyLines.length - 1);
+                    });
+                    return `<section class="card history-day"><h2 class="changes__day">${esc(dayLabel(day.date))}</h2><ul class="changes">${rows.join("")}</ul></section>`;
+                })
+                .join("")
+        );
+        $("historyMore").classList.toggle("hidden", !historyOlder);
+        $("historyEmpty").classList.toggle("hidden", $("historyList").childElementCount > 0);
+    }
+
+    // Lines that count several events, or an asset's changes, open to list them.
+    function changeOpens(c) {
+        return !c.cve_id && (c.action.startsWith("finding.") || c.count > 1 || c.action === "asset.updated");
+    }
+
+    function toggleChange(button) {
+        const box = $(button.getAttribute("aria-controls"));
+        const open = button.getAttribute("aria-expanded") !== "true";
+        button.setAttribute("aria-expanded", String(open));
+        box.classList.toggle("hidden", !open);
+        if (open && !box.childElementCount) loadChangeEvents(box, Number(button.dataset.change));
+    }
+
+    async function loadChangeEvents(box, index) {
+        const { change, date } = historyLines[index];
+        const offset = box.querySelectorAll(".change-event").length;
+        box.querySelector(".change-events__more")?.remove();
+        box.insertAdjacentHTML("beforeend", '<li class="muted">Loading&hellip;</li>');
+        const params = new URLSearchParams({
+            // An admin would otherwise read every account's events.
+            user: localStorage.getItem(EMAIL_KEY) || "",
+            action: change.action,
+            since: dayStart(date),
+            until: dayStart(date, 1),
+            limit: EVENTS_PAGE,
+            offset,
+        });
+        if (change.asset_id) params.set("asset_id", change.asset_id);
+        const res = await apiFetch("/audit?" + params).catch(() => null);
+        const data = res && res.ok ? await res.json().catch(() => null) : null;
+        box.lastElementChild?.remove();
+        if (!data) {
+            box.insertAdjacentHTML(
+                "beforeend",
+                `<li class="change-events__more">Could not load the list. <button type="button" class="link-btn" data-more="${index}">Try again</button></li>`
+            );
+            return;
+        }
+        const rank = (e) => {
+            const at = SEV_ORDER.indexOf((e.details || {}).severity);
+            return at < 0 ? SEV_ORDER.length : at;
+        };
+        const events = change.action === "finding.detected" ? data.events.sort((a, b) => rank(a) - rank(b)) : data.events;
+        box.insertAdjacentHTML("beforeend", events.map((e) => changeEvent(e, change)).join(""));
+        const left = data.total - offset - data.events.length;
+        if (left > 0 && data.events.length) {
+            box.insertAdjacentHTML(
+                "beforeend",
+                `<li class="change-events__more"><button type="button" class="link-btn" data-more="${index}">Show more (${formatCount(left)} left)</button></li>`
+            );
+        }
+    }
+
+    function changeEvent(e, change) {
+        const d = e.details || {};
+        const parts = [];
+        if (e.cve_id) {
+            // Resolved findings and those of a deleted asset are not in the list.
+            const listed = e.asset_id && !change.asset_deleted && e.action !== "finding.resolved";
+            const query = new URLSearchParams({ q: e.cve_id, suppressed: "1", asset: e.asset_id || "" });
+            parts.push(
+                listed
+                    ? `<a class="mono" href="#/findings?${esc(query)}">${esc(e.cve_id)}</a>`
+                    : `<span class="mono">${esc(e.cve_id)}</span>`
+            );
+        }
+        if (e.action === "finding.detected") {
+            const sev = d.severity || "UNKNOWN";
+            parts.push(`<span class="badge-sev ${SEV_CLASS[sev] || "sev-unknown"}">${esc(sev)}</span>`);
+        } else if (e.action === "asset.updated") {
+            parts.push(`<span>${assetChangeText(e)}</span>`);
+        } else if (e.action.startsWith("finding.")) {
+            parts.push(`<span>${historyText(e)}</span>`);
+        }
+        if (!change.asset_id && e.asset_name) parts.push(`<span class="muted">${esc(e.asset_name)}</span>`);
+        if (d.notes) parts.push(`<span class="change__note">${esc(d.notes)}</span>`);
+        return `<li class="change-event">${parts.join(" ")}</li>`;
+    }
+
+    // A day in the user's time zone, as the instant it starts.
+    function dayStart(value, days = 0) {
+        const date = new Date(value + "T00:00");
+        date.setDate(date.getDate() + days);
+        return date.toISOString();
+    }
+
+    // --- Recent sign-ins (user menu) ------------------------------------------
+    const SIGNINS_PAGE = 20;
     const ACCOUNT_EVENTS = {
         "account.created": "Account created",
         "account.email_verified": "Email address confirmed",
@@ -1733,163 +1898,54 @@
         "auth.password_changed": "Password changed",
         "auth.password_reset_requested": "Password reset requested",
         "auth.password_reset": "Password reset",
-        "asset.created": "Asset added",
-        "asset.deleted": "Asset deleted",
     };
 
-    const words = (name) => esc(String(name).replaceAll("_", " "));
-
-    function activityText(event) {
-        const d = event.details || {};
-        if (event.action.startsWith("finding.")) return historyText(event);
-        if (event.action === "asset.updated") {
-            const value = (v) => (v ? `<strong>${esc(v)}</strong>` : "none");
-            const changes = Object.entries(d.changes || {}).map(
-                ([key, c]) => `${words(key)} from ${value(c.from)} to ${value(c.to)}`
-            );
-            return "Asset changed" + (changes.length ? `: ${changes.join(", ")}` : "");
-        }
-        if (event.action === "settings.notifications_changed") {
-            return "Notification settings changed" + (d.fields ? `: ${d.fields.map(words).join(", ")}` : "");
-        }
-        const how = d.provider || (d.method === "sso" ? "single sign-on" : "");
-        return esc(ACCOUNT_EVENTS[event.action] || event.action) + (how ? ` with ${esc(how)}` : "");
+    function openSignins() {
+        $("userMenu").classList.add("hidden");
+        $("signinsList").innerHTML = "";
+        $("signinsModal").classList.remove("hidden");
+        $("signinsClose").focus();
+        loadSignins();
     }
 
-    function activitySubject(event, own) {
-        if (!event.asset_name && !event.cve_id) return '<span class="dash">\u2014</span>';
-        let cve = "";
-        if (event.cve_id) {
-            // Resolved findings, and other accounts', are not in the list.
-            const listed = own && event.asset_id && event.action !== "finding.resolved";
-            const query = new URLSearchParams({ q: event.cve_id, suppressed: "1", asset: event.asset_id || "" });
-            cve = listed
-                ? `<a class="mono" href="#/findings?${esc(query)}">${esc(event.cve_id)}</a>`
-                : `<span class="mono">${esc(event.cve_id)}</span>`;
-        }
-        const asset = event.asset_name ? `<span class="asset-id">${esc(event.asset_name)}</span>` : "";
-        return cve && asset ? `${cve}<div class="muted">${asset}</div>` : cve + asset;
+    function closeSignins() {
+        $("signinsModal").classList.add("hidden");
     }
 
-    function activityActor(event, own) {
-        if (event.actor === "system") return "Scan";
-        if (event.actor === "anonymous") return "Not signed in";
-        return own ? "You" : "Account owner";
-    }
-
-    // A day in the user's time zone, as the instant it starts; "" if invalid.
-    function dayStart(value, days = 0) {
-        const date = new Date(value + "T00:00");
-        if (!value || isNaN(date)) return "";
-        date.setDate(date.getDate() + days);
-        return date.toISOString();
-    }
-
-    const activityUser = () => (isAdmin ? $("actUser").value.trim() : "");
-
-    function activityQuery() {
-        const params = new URLSearchParams({ limit: ACTIVITY_PAGE, offset: activityState.offset });
-        const type = $("actType").value;
-        if (type) params.set(type.includes(".") ? "action" : "category", type);
-        const since = dayStart($("actFrom").value);
-        // Until the end of the chosen day.
-        const until = dayStart($("actTo").value, 1);
-        if (since) params.set("since", since);
-        if (until) params.set("until", until);
-        if (activityUser()) params.set("user", activityUser());
-        return "/audit?" + params;
-    }
-
-    function activityHash() {
-        const p = new URLSearchParams();
-        if ($("actType").value) p.set("type", $("actType").value);
-        if ($("actFrom").value) p.set("from", $("actFrom").value);
-        if ($("actTo").value) p.set("to", $("actTo").value);
-        if (activityUser()) p.set("user", activityUser());
-        const page = activityState.offset / ACTIVITY_PAGE + 1;
-        if (page > 1) p.set("page", String(page));
-        const query = p.toString();
-        return "#/activity" + (query ? "?" + query : "");
-    }
-
-    function readActivityRoute(p) {
-        $("actType").value = optionOr("actType", p.get("type") || "");
-        // A date input drops a value that is not a date.
-        $("actFrom").value = p.get("from") || "";
-        $("actTo").value = p.get("to") || "";
-        $("actUser").value = (p.get("user") || "").slice(0, 100);
-        const page = parseInt(p.get("page") || "1", 10);
-        activityState.offset = page > 1 && page < 100000 ? (page - 1) * ACTIVITY_PAGE : 0;
-    }
-
-    async function loadActivity() {
-        const request = ++activityRequest;
-        $("activityLoading").classList.remove("hidden");
-        $("activityError").classList.add("hidden");
-        // Whether the account filter applies depends on the profile.
-        await profileReady;
-        if (request !== activityRequest || currentSection !== "activity") return;
-        $("actUser").classList.toggle("hidden", !isAdmin);
-        $("actAccountHead").classList.toggle("hidden", !isAdmin);
-        writeRoute();
-        const res = await apiFetch(activityQuery()).catch(() => null);
+    async function loadSignins() {
+        const list = $("signinsList");
+        $("signinsMore").disabled = true;
+        $("signinsMsg").textContent = "Loading\u2026";
+        const params = new URLSearchParams({
+            user: localStorage.getItem(EMAIL_KEY) || "",
+            category: "account",
+            limit: SIGNINS_PAGE,
+            offset: list.childElementCount,
+        });
+        const res = await apiFetch("/audit?" + params).catch(() => null);
         const data = res && res.ok ? await res.json().catch(() => null) : null;
-        if (request !== activityRequest) return;
-        if (data && activityState.offset > 0 && activityState.offset >= data.total) {
-            // The log is shorter than this page: go to the last page that exists.
-            activityState.offset = Math.floor(Math.max(data.total - 1, 0) / ACTIVITY_PAGE) * ACTIVITY_PAGE;
-            replaceRoute = true;
-            loadActivity();
-            return;
-        }
-        $("activityLoading").classList.add("hidden");
-        $("activityError").classList.toggle("hidden", !!data);
-        renderActivity(data);
-    }
-
-    function renderActivity(data) {
-        const events = data ? data.events : [];
-        const total = data ? data.total : 0;
-        const { offset } = activityState;
-        activityState.total = total;
-        $("activityEmpty").classList.toggle("hidden", !data || events.length > 0);
-        $("activityTableWrap").classList.toggle("hidden", !events.length);
-        $("actPager").classList.toggle("hidden", total <= ACTIVITY_PAGE);
-        $("actRange").textContent = `${offset + 1}\u2013${offset + events.length} of ${formatCount(total)}`;
-        $("actPrev").disabled = offset === 0;
-        $("actNext").disabled = offset + ACTIVITY_PAGE >= total;
-        renderPageButtons($("actPages"), offset / ACTIVITY_PAGE, Math.ceil(total / ACTIVITY_PAGE));
-        const me = (localStorage.getItem(EMAIL_KEY) || "").toLowerCase();
-        $("activityBody").innerHTML = events
-            .map((e) => {
-                const own = e.user_email === me;
-                const note = (e.details || {}).notes;
-                const time = new Date(e.occurred_at).toLocaleString(undefined, {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                });
-                return `<tr>
-                    <td class="cell-time"><time datetime="${esc(e.occurred_at)}">${esc(time)}</time></td>
-                    <td class="cell-event${e.action === "auth.login_failed" ? " cell-event--warn" : ""}">${activityText(e)}${note ? `<div class="history__note">${esc(note)}</div>` : ""}</td>
-                    <td>${activitySubject(e, own)}</td>
-                    ${isAdmin ? `<td>${esc(e.user_email)}</td>` : ""}
-                    <td class="cell-time">${activityActor(e, own)}</td>
-                    <td class="mono">${e.ip ? esc(e.ip) : '<span class="dash">\u2014</span>'}</td>
-                </tr>`;
-            })
-            .join("");
-    }
-
-    function reloadActivity() {
-        activityState.offset = 0;
-        loadActivity();
-    }
-
-    function goToActivityPage(index) {
-        const next = index * ACTIVITY_PAGE;
-        if (next < 0 || next >= activityState.total || next === activityState.offset) return;
-        activityState.offset = next;
-        loadActivity();
+        $("signinsMore").disabled = false;
+        $("signinsMsg").textContent = data ? "" : "Could not load your sign-ins.";
+        if (!data) return;
+        list.insertAdjacentHTML(
+            "beforeend",
+            data.events
+                .map((e) => {
+                    const d = e.details || {};
+                    const how = d.provider || (d.method === "sso" ? "single sign-on" : "");
+                    const time = new Date(e.occurred_at).toLocaleString(undefined, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                    });
+                    return `<li class="signin${e.action === "auth.login_failed" ? " signin--failed" : ""}">
+                        <span>${esc(ACCOUNT_EVENTS[e.action] || e.action)}${how ? ` with ${esc(how)}` : ""}</span>
+                        <time datetime="${esc(e.occurred_at)}">${esc(time)}</time>
+                        ${e.ip ? `<span class="signin__ip">${esc(e.ip)}</span>` : ""}
+                    </li>`;
+                })
+                .join("")
+        );
+        $("signinsMore").classList.toggle("hidden", list.childElementCount >= data.total);
     }
 
     function panelDirty() {
@@ -2421,6 +2477,7 @@
         notifModal: closeNotifications,
         pwdModal: closePassword,
         deleteModal: closeDeleteAccount,
+        signinsModal: closeSignins,
     };
     Object.entries(MODAL_CLOSERS).forEach(([id, close]) => {
         $(id).addEventListener("mousedown", (event) => {
@@ -2531,14 +2588,24 @@
         const btn = event.target.closest("button[data-page]");
         if (btn) goToFindingsPage(Number(btn.dataset.page));
     });
-    ["actType", "actFrom", "actTo", "actUser"].forEach((id) => on(id, "change", reloadActivity));
-    on("activityRetry", "click", () => loadActivity());
-    on("actPrev", "click", () => goToActivityPage(activityState.offset / ACTIVITY_PAGE - 1));
-    on("actNext", "click", () => goToActivityPage(activityState.offset / ACTIVITY_PAGE + 1));
-    on("actPages", "click", (event) => {
-        const btn = event.target.closest("button[data-page]");
-        if (btn) goToActivityPage(Number(btn.dataset.page));
+    on("historyKind", "click", (event) => {
+        const b = event.target.closest("[data-kind]");
+        if (!b || b.dataset.kind === historyKind) return;
+        historyKind = b.dataset.kind;
+        writeRoute();
+        loadChanges();
     });
+    on("historyList", "click", (event) => {
+        const more = event.target.closest("[data-more]");
+        if (more) loadChangeEvents(more.closest(".change-events"), Number(more.dataset.more));
+        const line = event.target.closest("button[data-change]");
+        if (line) toggleChange(line);
+    });
+    on("historyMore", "click", () => loadChanges(true));
+    on("historyRetry", "click", () => loadChanges($("historyList").childElementCount > 0));
+    on("signinsBtn", "click", openSignins);
+    on("signinsClose", "click", closeSignins);
+    on("signinsMore", "click", loadSignins);
     on("exportCsv", "click", () => exportFindings("csv"));
     on("exportJson", "click", () => exportFindings("json"));
     on("assetModalClose", "click", closeAssetModal);

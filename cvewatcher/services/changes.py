@@ -6,6 +6,7 @@ database, and each day keeps a few lines whatever happened in it.
 
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -29,7 +30,24 @@ _PER_ASSET = (
     Action.ASSET_DELETED,
 )
 # One line per event: which CVE, and what was decided, matter.
-_PER_EVENT = (Action.FINDING_ESCALATED, Action.FINDING_STATUS_CHANGED)
+_PER_EVENT = (
+    Action.FINDING_ESCALATED,
+    Action.FINDING_STATUS_CHANGED,
+    Action.FINDING_NOTES_CHANGED,
+)
+
+
+class Kind(StrEnum):
+    VULNERABILITIES = "vulnerabilities"
+    TRIAGE = "triage"
+    ASSETS = "assets"
+
+    def covers(self, action: Action) -> bool:
+        if action in (Action.FINDING_STATUS_CHANGED, Action.FINDING_NOTES_CHANGED):
+            return self is Kind.TRIAGE
+        if action.value.startswith("asset."):
+            return self is Kind.ASSETS
+        return self is Kind.VULNERABILITIES
 
 
 @dataclass
@@ -39,13 +57,13 @@ class Change:
     # Events counted in this line, and the assets they are about.
     count: int
     assets: int
-    # Set when the line is about one asset, or one CVE. The id only while the
-    # asset exists.
+    # Set when the line is about one asset, or one CVE. The asset may be gone.
     asset_id: UUID | None = None
     asset_name: str | None = None
     cve_id: str | None = None
     # Of the findings detected, those rated critical.
     critical: int = 0
+    asset_deleted: bool = False
     details: Any = None
 
 
@@ -55,33 +73,54 @@ class Day:
     changes: list[Change] = field(default_factory=list)
 
 
-async def recent_changes(user_email: str, *, days: int, tz: ZoneInfo) -> list[Day]:
-    """The last ``days`` days in ``tz``, newest first, without the empty ones."""
-    today = datetime.now(tz).date()
+async def recent_changes(
+    user_email: str,
+    *,
+    days: int,
+    tz: ZoneInfo,
+    before: date | None = None,
+    kind: Kind | None = None,
+) -> tuple[list[Day], date | None]:
+    """``days`` days in ``tz``, newest first, without the empty ones.
+
+    They end today, or the day before ``before``. The date returned is the
+    ``before`` that shows the next older changes, None when there are none.
+    """
+    actions = [
+        action.value
+        for action in (*_PER_ASSET, *_PER_EVENT)
+        if kind is None or kind.covers(action)
+    ]
+    events = AuditEvent.filter(user_email=user_email, action__in=actions)
+    end = before or datetime.now(tz).date() + timedelta(days=1)
     found = []
-    for back in range(days):
-        day = Day(today - timedelta(days=back))
-        day.changes = await _changes_of(user_email, day.date, tz)
+    for back in range(1, days + 1):
+        day = Day(end - timedelta(days=back))
+        day.changes = await _changes_of(events, day.date, tz)
         if day.changes:
             found.append(day)
-    await _forget_deleted_assets([c for day in found for c in day.changes])
-    return found
+    await _mark_deleted_assets([c for day in found for c in day.changes])
+
+    start = _midnight(end - timedelta(days=days), tz)
+    older = await events.filter(occurred_at__lt=start).order_by("-occurred_at").afirst()
+    if older is None:
+        return found, None
+    return found, older.occurred_at.astimezone(tz).date() + timedelta(days=1)
 
 
 def _midnight(day: date, tz: ZoneInfo) -> datetime:
     return datetime.combine(day, time.min, tz).astimezone(UTC)
 
 
-async def _changes_of(user_email: str, day: date, tz: ZoneInfo) -> list[Change]:
-    events = AuditEvent.filter(
-        user_email=user_email,
+async def _changes_of(
+    events: QuerySet[AuditEvent], day: date, tz: ZoneInfo
+) -> list[Change]:
+    events = events.filter(
         occurred_at__gte=_midnight(day, tz),
         occurred_at__lt=_midnight(day + timedelta(days=1), tz),
     )
-    rows = (
-        await events.filter(action__in=[a.value for a in (*_PER_ASSET, *_PER_EVENT)])
-        .group_by("action", "asset_id", "asset_name")
-        .aaggregate(n=Count(), at=Max("occurred_at"))
+    rows = await events.group_by("action", "asset_id", "asset_name").aaggregate(
+        n=Count(), at=Max("occurred_at")
     )
     by_action: dict[str, list[Change]] = {}
     for row in rows:
@@ -152,12 +191,13 @@ def _merged(action: str, lines: list[Change]) -> Change:
     )
 
 
-async def _forget_deleted_assets(changes: list[Change]) -> None:
-    """Events outlive their asset: leave no id to follow to a missing one."""
+async def _mark_deleted_assets(changes: list[Change]) -> None:
+    """Events outlive their asset."""
     wanted = {c.asset_id for c in changes if c.asset_id is not None}
     if not wanted:
         return
     existing = {asset.id for asset in await Asset.filter(id__in=list(wanted))}
     for change in changes:
-        if change.asset_id not in existing:
-            change.asset_id = None
+        change.asset_deleted = (
+            change.asset_id is not None and change.asset_id not in existing
+        )

@@ -236,14 +236,6 @@ def test_every_action_has_one_category():
     assert sorted(listed) == sorted(action.value for action in Action)
 
 
-async def test_the_profile_says_who_is_an_admin(make_app):
-    async with make_app(admin_emails="boss@example.com") as app:
-        for name, expected in (("boss", True), ("ann", False)):
-            _, token = await _sign_in(app.client, name)
-            profile = await app.client.get("/user", token=token)
-            assert profile.body["admin"] is expected
-
-
 async def test_a_findings_history_is_its_owners_only(client):
     owner, _ = await _sign_in(client, "holder")
     _, other_token = await _sign_in(client, "stranger")

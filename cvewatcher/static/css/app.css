@@ -546,6 +546,29 @@ a.link-btn { text-decoration: none; }
 .changes__more { margin: var(--space-2) 0 0; padding-left: var(--space-2); font-size: var(--fs-xs); color: var(--text-muted); }
 .changes__more:empty { display: none; }
 
+/* History: a card per day; lines that count several events open */
+.history-day { margin-bottom: var(--space-3); padding: var(--space-3) var(--space-4); }
+.history-day .changes__day { margin-top: 0; }
+.change--opens { width: 100%; background: none; border: 0; font-family: inherit; text-align: left; cursor: pointer; }
+.history-day .change { grid-template-columns: 20px minmax(0, 1fr) max-content 16px; }
+.change__chevron { display: flex; align-self: center; color: var(--text-muted); transition: transform 0.15s; }
+.change--opens[aria-expanded="true"] .change__chevron { transform: rotate(90deg); }
+.change-events { list-style: none; margin: 0 0 var(--space-2); padding: 0 0 0 calc(20px + var(--space-5)); font-size: var(--fs-sm); }
+.change-event { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-1) 0; overflow-wrap: anywhere; }
+.change-event .mono { min-width: 10.5em; font-family: var(--font-mono); }
+.change-event a { color: var(--accent); text-decoration: none; }
+.change-event a:hover { text-decoration: underline; }
+.change-event .change__note { flex-basis: 100%; }
+.change-events__more { padding: var(--space-1) 0; }
+.segment--filter button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+/* Recent sign-ins */
+.signins { list-style: none; margin: 0 0 var(--space-3); padding: 0; font-size: var(--fs-sm); }
+.signin { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.signin--failed > span:first-child { color: var(--danger-text); }
+.signin time, .signin__ip { color: var(--text-muted); font-size: var(--fs-xs); }
+.signin__ip { flex-basis: 100%; font-family: var(--font-mono); }
+
 /* Triage status: one bar split by status, and a legend that filters */
 .triage__summary { margin: 0 0 var(--space-2-5); font-size: var(--fs-sm); color: var(--text-muted); }
 .triage__summary strong { font-size: var(--fs-xl); color: var(--text); font-weight: var(--fw-semibold); margin-right: var(--space-1); }
@@ -645,10 +668,6 @@ a.link-btn { text-decoration: none; }
    does not fit. */
 .cell-summary { color: var(--text-muted); width: 100%; min-width: 8rem; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-id { white-space: nowrap; }
-.cell-time { white-space: nowrap; }
-.cell-event { width: 100%; min-width: 16rem; overflow-wrap: anywhere; }
-.cell-event--warn { color: var(--danger-text); }
-.date-filter { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: var(--fs-sm); }
 .table thead th[data-sort] { cursor: pointer; user-select: none; white-space: nowrap; }
 .table thead th[data-sort]:hover { color: var(--text); }
 .th-arrow { color: var(--accent); font-weight: var(--fw-bold); }
@@ -822,9 +841,6 @@ a.link-btn { text-decoration: none; }
     .section-head__filters, .section-head__actions { width: 100%; }
     .section-head__filters .input-sm { flex: 1 1 140px; min-width: 0; }
     .section-head__actions { justify-content: flex-end; }
-    #actType, #actUser { flex-basis: 100%; }
-    .date-filter { flex: 1 1 140px; min-width: 0; }
-    .cell-event { min-width: 11rem; }
 
     .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
     .stat { padding: var(--space-4); }

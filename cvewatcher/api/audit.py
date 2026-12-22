@@ -1,6 +1,6 @@
 """The audit log: your own events, or everyone's for an admin."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -96,18 +96,31 @@ class ChangesQuery(fastapi.Schema):
     tz: Annotated[
         str, Field(max_length=64, description="IANA time zone the days are in")
     ] = "UTC"
+    before: (
+        Annotated[date, Field(description="Only the days before this one")] | None
+    ) = None
+    kind: changes.Kind | None = None
 
 
 @audit_log.get("/changes")
 async def get_recent_changes(
     query: http.Query[ChangesQuery], caller: Caller[User]
 ) -> RecentChanges:
-    """What changed in your assets and findings, by day, newest first."""
+    """What changed in your assets and findings, by day, newest first.
+
+    ``older`` in the answer is the ``before`` of the next page.
+    """
     try:
         zone = ZoneInfo(query.tz)
     except (LookupError, ValueError, OSError):
         raise http_error(422, "Unknown time zone") from None
-    days = await changes.recent_changes(caller.user.email, days=query.days, tz=zone)
+    days, older = await changes.recent_changes(
+        caller.user.email,
+        days=query.days,
+        tz=zone,
+        before=query.before,
+        kind=query.kind,
+    )
     return RecentChanges(
         days=[
             ChangesDay(
@@ -115,5 +128,6 @@ async def get_recent_changes(
                 changes=[ChangeResponse(**vars(change)) for change in day.changes],
             )
             for day in days
-        ]
+        ],
+        older=older,
     )
