@@ -6,6 +6,7 @@ from typing import Any
 from hinoki import db
 
 from cvewatcher.apps.accounts.models import User, UserIdentity
+from cvewatcher.services import audit
 from cvewatcher.services.oidc.client import OidcProvider
 from cvewatcher.services.oidc.errors import OidcError
 
@@ -29,6 +30,11 @@ async def resolve_user(provider: OidcProvider, claims: dict[str, Any]) -> User:
                 password_hash=None,
                 email_verified=True,
             )
+            await audit.record(
+                audit.Action.ACCOUNT_CREATED,
+                user.email,
+                details={"method": "sso", "provider": provider.id},
+            )
         elif await UserIdentity.filter(
             user_id=user.id, issuer=provider.issuer
         ).aexists():
@@ -40,6 +46,9 @@ async def resolve_user(provider: OidcProvider, claims: dict[str, Any]) -> User:
 
         await UserIdentity.acreate(
             user_id=user.id, issuer=provider.issuer, subject=subject
+        )
+        await audit.record(
+            audit.Action.SSO_LINKED, user.email, details={"provider": provider.id}
         )
         return user
 

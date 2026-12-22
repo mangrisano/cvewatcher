@@ -2,9 +2,9 @@
 
 from typing import Any
 
-from hinoki import UNSET, Caller, RouteGroup, db
+from hinoki import UNSET, Caller, RouteGroup, db, http
 
-from cvewatcher.api.common import http_error, too_many
+from cvewatcher.api.common import client_ip, http_error, too_many
 from cvewatcher.apps.accounts import emails
 from cvewatcher.apps.accounts.models import NotificationPreference, User, UserIdentity
 from cvewatcher.apps.inventory.models import Asset, AssetCve
@@ -20,6 +20,7 @@ from cvewatcher.schemas import (
     UserProfile,
 )
 from cvewatcher.security import hash_password, issue_tokens, signed_in, verify_password
+from cvewatcher.services import audit
 from cvewatcher.services.alerts import AlertPreferences, personal_notifiers
 from cvewatcher.services.notifications import email_available
 from cvewatcher.utils import crypto
@@ -46,6 +47,14 @@ _SECRET_FIELDS = (
     "teams_webhook_url",
     "discord_webhook_url",
     "telegram_bot_token",
+)
+
+_SETTING_FIELDS = (
+    "min_severity",
+    "always_kev",
+    "escalations",
+    *_SECRET_FIELDS,
+    "telegram_chat_id",
 )
 
 
@@ -99,7 +108,7 @@ async def _confirm_password(account: User, password: str) -> None:
 
 @user.post("/user/password", atomic=True)
 async def change_password(
-    body: PasswordChangeRequest, caller: Caller[User]
+    request: http.Request, body: PasswordChangeRequest, caller: Caller[User]
 ) -> PasswordChanged:
     account = caller.user
     await _confirm_password(account, body.current_password)
@@ -110,6 +119,9 @@ async def change_password(
     # Signs out every session, this one included: it gets a fresh pair below.
     account.session_version = (account.session_version or 0) + 1
     await account.asave()
+    await audit.record(
+        audit.Action.PASSWORD_CHANGED, account.email, ip=client_ip(request)
+    )
 
     await emails.send_password_changed_notice(account.email)
     return PasswordChanged(message="Password changed", **issue_tokens(account))
@@ -131,6 +143,7 @@ async def delete_account(body: DeleteAccountRequest, caller: Caller[User]) -> Me
     if asset_ids:
         await AssetCve.filter(asset_id__in=asset_ids).adelete()
     await Asset.filter(user_email=email).adelete()
+    await audit.delete_account_events(email)
     # Model.adelete is a class method (delete by conditions), even on an instance.
     await User.adelete(id=account.id)
 
@@ -168,6 +181,12 @@ async def update_notification_settings(
         row.telegram_bot_token = crypto.encrypt(token) if token else None
         row.telegram_chat_id = update.telegram_chat_id or None
     await row.asave()
+    # Which settings, never their values: webhook URLs and tokens are secrets.
+    sent = [f for f in _SETTING_FIELDS if getattr(update, f) is not UNSET]
+    if sent:
+        await audit.record(
+            audit.Action.NOTIFICATIONS_CHANGED, account.email, details={"fields": sent}
+        )
     return _settings(account, row)
 
 

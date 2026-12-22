@@ -91,7 +91,7 @@ async def test_findings_gone_from_a_complete_scan_disappear(database):
     asset = await _asset()
     source = _Source([_finding("CVE-2098-0003"), _finding("CVE-2098-0004")])
     await _scan(asset, source)
-    await findingsrepo.set_status(asset.id, "CVE-2098-0004", "acknowledged", "note")
+    await findingsrepo.set_status(asset, "CVE-2098-0004", "acknowledged", "note")
 
     source.findings = []
     await _scan(asset, source)
@@ -199,7 +199,7 @@ async def test_search_treats_wildcards_literally(database):
 async def test_suppressed_findings_are_hidden_unless_asked(database):
     asset = await _asset()
     await _scan(asset, _Source([_finding("CVE-2098-0300")]))
-    await findingsrepo.set_status(asset.id, "CVE-2098-0300", "false_positive", None)
+    await findingsrepo.set_status(asset, "CVE-2098-0300", "false_positive", None)
     assert await _ids() == []
     assert await _ids(include_suppressed=True) == ["CVE-2098-0300"]
 
@@ -253,7 +253,7 @@ async def test_new_assets_are_scanned_in_the_background(make_app, monkeypatch):
         scanned.extend(asset_ids)
 
     monkeypatch.setattr(scanning, "scan_assets", fake_scan)
-    async with make_app(scan_new_assets=True) as a:
+    async with make_app(scan_new_assets=True, audit_retention_days=0) as a:
         token = await _token(a.client, "bgscan")
         created = (
             await a.client.post("/assets/", token=token, json={"name": "bg"})

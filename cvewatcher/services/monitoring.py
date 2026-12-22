@@ -9,11 +9,11 @@ from hinoki import db
 
 from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.schemas import AssetResponse
-from cvewatcher.services import alerts, findingsrepo, matching
+from cvewatcher.services import alerts, audit, findingsrepo, matching
 from cvewatcher.services.enrichment import EnrichmentService, enrichment_service
 from cvewatcher.services.findingsquery import FindingFilters, query_findings
 from cvewatcher.services.nvd import NvdUnavailableError
-from cvewatcher.services.severity import severity_rank
+from cvewatcher.services.severity import severity_band, severity_rank
 from cvewatcher.services.sources import VulnerabilitySource, default_sources
 
 logger = logging.getLogger(__name__)
@@ -192,16 +192,36 @@ class CVEMonitoringService:
 
         new_vulnerabilities = []
         escalations = []
+        events: list[tuple[audit.Action, str, dict[str, Any] | None]] = []
         for vuln in current_vulnerabilities:
             cve_id = vuln.get("cve_id")
             if not cve_id:
                 continue
             link = existing.get(cve_id)
+            if link is None:
+                seen = {"severity": severity_band(vuln.get("severity"))}
+                events.append((audit.Action.FINDING_DETECTED, cve_id, seen))
+            elif link.resolved_at is not None:
+                events.append((audit.Action.FINDING_REOPENED, cve_id, None))
             if link is None or findingsrepo.returns_as_new(link):
                 new_vulnerabilities.append(vuln)
             else:
-                escalations.extend(alerts.observe(link, vuln, kev_known))
+                raised = list(alerts.observe(link, vuln, kev_known))
+                escalations.extend(raised)
+                events.extend(
+                    (
+                        audit.Action.FINDING_ESCALATED,
+                        cve_id,
+                        {
+                            key: alert[key]
+                            for key in ("alert", "severity", "previous_severity")
+                            if alert.get(key) is not None
+                        },
+                    )
+                    for alert in raised
+                )
             await findingsrepo.record(view.id, vuln, kev_known, scanned_at, link)
+        await audit.record_findings(asset, events, actor=audit.Actor.SYSTEM)
         # A source that did not answer may have hidden findings: keep them all.
         if complete:
             await findingsrepo.close_scan(asset, scanned_at)

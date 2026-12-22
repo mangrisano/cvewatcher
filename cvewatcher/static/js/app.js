@@ -1495,6 +1495,68 @@
         updatePanelDirty();
     }
 
+    // --- The finding's history (its audit events) ---
+    const RESOLVED_WHY = {
+        not_found_by_scan: "the scan no longer finds it",
+        asset_changed: "the asset was changed",
+    };
+
+    function historyText(event) {
+        const d = event.details || {};
+        const status = (value) => `<strong>${esc(STATUS_LABELS[value] || value)}</strong>`;
+        switch (event.action) {
+            case "finding.detected":
+                return "Detected" + (d.severity ? ` with severity <strong>${esc(d.severity)}</strong>` : "");
+            case "finding.resolved":
+                return "Resolved" + (RESOLVED_WHY[d.reason] ? `: ${RESOLVED_WHY[d.reason]}` : "");
+            case "finding.reopened":
+                return "Found again by a scan";
+            case "finding.escalated":
+                return d.alert === "kev_added"
+                    ? "Added to the CISA KEV catalog"
+                    : `Severity raised from <strong>${esc(d.previous_severity)}</strong> to <strong>${esc(d.severity)}</strong>`;
+            case "finding.status_changed":
+                return `Status changed from ${status(d.from)} to ${status(d.to)}`;
+            case "finding.notes_changed":
+                return d.notes ? "Notes changed" : "Notes cleared";
+            default:
+                return esc(event.action);
+        }
+    }
+
+    function historyItem(text, when, { actor, note } = {}) {
+        const date = new Date(when);
+        const time = date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+        const who = actor === "user" ? "You \u00b7 " : actor === "system" ? "Scan \u00b7 " : "";
+        return (
+            `<li class="history__item${actor === "user" ? " history__item--user" : ""}">` +
+            `<div>${text}</div>` +
+            (note ? `<div class="history__note">${esc(note)}</div>` : "") +
+            `<div class="history__meta">${who}<time datetime="${esc(when)}">${esc(time)}</time></div></li>`
+        );
+    }
+
+    async function loadHistory() {
+        if (!panelState) return;
+        const { key, finding } = panelState;
+        const url = `/findings/${finding.asset_id}/${encodeURIComponent(finding.cve_id)}/history`;
+        const res = await apiFetch(url).catch(() => null);
+        const history = res && res.ok ? await res.json().catch(() => null) : null;
+        // The panel moved to another finding, or closed, meanwhile.
+        if (!panelState || panelState.key !== key) return;
+        if (!history) {
+            $("panelHistory").innerHTML = '<li class="muted">Could not load the history.</li>';
+            return;
+        }
+        const items = history.events.map((e) =>
+            historyItem(historyText(e), e.occurred_at, { actor: e.actor, note: (e.details || {}).notes })
+        );
+        // Findings older than the audit log have no event for their detection.
+        const detected = history.events.some((e) => e.action === "finding.detected");
+        if (!detected && history.first_seen) items.push(historyItem("First seen", history.first_seen));
+        $("panelHistory").innerHTML = items.join("") || '<li class="muted">Nothing recorded yet.</li>';
+    }
+
     function panelDirty() {
         if (!panelState) return false;
         const f = panelState.finding;
@@ -1542,6 +1604,8 @@
         if (panelState && panelState.source !== sourceName) markSelected(panelState.source, -1);
         panelState = { source: sourceName, key: panelKey(f), index, finding: { ...f }, trigger };
         fillPanel(panelState.finding);
+        $("panelHistory").innerHTML = '<li class="muted">Loading history&hellip;</li>';
+        loadHistory();
         $("findingPanel").classList.remove("hidden");
         $("panelBackdrop").classList.remove("hidden");
         updatePanelNav();
@@ -1603,6 +1667,7 @@
         f.notes = notes;
         $("panelNotes").value = notes || "";
         updatePanelDirty();
+        loadHistory();
         showToast(`${f.cve_id} saved as ${STATUS_LABELS[status] || status}.`, {
             action: "Undo",
             onAction: async () => {
@@ -1615,6 +1680,7 @@
                     panelState.finding.status = previous.status;
                     panelState.finding.notes = previous.notes;
                     fillPanel(panelState.finding);
+                    loadHistory();
                 }
                 reload();
             },

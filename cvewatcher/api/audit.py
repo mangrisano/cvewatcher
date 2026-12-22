@@ -1,0 +1,76 @@
+"""The audit log: your own events, or everyone's for an admin."""
+
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from hinoki import Caller, Field, RouteGroup, http
+from hinoki.porting import fastapi
+
+from cvewatcher.api.common import http_error
+from cvewatcher.apps.accounts.models import User
+from cvewatcher.apps.audit.models import AuditEvent
+from cvewatcher.schemas import AuditEventResponse, AuditLog
+from cvewatcher.security import Permission, signed_in
+from cvewatcher.services import audit
+
+audit_log = RouteGroup(tags=("Audit",), access=signed_in)
+
+
+class AuditQuery(fastapi.Schema):
+    limit: Annotated[int, Field(ge=1, le=200)] = 50
+    offset: Annotated[int, Field(ge=0)] = 0
+    user: (
+        Annotated[
+            str, Field(max_length=100, description="Only this account (admins only)")
+        ]
+        | None
+    ) = None
+    action: audit.Action | None = None
+    asset_id: UUID | None = None
+    cve_id: Annotated[str, Field(max_length=64)] | None = None
+    since: (
+        Annotated[datetime, Field(description="From this time on, with an offset")]
+        | None
+    ) = None
+    until: (
+        Annotated[datetime, Field(description="Before this time, with an offset")]
+        | None
+    ) = None
+
+
+def event_view(event: AuditEvent) -> AuditEventResponse:
+    return AuditEventResponse.from_model(event)
+
+
+@audit_log.get("/audit")
+async def get_audit_log(
+    query: http.Query[AuditQuery], caller: Caller[User]
+) -> AuditLog:
+    """Newest first. Admins (ADMIN_EMAILS) see every account, others their own."""
+    own = caller.user.email
+    wanted = query.user.strip().lower() if query.user and query.user.strip() else None
+    if Permission.ADMIN.value in caller.permissions:
+        user_email = wanted
+    elif wanted in (None, own):
+        user_email = own
+    else:
+        raise http_error(403, "Only admins can read other accounts' events")
+    total, events = await audit.query_events(
+        audit.AuditFilters(
+            user_email=user_email,
+            action=query.action.value if query.action else None,
+            asset_id=query.asset_id,
+            cve_id=query.cve_id,
+            since=query.since,
+            until=query.until,
+        ),
+        limit=query.limit,
+        offset=query.offset,
+    )
+    return AuditLog(
+        total=total,
+        limit=query.limit,
+        offset=query.offset,
+        events=[event_view(event) for event in events],
+    )

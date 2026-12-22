@@ -69,6 +69,8 @@ class CveWatcherSettings(settings.AppSettings, prefix=PREFIX, dotenv=".env"):
     scan_new_assets: bool = True
     # Per user and hour: manual scans and CVE searches that query NVD live.
     live_lookups_per_hour: int = 30
+    # Audit events older than this are deleted daily; 0 keeps them forever.
+    audit_retention_days: int = 365
     digest_enabled: bool = False
     digest_interval_minutes: int = 1440
 
@@ -95,6 +97,8 @@ class CveWatcherSettings(settings.AppSettings, prefix=PREFIX, dotenv=".env"):
                     "SECRETS_ENCRYPTION_KEY must be a Fernet key "
                     "(32 url-safe base64-encoded bytes)"
                 ) from None
+        if self.audit_retention_days < 0:
+            raise ValueError("AUDIT_RETENTION_DAYS must be 0 or more")
         if self.nvd_max_concurrency is not None and self.nvd_max_concurrency < 1:
             raise ValueError("NVD_MAX_CONCURRENCY must be a positive integer")
         if self.public_url is not None and not self.public_url.startswith(

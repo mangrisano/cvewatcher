@@ -2,7 +2,6 @@
 
 import json
 import logging
-import re
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Annotated, Any
@@ -12,13 +11,17 @@ from hinoki import UNSET, Caller, Field, RouteGroup, db, http
 from hinoki.porting import fastapi
 from hinoki.schema import JsonObject
 
-from cvewatcher.api.common import count_live_lookup, http_error, json_ready, owned_asset
+from cvewatcher.api.common import (
+    check_finding_id,
+    count_live_lookup,
+    http_error,
+    json_ready,
+    owned_asset,
+)
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.jobs import scan_later
 from cvewatcher.schemas import (
-    FINDING_ID_MAX_LENGTH,
-    FINDING_ID_PATTERN,
     AssetCreate,
     AssetExposure,
     AssetExposureResponse,
@@ -32,7 +35,7 @@ from cvewatcher.schemas import (
     VulnerabilityResponse,
 )
 from cvewatcher.security import signed_in
-from cvewatcher.services import findingsrepo
+from cvewatcher.services import audit, findingsrepo
 from cvewatcher.services.findingsquery import (
     FindingFilters,
     exposure_by_asset,
@@ -85,15 +88,6 @@ class ReportQuery(fastapi.Schema):
     days: Annotated[int, Field(ge=1, le=MAX_DATE_RANGE_DAYS)] = 7
 
 
-_FINDING_ID = re.compile(FINDING_ID_PATTERN)
-
-
-def _check_finding_id(cve_id: str) -> None:
-    """Hinoki enforces no constraint on a path parameter: check it here."""
-    if len(cve_id) > FINDING_ID_MAX_LENGTH or not _FINDING_ID.match(cve_id):
-        raise http_error(422, "Invalid finding id")
-
-
 def _view(asset: Asset) -> AssetResponse:
     return AssetResponse.from_model(asset)
 
@@ -133,6 +127,7 @@ async def create_asset(asset_data: AssetCreate, caller: Caller[User]) -> AssetRe
         user_email=user_email,
         description=asset_data.description or None,
     )
+    await audit.record_asset(audit.Action.ASSET_CREATED, new_asset)
     await scan_later([new_asset.id])
     return _view(new_asset)
 
@@ -186,6 +181,11 @@ async def import_sbom(
             )
             existing.add(key)
     rows = await Asset.abulk_create(created) if created else []
+    await audit.record_assets(
+        audit.Action.ASSET_CREATED,
+        rows,
+        {"source": "sbom", "project": sbom.project[:200] if sbom.project else None},
+    )
     await scan_later([row.id for row in rows])
     return SbomImportResponse(
         project=sbom.project,
@@ -262,10 +262,10 @@ async def set_vulnerability_status(
     update: FindingStatusUpdate,
     caller: Caller[User],
 ) -> FindingStatusResponse:
-    _check_finding_id(cve_id)
+    check_finding_id(cve_id)
     asset = await owned_asset(asset_id, caller.user.email)
     link = await findingsrepo.set_status(
-        asset.id, cve_id, update.status.value, update.notes
+        asset, cve_id, update.status.value, update.notes
     )
     # from_model refuses a str column for a StrEnum field: pass it converted.
     return FindingStatusResponse.from_model(link, status=FindingStatus(link.status))
@@ -293,14 +293,23 @@ async def update_asset(
         key in _IDENTITY_FIELDS and getattr(asset, key) != value
         for key, value in changes.items()
     )
+    changed = {
+        key: {"from": getattr(asset, key), "to": value}
+        for key, value in changes.items()
+        if getattr(asset, key) != value
+    }
     for key, value in changes.items():
         setattr(asset, key, value)
     await asset.asave()
+    if changed:
+        await audit.record_asset(
+            audit.Action.ASSET_UPDATED, asset, {"changes": changed}
+        )
 
     if identity_changed:
         # Untriaged findings belonged to the old identity: resolved; the rescan
         # reopens those that still apply. Triaged ones keep their status.
-        await findingsrepo.resolve_untriaged(asset.id)
+        await findingsrepo.resolve_untriaged(asset)
         await scan_later([asset.id])
     return _view(asset)
 
@@ -310,6 +319,7 @@ async def delete_asset(asset_id: UUID, caller: Caller[User]) -> None:
     asset = await owned_asset(asset_id, caller.user.email)
     # Model.adelete is a class method (delete by conditions), even on an instance.
     await Asset.adelete(id=asset.id)
+    await audit.record_asset(audit.Action.ASSET_DELETED, asset)
 
 
 @assets.get("/assets/{asset_id}/monitor")

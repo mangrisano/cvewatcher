@@ -353,6 +353,20 @@ active findings.
 - `GET /findings` - Cross-asset findings from the last scan: counts plus one page (`limit` ≤ 500, `offset`), filtered by `severity`, `status`, `q`, `days`, sorted by `sort`/`order`; `?refresh=true` scans first
 - `GET /findings/export` - Export findings as CSV or JSON (`?format=csv|json`)
 
+- `GET /findings/{asset_id}/{cve_id}/history` - When a finding was first seen and resolved, and its latest 200 events
+
+### Audit Log
+
+- `GET /audit` - Who did what and when, newest first: `limit` ≤ 200, `offset`, filtered by `action`, `asset_id`, `cve_id`, `since`, `until` (times with an offset). You see your own account's events; admins (`ADMIN_EMAILS`) see every account's, or one with `user=<email>`
+
+Recorded: sign-ins (failed ones too), sign-outs, password changes and resets,
+alert settings (which ones changed, never their values), assets added, changed
+and removed, and each finding detected, escalated, resolved, found again or
+triaged. An event is stored in the same transaction as the change it describes.
+Account events carry the client's IP address. Events are deleted after
+`AUDIT_RETENTION_DAYS` (default 365, `0` keeps them forever) by a daily job in
+the job worker, and with the account when it is deleted.
+
 ### CVE Data
 
 - `GET /cves/fetch-recent` - Fetch and store recent CVEs from NIST NVD (admin only: `ADMIN_EMAILS`)
@@ -395,7 +409,7 @@ process:
 | --- | --- | --- |
 | migrations | `python -m cvewatcher.migrate` | Once per deployment, before the rest starts |
 | web | `hinoki serve` (the image's default) | The API and the dashboard |
-| job worker | `python -m cvewatcher.worker` | Scans of new assets, the monitoring and the digest cycles |
+| job worker | `python -m cvewatcher.worker` | Scans of new assets, the monitoring and the digest cycles, the audit log's daily clean-up |
 | mail worker | `python -m cvewatcher.mailworker` | Password reset, verification and account emails (exits at once without SMTP) |
 
 Both workers check their queue every 2 seconds when idle (Hinoki's default is

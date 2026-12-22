@@ -13,7 +13,7 @@ from uuid import UUID
 
 from hinoki import UNSET, Field, Schema, Unset
 from hinoki.porting import fastapi
-from hinoki.schema import Invalid, field_check, field_normalize, object_check
+from hinoki.schema import Invalid, JsonValue, field_check, field_normalize, object_check
 
 from cvewatcher.services.notifications import (
     check_telegram_chat_id,
@@ -501,3 +501,33 @@ class CVEResponse(Schema):
 
 def finding(values: dict[str, Any]) -> VulnerabilityResponse:
     return VulnerabilityResponse(**values)
+
+
+# --- audit ----------------------------------------------------------------------
+
+
+class AuditEventResponse(Schema):
+    id: UUID
+    occurred_at: datetime
+    user_email: str
+    # user, system (a scan) or anonymous (a failed sign-in, a reset request).
+    actor: str
+    action: str
+    asset_id: UUID | None = None
+    asset_name: str | None = None
+    cve_id: str | None = None
+    ip: str | None = None
+    details: JsonValue | None = None
+
+
+class AuditLog(Schema):
+    total: int
+    limit: int
+    offset: int
+    events: list[AuditEventResponse]
+
+
+class FindingHistory(Schema):
+    first_seen: datetime | None
+    resolved_at: datetime | None
+    events: list[AuditEventResponse]

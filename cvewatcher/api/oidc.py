@@ -7,7 +7,7 @@ from typing import Annotated
 from hinoki import Field, Public, RouteGroup, http
 from hinoki.porting import fastapi
 
-from cvewatcher.api.common import http_error
+from cvewatcher.api.common import client_ip, http_error
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.config import get_settings
 from cvewatcher.schemas import LoginResponse, OidcExchangeRequest, UserSummary
@@ -18,6 +18,7 @@ from cvewatcher.security import (
     token_matches_session,
     verify_short_lived,
 )
+from cvewatcher.services import audit
 from cvewatcher.services.blocklist import is_token_revoked, revoke_token
 from cvewatcher.services.oidc import (
     OidcError,
@@ -147,7 +148,9 @@ async def oidc_callback(
 
 
 @oidc.post("/auth/oidc/exchange", access=_SSO, atomic=True)
-async def oidc_exchange(body: OidcExchangeRequest) -> LoginResponse:
+async def oidc_exchange(
+    request: http.Request, body: OidcExchangeRequest
+) -> LoginResponse:
     """Trade the one-time code from the callback for a session."""
     claims = await verify_short_lived(body.code, "oidc_handoff")
     if claims is None or await is_token_revoked(claims.get("jti")):
@@ -156,6 +159,12 @@ async def oidc_exchange(body: OidcExchangeRequest) -> LoginResponse:
     user = await User.aget_or_none(email=claims.get("sub"))
     if user is None or not token_matches_session(claims, user):
         raise http_error(400, "This sign-in link has expired")
+    await audit.record(
+        audit.Action.LOGIN,
+        user.email,
+        ip=client_ip(request),
+        details={"method": "sso"},
+    )
     return LoginResponse(
         message="Login successful",
         **issue_tokens(user),

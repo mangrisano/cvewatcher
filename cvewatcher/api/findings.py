@@ -16,10 +16,17 @@ from uuid import UUID
 from hinoki import Caller, Field, RouteGroup, http
 from hinoki.porting import fastapi
 
-from cvewatcher.api.common import count_live_lookup, http_error
+from cvewatcher.api.audit import event_view
+from cvewatcher.api.common import (
+    check_finding_id,
+    count_live_lookup,
+    http_error,
+    owned_asset,
+)
 from cvewatcher.apps.accounts.models import User
-from cvewatcher.apps.inventory.models import Asset
+from cvewatcher.apps.inventory.models import Asset, AssetCve
 from cvewatcher.schemas import (
+    FindingHistory,
     FindingsSummary,
     FindingStatus,
     FindingStatusBulkResponse,
@@ -28,7 +35,7 @@ from cvewatcher.schemas import (
     VulnerabilityResponse,
 )
 from cvewatcher.security import signed_in
-from cvewatcher.services import findingsrepo
+from cvewatcher.services import audit, findingsrepo
 from cvewatcher.services.findingsquery import (
     FindingFilters,
     SortKey,
@@ -161,10 +168,13 @@ async def set_findings_status(
     answer is 404 and nothing changes.
     """
     asset_ids = {ref.asset_id for ref in update.findings}
-    owned = await Asset.filter(
-        id__in=list(asset_ids), user_email=caller.user.email
-    ).acount()
-    if owned != len(asset_ids):
+    owned = {
+        asset.id: asset
+        for asset in await Asset.filter(
+            id__in=list(asset_ids), user_email=caller.user.email
+        )
+    }
+    if len(owned) != len(asset_ids):
         raise http_error(404, "Asset not found")
     updated = []
     seen = set()
@@ -173,13 +183,40 @@ async def set_findings_status(
             continue
         seen.add((ref.asset_id, ref.cve_id))
         link = await findingsrepo.set_status(
-            ref.asset_id, ref.cve_id, update.status.value
+            owned[ref.asset_id], ref.cve_id, update.status.value
         )
         # from_model refuses a str column for a StrEnum field: pass it converted.
         updated.append(
             FindingStatusResponse.from_model(link, status=FindingStatus(link.status))
         )
     return FindingStatusBulkResponse(updated=updated)
+
+
+# A finding seldom has more events than this; /audit pages through them all.
+_HISTORY_LIMIT = 200
+
+
+@findings.get("/findings/{asset_id}/{cve_id}/history")
+async def finding_history(
+    asset_id: UUID, cve_id: str, caller: Caller[User]
+) -> FindingHistory:
+    """When the finding was seen and resolved, and its events, newest first."""
+    check_finding_id(cve_id)
+    asset = await owned_asset(asset_id, caller.user.email)
+    link = await AssetCve.aget_or_none(asset_id=asset.id, cve_id=cve_id)
+    if link is None:
+        raise http_error(404, "Finding not found")
+    _, events = await audit.query_events(
+        audit.AuditFilters(
+            user_email=caller.user.email, asset_id=asset.id, cve_id=cve_id
+        ),
+        limit=_HISTORY_LIMIT,
+    )
+    return FindingHistory(
+        first_seen=link.first_seen,
+        resolved_at=link.resolved_at,
+        events=[event_view(event) for event in events],
+    )
 
 
 @findings.get("/findings/export")

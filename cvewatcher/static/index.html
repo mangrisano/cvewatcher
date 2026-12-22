@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=2">
-    <link rel="stylesheet" href="/static/css/app.css?v=33">
+    <link rel="stylesheet" href="/static/css/app.css?v=34">
 </head>
 
 <body>
@@ -619,6 +619,10 @@
                         <button type="submit" id="panelSave" class="btn btn--primary" disabled>Save</button>
                     </div>
                 </form>
+                <section class="panel__section">
+                    <h3 class="panel__heading">History</h3>
+                    <ol id="panelHistory" class="history"></ol>
+                </section>
             </div>
         </aside>
     </div>
@@ -628,7 +632,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=44"></script>
+    <script src="/static/js/app.js?v=45"></script>
 </body>
 
 </html>

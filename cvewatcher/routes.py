@@ -5,6 +5,7 @@ from pathlib import Path
 from hinoki import Includable, http
 
 from cvewatcher.api.assets import assets
+from cvewatcher.api.audit import audit_log
 from cvewatcher.api.auth import auth
 from cvewatcher.api.cves import cves
 from cvewatcher.api.findings import findings
@@ -16,6 +17,6 @@ from cvewatcher.api.user import user
 
 static = http.Static("/static", Path(__file__).parent / "static")
 
-groups = [pages, auth, oidc, misc, user, assets, cves, findings]
+groups = [pages, auth, oidc, misc, user, assets, cves, findings, audit_log]
 
 routes: list[Includable] = [*groups, slash_redirects(groups), static]

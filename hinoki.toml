@@ -17,6 +17,13 @@ migrations = "cvewatcher.apps.inventory.migrations"
 # Its 0001 drops Alembic's ledger, which the accounts upgrade looks for.
 requires = ["accounts"]
 
+# Who did what, and when; no foreign keys to the tables above, on purpose.
+[[apps]]
+name = "audit"
+models = "cvewatcher.apps.audit.models"
+migrations = "cvewatcher.apps.audit.migrations"
+requires = []
+
 [[apps]]
 name = "jobs_store"
 models = "hinoki.jobs_store.models"

@@ -148,7 +148,9 @@ async def test_a_run_enqueues_the_next_slot(make_app, monkeypatch):
         return []
 
     monkeypatch.setattr(jobs, "run_monitoring_cycle", fake_cycle)
-    async with make_app(monitor_enabled=True, monitor_interval_minutes=60) as a:
+    async with make_app(
+        monitor_enabled=True, monitor_interval_minutes=60, audit_retention_days=0
+    ) as a:
         slot = int(time.time() // 3600)
         # The current slot is due now; the next one waits for its time.
         assert await a.run_jobs() == 1
@@ -171,7 +173,9 @@ async def test_a_disabled_cycle_stops_its_chain(make_app, monkeypatch):
         return []
 
     monkeypatch.setattr(jobs, "run_monitoring_cycle", fake_cycle)
-    async with make_app(monitor_enabled=True, monitor_interval_minutes=60) as a:
+    async with make_app(
+        monitor_enabled=True, monitor_interval_minutes=60, audit_retention_days=0
+    ) as a:
         # Turned off after the run was queued: it does nothing and ends the chain.
         monkeypatch.setattr(MonitoringCycle, "enabled", classmethod(lambda cls: False))
         assert await a.run_jobs() == 1

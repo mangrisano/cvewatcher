@@ -1,13 +1,17 @@
 """Small helpers shared by the actions."""
 
 import json
+import re
 from typing import Any
 from uuid import UUID
 
 from hinoki import Schema, errors, http
 
 from cvewatcher.apps.inventory.models import Asset
+from cvewatcher.schemas import FINDING_ID_MAX_LENGTH, FINDING_ID_PATTERN
 from cvewatcher.utils import ratelimit
+
+_FINDING_ID = re.compile(FINDING_ID_PATTERN)
 
 
 def http_error(
@@ -37,6 +41,12 @@ async def owned_asset(asset_id: UUID, user_email: str) -> Asset:
     if asset is None:
         raise http_error(404, "Asset not found")
     return asset
+
+
+def check_finding_id(cve_id: str) -> None:
+    """Hinoki enforces no constraint on a path parameter: check it here."""
+    if len(cve_id) > FINDING_ID_MAX_LENGTH or not _FINDING_ID.match(cve_id):
+        raise http_error(422, "Invalid finding id")
 
 
 def count_live_lookup(user_email: str) -> None:

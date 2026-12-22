@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Audit log.** Who did what, and when: sign-ins (failed ones too), password
+  changes, alert settings, assets, and every finding detected, escalated,
+  resolved, found again or triaged. Each event is stored in the same
+  transaction as the change. `GET /audit` lists your account's events, and
+  every account's for admins (`ADMIN_EMAILS`), with filters and pages. Events
+  are deleted after `AUDIT_RETENTION_DAYS` (default 365, `0` keeps them) and
+  with their account. Migration `audit 0001` adds the table; the log starts
+  empty.
+- **History in the finding panel**: what scans and people did to the finding,
+  with the notes written at each step. Also `GET
+  /findings/{asset_id}/{cve_id}/history`.
 - **The running version is shown** at the foot of the dashboard's sidebar,
   and `GET /health` returns it as `version` beside `status`.
 - **Finding detail panel** in the dashboard. A click on a vulnerability row

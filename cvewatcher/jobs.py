@@ -22,7 +22,7 @@ from hinoki import Schema
 from hinoki.jobs import Job, JobContext
 
 from cvewatcher.config import get_settings
-from cvewatcher.services import digest, scanning
+from cvewatcher.services import audit, digest, scanning
 from cvewatcher.services.alerts import deliver_alerts, extract_alerts
 from cvewatcher.services.monitoring import CVEMonitoringService
 from cvewatcher.services.notifications import build_notifiers_from_env
@@ -133,12 +133,28 @@ class DigestCycle(_Cycle):
         await digest.run_digest_cycle()
 
 
-JOBS = (ScanAssets, MonitoringCycle, DigestCycle)
+class AuditPurge(_Cycle):
+    """Daily: delete the audit events older than AUDIT_RETENTION_DAYS."""
+
+    @classmethod
+    def enabled(cls) -> bool:
+        return get_settings().audit_retention_days > 0
+
+    @classmethod
+    def interval_seconds(cls) -> int:
+        return 24 * 3600
+
+    async def work(self) -> None:
+        deleted = await audit.purge(get_settings().audit_retention_days)
+        logger.info("Audit log: %d expired event(s) deleted", deleted)
+
+
+JOBS = (ScanAssets, MonitoringCycle, DigestCycle, AuditPurge)
 
 
 async def schedule_cycles() -> None:
     """Start (or restart) the periodic chains that are enabled."""
-    for cycle in (MonitoringCycle, DigestCycle):
+    for cycle in (MonitoringCycle, DigestCycle, AuditPurge):
         if cycle.enabled():
             await cycle.schedule()
             logger.info(

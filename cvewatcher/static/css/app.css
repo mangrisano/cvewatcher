@@ -844,6 +844,25 @@ h2.card__title { font-weight: var(--fw-normal); margin-top: 0; }
 .panel__links { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-1-5); font-size: var(--fs-sm); }
 .panel__links a { color: var(--accent); text-decoration: none; }
 .panel__links a:hover { text-decoration: underline; }
+/* The finding's audit events, newest first, on a line that joins their dots */
+.history { list-style: none; margin: 0; padding: 0; font-size: var(--fs-sm); }
+.history__item { position: relative; padding: 0 0 var(--space-4) var(--space-5); overflow-wrap: anywhere; }
+.history__item::before {
+    content: ""; position: absolute; left: 0; top: 5px;
+    width: 9px; height: 9px; border-radius: 50%; background: var(--border);
+}
+.history__item::after {
+    content: ""; position: absolute; left: 4px; top: 18px; bottom: 0; width: 1px; background: var(--border);
+}
+.history__item:last-child { padding-bottom: 0; }
+.history__item:last-child::after { display: none; }
+/* What a person did stands out from what the scans did. */
+.history__item--user::before { background: var(--accent); }
+.history__meta { color: var(--text-muted); font-size: var(--fs-xs); margin-top: var(--space-0-5); }
+.history__note {
+    margin-top: var(--space-1); padding-left: var(--space-2-5); border-left: 2px solid var(--border);
+    color: var(--text-muted); white-space: pre-line;
+}
 .panel .form label { color: var(--text-muted); }
 .panel .form .form__actions { margin-top: 0; }
 

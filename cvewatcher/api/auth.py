@@ -1,6 +1,6 @@
 """Sign-up, sign-in, token refresh and emailed account links."""
 
-from hinoki import Caller, Public, RouteGroup, http
+from hinoki import Caller, Public, RouteGroup, db, http
 
 from cvewatcher.api.common import client_ip, http_error, optional_body, too_many
 from cvewatcher.api.oidc import public_providers
@@ -33,6 +33,7 @@ from cvewatcher.security import (
     verified_claims,
     verify_password,
 )
+from cvewatcher.services import audit
 from cvewatcher.services.blocklist import is_token_revoked, revoke_token
 from cvewatcher.services.oidc.accounts import user_by_email
 from cvewatcher.utils.ratelimit import (
@@ -112,6 +113,9 @@ async def register_user(
         password_hash=await hash_password(user.password),
         email_verified=not verify,
     )
+    await audit.record(
+        audit.Action.ACCOUNT_CREATED, email, ip=ip, details={"method": "password"}
+    )
     if verify:
         token = await emails.issue_verification_token(db_user)
         await emails.send_verification_email(email, token)
@@ -123,7 +127,13 @@ async def register_user(
     )
 
 
-@auth.post("/auth/login", access=_SIGN_IN, atomic=True)
+@auth.post(
+    "/auth/login",
+    access=_SIGN_IN,
+    atomic=db.NoTransaction(
+        "a failed sign-in is recorded, then answered 401, which would undo it"
+    ),
+)
 async def login_user(request: http.Request, user: UserLoginRequest) -> LoginResponse:
     ip = client_ip(request)
     rate_limit_key = f"{user.email.lower()}:{ip}"
@@ -145,6 +155,14 @@ async def login_user(request: http.Request, user: UserLoginRequest) -> LoginResp
     ):
         login_rate_limiter.record_failure(rate_limit_key)
         login_ip_rate_limiter.record_failure(ip)
+        # Only for existing accounts: their owner is who can see the event.
+        if db_user is not None:
+            await audit.record(
+                audit.Action.LOGIN_FAILED,
+                db_user.email,
+                actor=audit.Actor.ANONYMOUS,
+                ip=ip,
+            )
         raise http_error(401, "Invalid credentials")
 
     # The per-IP counter is not reset: one valid account must not unlock spraying.
@@ -158,9 +176,13 @@ async def login_user(request: http.Request, user: UserLoginRequest) -> LoginResp
         )
 
     # 2.x PBKDF2 hashes (and weaker Argon2id ones) are replaced on sign-in.
-    if password_needs_rehash(db_user.password_hash):
-        db_user.password_hash = await hash_password(user.password)
-        await db_user.asave()
+    async with db.atomic():
+        if password_needs_rehash(db_user.password_hash):
+            db_user.password_hash = await hash_password(user.password)
+            await db_user.asave()
+        await audit.record(
+            audit.Action.LOGIN, db_user.email, ip=ip, details={"method": "password"}
+        )
 
     return LoginResponse(
         message="Login successful",
@@ -211,6 +233,7 @@ async def logout_user(request: http.Request, caller: Caller[User]) -> Message:
         ):
             await revoke_token(refresh.get("jti"), token_expiry(refresh))
 
+    await audit.record(audit.Action.LOGOUT, caller.user.email, ip=client_ip(request))
     return Message(message="Logout successful. Tokens revoked.")
 
 
@@ -233,6 +256,12 @@ async def forgot_password(
     if db_user is not None:
         token = await emails.issue_reset_token(db_user)
         await emails.send_reset_email(db_user.email, token)
+        await audit.record(
+            audit.Action.PASSWORD_RESET_REQUESTED,
+            db_user.email,
+            actor=audit.Actor.ANONYMOUS,
+            ip=client_ip(request),
+        )
     return Message(message=_RESET_SENT)
 
 
@@ -247,6 +276,9 @@ async def reset_password(request: http.Request, body: PasswordResetRequest) -> M
     # The link reached this inbox, which is what confirming the address proves.
     db_user.email_verified = True
     await db_user.asave()
+    await audit.record(
+        audit.Action.PASSWORD_RESET, db_user.email, ip=client_ip(request)
+    )
 
     login_rate_limiter.reset(f"{db_user.email.lower()}:{client_ip(request)}")
     await emails.send_password_changed_notice(db_user.email)
@@ -254,12 +286,15 @@ async def reset_password(request: http.Request, body: PasswordResetRequest) -> M
 
 
 @auth.post("/auth/verify-email", access=_SIGN_IN, atomic=True)
-async def verify_email(body: VerifyEmailRequest) -> Message:
+async def verify_email(request: http.Request, body: VerifyEmailRequest) -> Message:
     db_user = await emails.consume_verification_token(body.token)
     if db_user is None:
         raise http_error(400, "This confirmation link is invalid or has expired")
     db_user.email_verified = True
     await db_user.asave()
+    await audit.record(
+        audit.Action.EMAIL_VERIFIED, db_user.email, ip=client_ip(request)
+    )
     return Message(message="Email confirmed. You can now sign in.")
 
 
