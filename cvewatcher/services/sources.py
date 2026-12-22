@@ -110,7 +110,7 @@ class NvdSource:
             async with self._sem():
                 cpe_names = await self.client.find_cpe_names(asset.name)
         except Exception as e:
-            logger.warning(f"CPE resolution failed for '{asset.name}': {e}")
+            logger.warning("CPE resolution failed: %s", type(e).__name__)
             return []
 
         return matching.cpes_for_asset(cpe_names, asset.name, asset.version)
@@ -138,11 +138,11 @@ class NvdSource:
                     pub_end_date=pub_end_date,
                     use_cache=use_cache,
                 )
-        except NvdUnavailableError as e:
-            logger.error(f"NVD unavailable for CPE {cpe_name}: {e}")
+        except NvdUnavailableError:
+            logger.error("NVD unavailable for a CPE lookup")
             return [], True
         except Exception as e:
-            logger.error(f"Error searching CPE {cpe_name}: {e}")
+            logger.error("Error in a CPE lookup: %s", type(e).__name__)
             return [], False
 
         reason = f"NVD matched CPE '{cpe_name}'"
@@ -180,11 +180,11 @@ class NvdSource:
                     pub_end_date=pub_end_date,
                     use_cache=use_cache,
                 )
-        except NvdUnavailableError as e:
-            logger.error(f"NVD unavailable while searching for {query}: {e}")
+        except NvdUnavailableError:
+            logger.error("NVD unavailable for a keyword search")
             return [], True
         except Exception as e:
-            logger.error(f"Error searching for {query}: {e}")
+            logger.error("Error in a keyword search: %s", type(e).__name__)
             return [], False
 
         variants = matching.name_variants(asset.name)

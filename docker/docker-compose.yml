@@ -8,6 +8,14 @@ x-app: &app
     dockerfile: Dockerfile
   env_file:
     - ../.env
+  environment:
+    # One line per request would record what each user searches for.
+    CVEWATCHER_SERVER__ACCESS_LOG: "false"
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
   depends_on:
     migrate:
       condition: service_completed_successfully

@@ -10,6 +10,7 @@ from uuid import UUID
 
 import pytest
 from hinoki.errors import ValidationError
+from tests.helpers import make_admin
 
 from cvewatcher import __version__
 from cvewatcher.config import get_settings
@@ -121,8 +122,6 @@ async def test_register_rejects_short_password(client):
 
 
 async def test_registration_gating(client, monkeypatch):
-    # Ensure at least one user exists so the bootstrap allowance is consumed.
-    await _register(client, "gate_seed", "gate_seed@example.com")
     monkeypatch.setenv("CVEWATCHER_REGISTRATION_ENABLED", "false")
     get_settings.cache_clear()
     assert (await client.get("/auth/registration-status")).body["open"] is False
@@ -618,16 +617,11 @@ async def test_fetch_recent_is_admin_only(client, monkeypatch):
 
     # 2.x overrode the get_cve_service dependency; the route uses this instance.
     monkeypatch.setattr(cve_service, "fetch_and_store_recent_cves", fake_fetch)
-    # The first account of all is an instance admin: not the ones tested.
-    await _login(client, "first", "first@example.com")
     token = await _login(client, "quinn", "quinn@example.com")
 
-    monkeypatch.setenv("CVEWATCHER_ADMIN_EMAILS", "root@example.com")
-    get_settings.cache_clear()
     denied = await client.get("/cves/fetch-recent", token=token)
 
-    monkeypatch.setenv("CVEWATCHER_ADMIN_EMAILS", "root@example.com, Quinn@Example.com")
-    get_settings.cache_clear()
+    await make_admin("quinn@example.com")
     allowed = await client.get("/cves/fetch-recent", token=token)
 
     assert denied.status == 403
@@ -635,22 +629,13 @@ async def test_fetch_recent_is_admin_only(client, monkeypatch):
     assert allowed.body["stored_count"] == 3
 
 
-async def test_email_case_variants_cannot_register_or_become_admin(client, monkeypatch):
-    from cvewatcher.services.cvestore import cve_service
-
-    async def fake_fetch(days):
-        return 0
-
+async def test_email_case_variants_are_one_account(client):
     await _login(client, "rootadmin", "rootadmin@example.com")
     response = await _register(client, "impostor", "RootAdmin@example.com")
     assert response.status == 400
 
     # Logging in with another casing is the same account, not a new identity.
-    monkeypatch.setenv("CVEWATCHER_ADMIN_EMAILS", "RootAdmin@Example.com")
-    get_settings.cache_clear()
     token = await _login(client, "rootadmin", "ROOTADMIN@example.com")
-    monkeypatch.setattr(cve_service, "fetch_and_store_recent_cves", fake_fetch)
-    assert (await client.get("/cves/fetch-recent", token=token)).status == 200
     assert (await client.get("/user", token=token)).body["email"] == (
         "rootadmin@example.com"
     )

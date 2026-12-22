@@ -132,13 +132,12 @@ class OsvClient:
                 body["page_token"] = token
             else:
                 logger.warning(
-                    "OSV results truncated at %d pages for %s/%s",
+                    "OSV results truncated at %d pages for a package of %s",
                     MAX_PAGES,
                     ecosystem,
-                    name,
                 )
         except (HTTPClientError, ValueError) as e:
-            logger.warning("OSV query failed for %s/%s: %s", ecosystem, name, e)
+            logger.warning("OSV query failed: %s", type(e).__name__)
             raise OsvError(f"OSV.dev query failed for {ecosystem}/{name}") from e
         return [
             {**finding, "fixed_versions": fixed}

@@ -55,7 +55,8 @@ class CveWatcherSettings(settings.AppSettings, prefix=PREFIX, dotenv=".env"):
     login_ip_max_attempts: int = 30
     login_window_seconds: int = 300
     redis_url: settings.Secret | None = None
-    # Comma-separated emails allowed to run admin-only operations.
+    # Comma-separated emails that may become instance admins, each by a one-time
+    # code emailed there. Being listed gives no rights by itself.
     admin_emails: str = ""
 
     nvd_api_key: settings.Secret | None = None
@@ -74,13 +75,9 @@ class CveWatcherSettings(settings.AppSettings, prefix=PREFIX, dotenv=".env"):
     digest_enabled: bool = False
     digest_interval_minutes: int = 1440
 
-    notify_console: bool = True
-    notify_webhook_url: settings.Secret | None = None
-    notify_slack_webhook_url: settings.Secret | None = None
     notify_email_host: str | None = None
     notify_email_port: int = 587
     notify_email_from: str | None = None
-    notify_email_to: str = ""
     notify_email_username: str | None = None
     notify_email_password: settings.Secret | None = None
     notify_email_use_tls: bool = True
@@ -112,12 +109,6 @@ class CveWatcherSettings(settings.AppSettings, prefix=PREFIX, dotenv=".env"):
         if self.public_url is None or not self.public_url.strip():
             return None
         return self.public_url.strip().rstrip("/")
-
-    @property
-    def notify_email_recipients(self) -> list[str]:
-        return [
-            addr.strip() for addr in self.notify_email_to.split(",") if addr.strip()
-        ]
 
     @property
     def admin_email_set(self) -> set[str]:

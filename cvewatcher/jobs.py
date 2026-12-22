@@ -25,7 +25,6 @@ from cvewatcher.config import get_settings
 from cvewatcher.services import audit, digest, scanning
 from cvewatcher.services.alerts import deliver_alerts, extract_alerts
 from cvewatcher.services.monitoring import CVEMonitoringService
-from cvewatcher.services.notifications import build_notifiers_from_env
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +55,7 @@ async def run_monitoring_cycle() -> list[dict]:
         results = await CVEMonitoringService().monitor_all_assets()
         found = extract_alerts(results)
         logger.info("Monitoring cycle complete: %d alert(s)", len(found))
-        await deliver_alerts(found, build_notifiers_from_env())
+        await deliver_alerts(found)
         return found
     except Exception as e:
         logger.error("Monitoring cycle failed: %s", e)

@@ -13,9 +13,11 @@ from cvewatcher.api import teams as team_routes
 from cvewatcher.apps.accounts.models import Invitation, Membership, Team, User
 from cvewatcher.apps.audit.models import AuditEvent
 from cvewatcher.apps.inventory.models import Asset
+from cvewatcher.security import hash_password
 from cvewatcher.services import alerts, audit, digest
 from cvewatcher.services import teams as service
 from cvewatcher.services.permissions import Permission, Role
+from cvewatcher.services.teams import create_user
 
 _CVE = "CVE-2095-0001"
 
@@ -255,8 +257,6 @@ async def test_only_owners_touch_owners(client):
 
 
 async def test_a_team_always_has_an_owner(client):
-    # The first account of all is an instance admin: not the ones tested.
-    await _sign_in(client, "first")
     team_id, tokens = await _team_with_everyone(client)
     members = f"/teams/{team_id}/members"
     owner = await _user_id("owner@example.com")
@@ -385,7 +385,7 @@ async def test_alerts_and_the_digest_reach_every_member(client, monkeypatch):
         return {}
 
     monkeypatch.setattr(alerts, "personal_notifiers", channels)
-    await alerts.deliver_alerts(alerts.extract_alerts({"asset_results": [result]}), [])
+    await alerts.deliver_alerts(alerts.extract_alerts({"asset_results": [result]}))
     everyone = {f"{who}@example.com" for who in ("owner", "admin", "editor", "viewer")}
     assert set(told) == everyone and len(told) == 4
 
@@ -425,8 +425,7 @@ async def test_the_teams_own_channels_get_its_alerts_only(client, monkeypatch):
             {**alert, "cve_id": _CVE, "team_id": str(team_id)},
             {**alert, "cve_id": "CVE-LOW", "severity": "LOW", "team_id": str(team_id)},
             {**alert, "cve_id": "CVE-ELSEWHERE", "team_id": str(uuid4())},
-        ],
-        [],
+        ]
     )
     assert sent == [(hook, [_CVE])]
     (event,) = await AuditEvent.filter(action="team.notifications_changed")
@@ -553,9 +552,11 @@ async def test_an_invitation_expires_is_replaced_and_revoked(client):
 async def test_an_emailed_invitation_signs_up_even_when_registration_is_closed(
     make_app,
 ):
-    async with make_app(email=True, registration_enabled=False) as app:
+    async with make_app(
+        email=True, registration_enabled=False, admin_emails="boss@example.com"
+    ) as app:
         client = app.client
-        # The first account is always allowed.
+        # Named by the settings: the one who can sign up on a closed instance.
         await client.post(
             "/auth/register",
             json={
@@ -603,6 +604,11 @@ async def test_an_emailed_invitation_signs_up_even_when_registration_is_closed(
 async def test_a_link_handed_over_does_not_open_a_closed_registration(make_app):
     """Whoever invites holds it, and could sign up as somebody else."""
     async with make_app(registration_enabled=False) as app:
+        await create_user(
+            username="boss",
+            email="boss@example.com",
+            password_hash=await hash_password(PASSWORD),
+        )
         _, owner = await _sign_in(app.client, "boss")
         team_id = await _new_team(app.client, owner)
         created = await _invite(app.client, owner, team_id, "victim@example.com")

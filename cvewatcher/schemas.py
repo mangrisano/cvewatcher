@@ -203,6 +203,8 @@ class OidcProviderInfo(Schema):
 
 class RegistrationStatus(Schema):
     open: bool
+    # Someone the server's settings name can still sign up, even if not ``open``.
+    admin_sign_up: bool
     password_reset: bool
     # One entry per single sign-on provider, in button order.
     oidc: list[OidcProviderInfo]
@@ -217,28 +219,32 @@ class UserProfile(Schema):
     sso: bool
     # Of the instance, not of a team.
     admin: bool
+    # The server's settings name this address: a code emailed there confirms it.
+    may_become_admin: bool
 
 
 class LastTeam(fastapi.Schema):
     team_id: UUID
 
 
-class AccountInfo(Schema):
+class AdminInfo(Schema):
     id: UUID
     username: str
     email: str
-    created_at: datetime | None
-    admin: bool
-    # By ADMIN_EMAILS: the dashboard cannot take it away.
-    admin_set_by_server: bool
 
 
-class AccountList(Schema):
-    users: list[AccountInfo]
+class AdminList(Schema):
+    admins: list[AdminInfo]
 
 
-class AdminUpdate(fastapi.Schema):
-    admin: bool
+class AdminConfirmation(fastapi.Schema):
+    # The one emailed to the caller, and the caller's password if they have one.
+    code: Annotated[str, Field(min_length=1, max_length=20)]
+    password: Password | None = None
+
+
+class AdminGrant(AdminConfirmation):
+    email: Annotated[str, Field(max_length=100)]
 
 
 class TeamCreate(fastapi.Schema):

@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Nobody becomes an instance admin by signing up.** The first account, and
+  whoever signed up with an address in `ADMIN_EMAILS`, became one without proving
+  anything. Now the account named there confirms with its password and a one-time
+  code emailed to it; so does an admin who adds or removes another. Every change is
+  emailed to every admin.
+  **Upgrading**: admins chosen in the dashboard stay. Those only in `ADMIN_EMAILS`
+  choose _Become instance admin_ in the user menu.
+- **The log no longer has users' data.** By default every alert was written there
+  with the address, software and vulnerabilities of its owner. Log lines now have
+  internal ids only, and the Compose file limits their size.
+- **Instance admins no longer see who uses CVE Watcher**: neither the accounts, nor
+  others' events in `GET /audit`.
+- **Single sign-on could open an account to who had signed up with someone else's
+  address.** With registration open, email and single sign-on set up, a sign-up
+  never confirmed kept its password once the real owner signed in through the
+  provider, and that password then worked. It is now removed, as are the
+  account's sessions and API tokens; the owner sets a new one with _Forgot
+  password?_.
+- Tests now ask for another team's data by its id on every route, new ones
+  included, as another team, an API token and an instance admin.
+
+### Changed
+
+- A closed instance no longer lets the first account sign up: set
+  `REGISTRATION_ENABLED=true`, or `ADMIN_EMAILS` with SMTP.
+- `/admin/users` is replaced by `GET` and `POST /admin/admins` and
+  `POST /admin/admins/{user_id}/remove`.
+
+### Removed
+
+- The channels that received every team's alerts: `NOTIFY_CONSOLE`,
+  `NOTIFY_WEBHOOK_URL`, `NOTIFY_SLACK_WEBHOOK_URL`, `NOTIFY_EMAIL_TO`, and the
+  addresses in `ADMIN_EMAILS`. Each team has its own.
+
 ### Fixed
 
 - **The dashboard updates by itself when a new asset's scan ends.** The overview,

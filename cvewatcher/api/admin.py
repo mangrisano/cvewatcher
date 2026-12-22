@@ -1,57 +1,148 @@
-"""Who has an account on this instance, and who administers it."""
+"""The instance's admins. They see each other, and nobody else's account."""
 
 from uuid import UUID
 
-from hinoki import Caller, RouteGroup
+from hinoki import Caller, RouteGroup, db, http
 
-from cvewatcher.api.common import http_error
+from cvewatcher.api.common import client_ip, http_error, too_many
+from cvewatcher.api.confirm import confirm_password
+from cvewatcher.apps.accounts import emails
 from cvewatcher.apps.accounts.models import User
-from cvewatcher.schemas import AccountInfo, AccountList, AdminUpdate
-from cvewatcher.security import admin
+from cvewatcher.schemas import (
+    AdminConfirmation,
+    AdminGrant,
+    AdminInfo,
+    AdminList,
+    Message,
+)
+from cvewatcher.security import admin, signed_in
 from cvewatcher.services import admins, audit
+from cvewatcher.services.notifications import email_available
+from cvewatcher.utils.ratelimit import InMemoryRateLimiter
 
 instance = RouteGroup(tags=("Administration",), access=admin)
+claim = RouteGroup(tags=("Administration",), access=signed_in)
+
+code_rate_limiter = InMemoryRateLimiter(max_attempts=5, window_seconds=3600)
+
+_ATTEMPTS_COUNT = db.NoTransaction(
+    "a wrong code must stay counted; the change has its own transaction"
+)
 
 
-def _view(account: User) -> AccountInfo:
-    return AccountInfo(
-        id=account.id,
-        username=account.username,
-        email=account.email,
-        created_at=account.created_at,
-        admin=admins.is_admin(account),
-        admin_set_by_server=admins.set_by_server(account),
+async def _admins() -> AdminList:
+    found = await User.filter(is_admin=True, email_verified=True).order_by("email")
+    return AdminList(
+        admins=[AdminInfo(id=u.id, username=u.username, email=u.email) for u in found]
     )
 
 
-@instance.get("/admin/users")
-async def list_accounts(caller: Caller[User]) -> AccountList:
-    """Every account, by email. Their teams and data are not shown."""
-    return AccountList(users=[_view(u) for u in await User.all().order_by("email")])
+async def _check_password(account: User, body: AdminConfirmation) -> None:
+    """Accounts that only use single sign-on have none: the code is enough."""
+    if account.password_hash is not None:
+        await confirm_password(account, body.password or "")
 
 
-@instance.patch("/admin/users/{user_id}", atomic=True)
-async def change_admin(
-    user_id: UUID, body: AdminUpdate, caller: Caller[User]
-) -> AccountInfo:
-    """Make an account an instance admin, or not. One must always be left."""
-    current = await admins.locked()
-    # Read again: the caller may have lost the role before the lock was taken.
-    if caller.user.id not in {user.id for user in current}:
-        raise http_error(403, "You are no longer an instance admin")
-    account = await User.aget_or_none(id=user_id)
-    if account is None:
-        raise http_error(404, "Account not found")
-    if admins.set_by_server(account):
-        raise http_error(409, "This admin is set by ADMIN_EMAILS on the server")
-    if body.admin != account.is_admin:
-        if not body.admin and len(current) == 1:
-            raise http_error(409, "The instance needs at least one admin")
-        account.is_admin = body.admin
-        await account.asave()
-        await audit.record(
-            audit.Action.ADMIN_GRANTED if body.admin else audit.Action.ADMIN_REVOKED,
-            caller.user.email,
-            details={"email": account.email},
+async def _check_code(account: User, body: AdminConfirmation) -> None:
+    if not await admins.spend_code(account, body.code):
+        raise http_error(400, "Wrong or expired code: ask for a new one")
+
+
+async def _change(account: User, *, admin: bool, by: User, ip: str) -> None:
+    """In the caller's transaction."""
+    told = {a.email for a in await admins.locked()} | {account.email}
+    await User.filter(id=account.id).aupdate({"is_admin": admin})
+    await audit.record(
+        audit.Action.ADMIN_GRANTED if admin else audit.Action.ADMIN_REVOKED,
+        by.email,
+        ip=ip,
+        details={"email": account.email},
+    )
+    for email in sorted(told):
+        await emails.send_admin_changed_notice(
+            email, account.email, admin=admin, by=by.email
         )
-    return _view(account)
+
+
+async def _still_admin(caller: User) -> list[User]:
+    # Read again: the caller may have lost the role before the lock was taken.
+    current = await admins.locked()
+    if caller.id not in {user.id for user in current}:
+        raise http_error(403, "You are no longer an instance admin")
+    return current
+
+
+@claim.post("/user/admin/code", atomic=db.NoTransaction("sends in its own"))
+async def send_code(caller: Caller[User]) -> Message:
+    """Email the caller the one-time code that confirms a change of admins."""
+    account = caller.user
+    if not (admins.is_admin(account) or admins.may_become_admin(account)):
+        raise http_error(403, "This account cannot administer the instance")
+    if not email_available():
+        raise http_error(503, "Email is not set up on this server: no code can be sent")
+    key = str(account.id)
+    if retry_after := code_rate_limiter.retry_after(key):
+        raise too_many("Too many codes asked for. Try again later.", retry_after)
+    code_rate_limiter.record_failure(key)
+    await admins.send_code(account)
+    return Message(message=f"Code sent to {account.email}")
+
+
+@claim.post("/user/admin", atomic=_ATTEMPTS_COUNT)
+async def become_admin(
+    request: http.Request, body: AdminConfirmation, caller: Caller[User]
+) -> Message:
+    """Become an instance admin, if the server's settings name your address."""
+    account = caller.user
+    if not admins.may_become_admin(account):
+        raise http_error(403, "This account cannot administer the instance")
+    await _check_password(account, body)
+    await _check_code(account, body)
+    async with db.atomic():
+        await _change(account, admin=True, by=account, ip=client_ip(request))
+    return Message(message="You are now an instance admin")
+
+
+@instance.get("/admin/admins")
+async def list_admins(caller: Caller[User]) -> AdminList:
+    """The instance admins, by email. No other account is shown."""
+    return await _admins()
+
+
+@instance.post("/admin/admins", atomic=_ATTEMPTS_COUNT)
+async def add_admin(
+    request: http.Request, body: AdminGrant, caller: Caller[User]
+) -> AdminList:
+    """Make an existing account an instance admin; every admin is told by email."""
+    await _check_password(caller.user, body)
+    # Before the code, which a mistyped address must not use up.
+    account = await User.aget_or_none(email=body.email.strip().lower())
+    if account is None or not account.email_verified:
+        raise http_error(404, "No account with this address, or not confirmed yet")
+    await _check_code(caller.user, body)
+    async with db.atomic():
+        current = await _still_admin(caller.user)
+        if account.id not in {user.id for user in current}:
+            await _change(account, admin=True, by=caller.user, ip=client_ip(request))
+    return await _admins()
+
+
+@instance.post("/admin/admins/{user_id}/remove", atomic=_ATTEMPTS_COUNT)
+async def remove_admin(
+    request: http.Request,
+    user_id: UUID,
+    body: AdminConfirmation,
+    caller: Caller[User],
+) -> AdminList:
+    """Take the role away; every admin is told by email. One must always be left."""
+    await _check_password(caller.user, body)
+    await _check_code(caller.user, body)
+    async with db.atomic():
+        current = await _still_admin(caller.user)
+        account = next((user for user in current if user.id == user_id), None)
+        if account is None:
+            raise http_error(404, "Instance admin not found")
+        if len(current) == 1:
+            raise http_error(409, "The instance needs at least one admin")
+        await _change(account, admin=False, by=caller.user, ip=client_ip(request))
+    return await _admins()

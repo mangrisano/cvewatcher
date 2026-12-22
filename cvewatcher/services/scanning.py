@@ -8,7 +8,6 @@ from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.config import get_settings
 from cvewatcher.services.alerts import deliver_alerts, extract_alerts
 from cvewatcher.services.monitoring import CVEMonitoringService
-from cvewatcher.services.notifications import build_notifiers_from_env
 
 logger = logging.getLogger(__name__)
 
@@ -19,9 +18,7 @@ async def scan_and_alert(
     """Scan the assets and alert on what changed."""
     results = await service.monitor_assets(assets)
     # A scan records new findings as seen: alert now or the next cycle never will.
-    await deliver_alerts(
-        extract_alerts({"asset_results": results}), build_notifiers_from_env()
-    )
+    await deliver_alerts(extract_alerts({"asset_results": results}))
     return results
 
 

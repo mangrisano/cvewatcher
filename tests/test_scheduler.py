@@ -70,20 +70,16 @@ async def test_run_monitoring_cycle_delivers_alerts(monkeypatch):
 
     delivered = {}
 
-    async def fake_deliver(alerts, notifiers):
+    async def fake_deliver(alerts):
         delivered["alerts"] = alerts
-        delivered["notifiers"] = notifiers
 
-    admin = object()
     monkeypatch.setattr(jobs, "CVEMonitoringService", FakeService)
     monkeypatch.setattr(jobs, "deliver_alerts", fake_deliver)
-    # 2.x took the admin notifiers as an argument; they now come from settings.
-    monkeypatch.setattr(jobs, "build_notifiers_from_env", lambda: [admin])
 
     alerts = await run_monitoring_cycle()
 
     assert len(alerts) == 2
-    assert delivered == {"alerts": alerts, "notifiers": [admin]}
+    assert delivered == {"alerts": alerts}
 
 
 async def test_run_monitoring_cycle_handles_service_error(monkeypatch):
@@ -92,7 +88,6 @@ async def test_run_monitoring_cycle_handles_service_error(monkeypatch):
             raise RuntimeError("nvd down")
 
     monkeypatch.setattr(jobs, "CVEMonitoringService", FakeService)
-    monkeypatch.setattr(jobs, "build_notifiers_from_env", lambda: [])
 
     # 2.x also checked its DB session was closed; there is no session any more.
     assert await run_monitoring_cycle() == []

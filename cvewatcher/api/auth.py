@@ -54,18 +54,25 @@ auth = RouteGroup(tags=("auth",))
 _SIGN_IN = Public("signing in, signing up and account recovery precede a session")
 
 
-async def _registration_open() -> bool:
-    # The first account can always be created (bootstrap); afterwards
-    # registration must be explicitly enabled via REGISTRATION_ENABLED.
-    if not await User.all().aexists():
-        return True
-    return get_settings().registration_enabled
+def _admin_sign_up(email: str) -> bool:
+    """An address named by the settings may sign up even with registration closed.
+
+    Only where the sign-up is confirmed by email. It gives no rights by itself.
+    """
+    return email in get_settings().admin_email_set and emails.email_links_available()
+
+
+async def _admin_sign_up_waiting() -> bool:
+    """Whether an address named by the settings has no account yet."""
+    named = [e for e in get_settings().admin_email_set if _admin_sign_up(e)]
+    return bool(named) and await User.filter(email__in=named).acount() < len(named)
 
 
 @auth.get("/auth/registration-status", access=_SIGN_IN)
 async def registration_status() -> RegistrationStatus:
     return RegistrationStatus(
-        open=await _registration_open(),
+        open=get_settings().registration_enabled,
+        admin_sign_up=await _admin_sign_up_waiting(),
         password_reset=emails.email_links_available(),
         # One entry per single sign-on provider, in button order.
         oidc=[
@@ -105,7 +112,7 @@ async def preview_invitation(body: InvitationAccept) -> InvitationPreview:
         team_name=team.name,
         email=row.email,
         role=Role(row.role),
-        can_sign_up=row.emailed or await _registration_open(),
+        can_sign_up=row.emailed or get_settings().registration_enabled,
         has_account=known,
     )
 
@@ -123,7 +130,8 @@ async def register_user(
     # An emailed link proves the address is theirs, so it opens the door and
     # needs no confirmation. One handed over by the inviter proves nothing.
     invited = invitation is not None and invitation.emailed
-    if not invited and not await _registration_open():
+    allowed = invited or get_settings().registration_enabled
+    if not allowed and not _admin_sign_up(email):
         raise http_error(403, "Registration is disabled")
 
     ip = client_ip(request)

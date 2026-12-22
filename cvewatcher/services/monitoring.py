@@ -97,7 +97,7 @@ class CVEMonitoringService:
             return monitoring_results
 
         except Exception as e:
-            logger.error(f"Error in monitor_all_assets: {e}")
+            logger.error("Error in monitor_all_assets: %s", type(e).__name__)
             return {"error": str(e), "timestamp": datetime.now(UTC)}
 
     async def monitor_asset(self, asset: Asset) -> dict[str, Any]:
@@ -126,7 +126,9 @@ class CVEMonitoringService:
         return list(await asyncio.gather(*map(scan, assets, views)))
 
     def _scan_error(self, view: AssetResponse, error: Any) -> dict[str, Any]:
-        logger.error(f"Error monitoring asset {view.name}: {error}")
+        # Not its name, nor the message, which may have it: the log is not the team's.
+        kind = error if isinstance(error, str) else type(error).__name__
+        logger.error("Error monitoring asset %s: %s", view.id, kind)
         return {
             "asset_id": view.id,
             "asset_name": view.name,
@@ -150,11 +152,11 @@ class CVEMonitoringService:
             stored = True
         except Exception as e:
             # E.g. the asset was deleted while its scan ran (foreign key).
-            logger.error("Error storing the scan of %s: %s", view.name, e)
+            logger.error("Error storing the scan of asset %s: %s", view.id, e)
             stored = False
         if not stored:
             if not await Asset.filter(id=view.id).aexists():
-                logger.info("Asset %s was deleted during its scan", view.name)
+                logger.info("Asset %s was deleted during its scan", view.id)
                 return {
                     "asset_id": view.id,
                     "asset_name": view.name,

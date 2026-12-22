@@ -189,8 +189,7 @@ class Viewer:
 
 @dataclass(frozen=True)
 class AuditFilters:
-    # None: every account's and every team's events (admins).
-    visible_to: Viewer | None = None
+    visible_to: Viewer
     user_email: str | None = None
     team_id: UUID | None = None
     action: str | None = None
@@ -205,11 +204,10 @@ async def query_events(
     filters: AuditFilters, *, limit: int, offset: int = 0
 ) -> tuple[int, list[AuditEvent]]:
     """How many events match, and one page of them, newest first."""
-    matching: QuerySet[AuditEvent] = AuditEvent.all()
-    if (viewer := filters.visible_to) is not None:
-        matching = matching.filter(
-            Q(team_id=viewer.team_id) | Q(team_id__isnull=True, user_email=viewer.email)
-        )
+    viewer = filters.visible_to
+    matching: QuerySet[AuditEvent] = AuditEvent.filter(
+        Q(team_id=viewer.team_id) | Q(team_id__isnull=True, user_email=viewer.email)
+    )
     if filters.user_email is not None:
         matching = matching.filter(user_email=filters.user_email)
     if filters.team_id is not None:

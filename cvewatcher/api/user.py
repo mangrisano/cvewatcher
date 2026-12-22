@@ -3,7 +3,8 @@
 from hinoki import Caller, RouteGroup, db, http
 
 from cvewatcher.api import alertsettings
-from cvewatcher.api.common import client_ip, http_error, too_many
+from cvewatcher.api.common import client_ip, http_error
+from cvewatcher.api.confirm import confirm_password
 from cvewatcher.apps.accounts import emails
 from cvewatcher.apps.accounts.models import (
     Invitation,
@@ -27,17 +28,12 @@ from cvewatcher.security import (
     hash_password,
     issue_tokens,
     signed_in,
-    verify_password,
 )
 from cvewatcher.services import admins, audit, teams
 from cvewatcher.services.alerts import AlertPreferences, personal_notifiers
 from cvewatcher.services.notifications import email_available
-from cvewatcher.utils.ratelimit import InMemoryRateLimiter
 
 user = RouteGroup(tags=("user",), access=signed_in)
-
-# A stolen session must not be able to brute-force the current password.
-_password_rate_limiter = InMemoryRateLimiter(max_attempts=5, window_seconds=900)
 
 
 async def _preferences_row(account: User) -> NotificationPreference | None:
@@ -55,6 +51,7 @@ async def get_user_profile(caller: Caller[User]) -> UserProfile:
         has_password=account.password_hash is not None,
         sso=await UserIdentity.filter(user_id=account.id).aexists(),
         admin=admins.is_admin(account),
+        may_become_admin=admins.may_become_admin(account),
     )
 
 
@@ -66,25 +63,12 @@ async def remember_team(body: LastTeam, caller: Caller[User]) -> None:
     await User.filter(id=caller.user.id).aupdate({"last_team_id": body.team_id})
 
 
-async def _confirm_password(account: User, password: str) -> None:
-    """400 unless ``password`` is the user's; failures are rate-limited."""
-    key = account.email.lower()
-    retry_after = _password_rate_limiter.retry_after(key)
-    if retry_after:
-        raise too_many("Too many failed attempts. Try again later.", retry_after)
-    # 400, not 401: the session is fine, and 401 would sign the client out.
-    if not await verify_password(password, account.password_hash):
-        _password_rate_limiter.record_failure(key)
-        raise http_error(400, "Current password is incorrect")
-    _password_rate_limiter.reset(key)
-
-
 @user.post("/user/password", atomic=True)
 async def change_password(
     request: http.Request, body: PasswordChangeRequest, caller: Caller[User]
 ) -> PasswordChanged:
     account = caller.user
-    await _confirm_password(account, body.current_password)
+    await confirm_password(account, body.current_password)
     if body.new_password == body.current_password:
         raise http_error(400, "The new password must differ from the current one")
 
@@ -107,7 +91,7 @@ async def delete_account(body: DeleteAccountRequest, caller: Caller[User]) -> Me
     account = caller.user
     email = account.email
     if account.password_hash is not None:
-        await _confirm_password(account, body.password or "")
+        await confirm_password(account, body.password or "")
     elif (body.confirm_email or "").strip().lower() != email.lower():
         raise http_error(400, "Type your email address to confirm")
 

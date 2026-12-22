@@ -4,7 +4,7 @@ from pathlib import Path
 
 from hinoki import Includable, http
 
-from cvewatcher.api.admin import instance
+from cvewatcher.api.admin import claim, instance
 from cvewatcher.api.assets import assets
 from cvewatcher.api.audit import audit_log
 from cvewatcher.api.auth import auth
@@ -34,6 +34,7 @@ groups = [
     cves,
     findings,
     audit_log,
+    claim,
     instance,
 ]
 

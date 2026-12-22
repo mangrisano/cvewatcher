@@ -32,7 +32,6 @@ def test_defaults():
     assert settings.monitor_enabled is False
     assert settings.enrich_enabled is True
     assert settings.nvd_max_concurrency is None
-    assert settings.notify_email_recipients == []
 
 
 @pytest.mark.parametrize("raw", ["1", "true", "YES", "on"])
@@ -64,13 +63,6 @@ def test_invalid_values_are_rejected(prefix, name, value):
     # hinoki.settings.SettingsError (a ValueError) replaces pydantic's ValidationError.
     with pytest.raises(ValueError):
         _load(**{f"{prefix}{name}": value})
-
-
-def test_email_recipients_are_split_and_trimmed(prefix):
-    settings = _load(
-        **{f"{prefix}NOTIFY_EMAIL_TO": " ops@example.com, ,sec@example.com "}
-    )
-    assert settings.notify_email_recipients == ["ops@example.com", "sec@example.com"]
 
 
 @pytest.mark.parametrize(

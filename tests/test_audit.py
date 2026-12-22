@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from hinoki import db
-from tests.helpers import new_asset
+from tests.helpers import make_admin, new_asset
 from tests.test_findings_store import _asset, _Enricher, _finding, _scan, _Source
 
 from cvewatcher.apps.audit.models import AuditEvent
@@ -199,25 +199,18 @@ async def test_a_large_scan_is_recorded_whole(database):
     assert await AuditEvent.all().acount() == 1201
 
 
-async def test_users_see_their_events_and_admins_everyones(make_app):
-    async with make_app(admin_emails="boss@example.com") as app:
-        client = app.client
-        # The first account of all is an instance admin, as is the one configured.
-        boss, boss_token = await _sign_in(client, "boss")
-        ann, ann_token = await _sign_in(client, "ann")
-        bob, bob_token = await _sign_in(client, "bob")
+async def test_nobody_sees_others_events_not_even_an_admin(client):
+    ann, ann_token = await _sign_in(client, "ann")
+    bob, _ = await _sign_in(client, "bob")
+    boss, boss_token = await _sign_in(client, "boss")
+    await make_admin(boss)
 
-        for query in ("", f"user={ann}"):
-            log = await _log(client, ann_token, query)
-            assert {e["user_email"] for e in log["events"]} == {ann}
-        denied = await client.get("/audit", query=f"user={bob}", token=ann_token)
-        assert denied.status == 403
-        assert (await client.get("/audit")).status == 401
-
-        everyone = await _log(client, boss_token)
-        assert {e["user_email"] for e in everyone["events"]} == {ann, bob, boss}
-        only_bob = await _log(client, boss_token, f"user={bob}")
-        assert {e["user_email"] for e in only_bob["events"]} == {bob}
+    for own, token in ((ann, ann_token), (boss, boss_token)):
+        for query in ("", f"user={own}"):
+            log = await _log(client, token, query)
+            assert {e["user_email"] for e in log["events"]} == {own}
+        assert (await _log(client, token, f"user={bob}"))["total"] == 0
+    assert (await client.get("/audit")).status == 401
 
 
 async def test_the_log_is_filtered_by_category(client):
@@ -285,8 +278,8 @@ async def test_the_log_is_filtered_by_time_and_paged(client):
 
 
 async def test_deleting_an_account_deletes_its_events_only(client):
-    stays, _ = await _sign_in(client, "stayer")
     gone, token = await _sign_in(client, "leaver")
+    stays, _ = await _sign_in(client, "stayer")
     await client.post("/user/delete", json={"password": PASSWORD}, token=token)
     assert {e.user_email for e in await _stored()} == {stays}
 

@@ -1,6 +1,6 @@
 """Changing the password from the app, and signing out the other sessions."""
 
-from cvewatcher.api import user as user_routes
+from cvewatcher.api.confirm import password_rate_limiter
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.security import user_tokens
 
@@ -67,17 +67,17 @@ async def test_changing_the_password_signs_out_the_other_sessions(client):
 
 
 async def test_a_wrong_current_password_is_rejected_without_signing_out(client):
-    user_routes._password_rate_limiter.reset("pwtwo@example.com")
+    password_rate_limiter.reset("pwtwo@example.com")
     session = await _register_and_login(client, "pwtwo")
     response = await _change(client, session["access_token"], current="Wrong12345")
     # 400, not 401: the client must not treat it as an expired session.
     assert response.status == 400
     assert (await client.get("/user", token=session["access_token"])).status == 200
-    user_routes._password_rate_limiter.reset("pwtwo@example.com")
+    password_rate_limiter.reset("pwtwo@example.com")
 
 
 async def test_guessing_the_current_password_is_rate_limited(client):
-    user_routes._password_rate_limiter.reset("pwthree@example.com")
+    password_rate_limiter.reset("pwthree@example.com")
     session = await _register_and_login(client, "pwthree")
     for _ in range(5):
         wrong = await _change(client, session["access_token"], current="Wrong12345")
@@ -85,7 +85,7 @@ async def test_guessing_the_current_password_is_rate_limited(client):
     response = await _change(client, session["access_token"])
     assert response.status == 429
     assert "retry-after" in response.headers
-    user_routes._password_rate_limiter.reset("pwthree@example.com")
+    password_rate_limiter.reset("pwthree@example.com")
 
 
 async def test_the_new_password_must_follow_the_rules_and_differ(client):

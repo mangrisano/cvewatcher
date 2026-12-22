@@ -2,7 +2,7 @@
 
 from tests.helpers import new_asset
 
-from cvewatcher.api import user as user_routes
+from cvewatcher.api.confirm import password_rate_limiter
 from cvewatcher.apps.accounts.models import NotificationPreference, User
 from cvewatcher.apps.inventory.models import Asset, AssetCve, Cve
 
@@ -32,8 +32,6 @@ async def _delete(client, token, password=PASSWORD):
 async def test_deleting_the_account_removes_its_data_and_sessions(make_app):
     async with make_app() as a:
         client = a.client
-        # The first account of all is an instance admin: not the one tested.
-        await _register_and_login(client, "first")
         email, token = await _register_and_login(client, "delme")
         other_email, other_token = await _register_and_login(client, "keepme")
         cve_id = "CVE-DEL-0001"
@@ -65,12 +63,12 @@ async def test_deleting_the_account_removes_its_data_and_sessions(make_app):
 
 
 async def test_the_password_is_required_to_delete(make_app):
-    user_routes._password_rate_limiter.reset("delwrong@example.com")
+    password_rate_limiter.reset("delwrong@example.com")
     async with make_app() as a:
         _, token = await _register_and_login(a.client, "delwrong")
         assert (await _delete(a.client, token, password="Wrong12345")).status == 400
         assert (await a.client.get("/user", token=token)).status == 200
-    user_routes._password_rate_limiter.reset("delwrong@example.com")
+    password_rate_limiter.reset("delwrong@example.com")
 
 
 async def test_the_owner_is_told_by_email(make_app):

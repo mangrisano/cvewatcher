@@ -9,7 +9,6 @@ from cvewatcher.apps.accounts.models import NotificationPreference, User
 from cvewatcher.services import alerts, notifications
 from cvewatcher.services.alerts import AlertPreferences, deliver_alerts, observe, wants
 from cvewatcher.services.monitoring import CVEMonitoringService
-from cvewatcher.services.notifications import EmailNotifier
 from cvewatcher.services.sources import SourceResult
 from cvewatcher.services.teams import create_user
 
@@ -183,24 +182,19 @@ async def test_deliver_alerts_sends_each_owner_only_their_filtered_alerts(
         return personal[email]
 
     monkeypatch.setattr(alerts, "personal_notifiers", fake_personal)
-    admin = _Recorder()
-    admin_email = EmailNotifier(recipients=["Deliver-Bob@example.com"])
-    monkeypatch.setattr(admin_email, "notify", _Recorder().notify)
 
     found = [
         _alert(cve_id="CVE-A1", severity="LOW", team_id=str(anna.id)),
         _alert(cve_id="CVE-A2", severity="CRITICAL", team_id=str(anna.id)),
         _alert(cve_id="CVE-B1", severity="LOW", team_id=str(bob.id)),
     ]
-    await deliver_alerts(found, [admin, admin_email])
+    await deliver_alerts(found)
 
-    assert [a["cve_id"] for a in admin.received] == ["CVE-A1", "CVE-A2", "CVE-B1"]
     anna_channels = personal[anna.email]
     assert [a["cve_id"] for a in anna_channels["email"].received] == ["CVE-A2"]
     assert [a["cve_id"] for a in anna_channels["slack"].received] == ["CVE-A2"]
-    # Bob already gets the admin email feed, so no personal email copy.
     bob_channels = personal[bob.email]
-    assert "email" not in bob_channels
+    assert [a["cve_id"] for a in bob_channels["email"].received] == ["CVE-B1"]
     assert [a["cve_id"] for a in bob_channels["slack"].received] == ["CVE-B1"]
 
 

@@ -213,7 +213,12 @@ async def finding_history(
     if link is None:
         raise http_error(404, "Finding not found")
     _, events = await audit.query_events(
-        audit.AuditFilters(team_id=asset.team_id, asset_id=asset.id, cve_id=cve_id),
+        audit.AuditFilters(
+            visible_to=audit.Viewer(caller.user.email, asset.team_id),
+            team_id=asset.team_id,
+            asset_id=asset.id,
+            cve_id=cve_id,
+        ),
         limit=_HISTORY_LIMIT,
     )
     return FindingHistory(

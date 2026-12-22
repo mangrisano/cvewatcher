@@ -35,7 +35,7 @@ class User(Model):
     session_version: int = 0
     # False only while a sign-up waits for its emailed confirmation link.
     email_verified: bool = True
-    # Runs the instance; ADMIN_EMAILS adds others (services.admins).
+    # Runs the instance (services.admins).
     is_admin: bool = False
     # Where the dashboard opens. Not a foreign key: they may have left it since.
     last_team_id: UUID | None = None
@@ -121,6 +121,17 @@ class EmailVerificationToken(Model):
     token_hash: str = pk(max_length=64)
     user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE)
     expires_at: datetime
+
+
+@db.table("admin_codes")
+@db.indexed("user_id")
+class AdminCode(Model):
+    """The emailed code that confirms a change of admins; only a keyed hash is kept."""
+
+    code_hash: str = pk(max_length=64)
+    user_id: UUID = foreign_key(User, on_delete=OnDelete.CASCADE)
+    expires_at: datetime
+    attempts: int = 0
 
 
 @db.table("api_tokens")

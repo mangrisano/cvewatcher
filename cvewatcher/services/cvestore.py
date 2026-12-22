@@ -54,7 +54,7 @@ class CVEService:
         try:
             return await self.nist_client.search_cves_for_product(asset_name, version)
         except Exception as e:
-            logger.error(f"Error in CVE search for asset {asset_name}: {e}")
+            logger.error("Error in CVE search: %s", type(e).__name__)
             raise
 
     async def _store_cve(self, existing_cve: Cve | None, cve_data: CVEData) -> bool:

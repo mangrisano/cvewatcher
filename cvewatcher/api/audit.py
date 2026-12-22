@@ -1,4 +1,4 @@
-"""The audit log: your team's and your account's events; everyone's for an admin."""
+"""The audit log: your team's and your own account's events, whoever you are."""
 
 from datetime import date, datetime
 from typing import Annotated
@@ -20,7 +20,6 @@ from cvewatcher.schemas import (
 )
 from cvewatcher.security import can_read
 from cvewatcher.services import audit, changes
-from cvewatcher.services.permissions import Permission
 
 audit_log = RouteGroup(tags=("Audit",), access=can_read)
 
@@ -30,7 +29,7 @@ class AuditQuery(fastapi.Schema):
     offset: Annotated[int, Field(ge=0)] = 0
     user: (
         Annotated[
-            str, Field(max_length=100, description="Only this account (admins only)")
+            str, Field(max_length=100, description="Only this account's, among those")
         ]
         | None
     ) = None
@@ -67,18 +66,15 @@ async def get_audit_log(
 ) -> AuditLog:
     """Newest first: the team's events, and your own account's sign-ins and changes.
 
-    Instance admins see every account and every team.
+    Instance admins see no more than anyone else.
     """
     own = caller.user.email
     wanted = query.user.strip().lower() if query.user and query.user.strip() else None
-    is_admin = Permission.ADMIN.value in caller.permissions
-    if not is_admin and wanted not in (None, own):
-        raise http_error(403, "Only admins can read other accounts' events")
     total, events = await audit.query_events(
         audit.AuditFilters(
             user_email=wanted,
             team_id=team_of(caller) if query.team_only else None,
-            visible_to=None if is_admin else audit.Viewer(own, team_of(caller)),
+            visible_to=audit.Viewer(own, team_of(caller)),
             action=query.action.value if query.action else None,
             category=query.category,
             asset_id=query.asset_id,

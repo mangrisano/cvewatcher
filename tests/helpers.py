@@ -19,3 +19,7 @@ async def team_for(email: str) -> UUID:
 async def new_asset(*, user_email: str, **values: Any) -> Asset:
     team_id = await team_for(user_email)
     return await Asset.acreate(team_id=team_id, user_email=user_email, **values)
+
+
+async def make_admin(email: str) -> None:
+    assert await User.filter(email=email).aupdate({"is_admin": True})

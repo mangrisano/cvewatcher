@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=2">
-    <link rel="stylesheet" href="/static/css/app.css?v=44">
+    <link rel="stylesheet" href="/static/css/app.css?v=45">
 </head>
 
 <body>
@@ -221,6 +221,13 @@
                                 <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
                             </svg>
                             Notifications
+                        </button>
+                        <button type="button" class="menu-item hidden" id="claimAdminBtn">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" />
+                            </svg>
+                            Become instance admin
                         </button>
                         <button type="button" class="menu-item" id="tokensBtn">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
@@ -567,14 +574,19 @@
                 <!-- Administration: instance admins only -->
                 <section id="section-admin" class="section hidden">
                     <div id="adminError" class="alert alert--error load-error hidden">
-                        <span>Could not load the accounts.</span>
+                        <span>Could not load the instance admins.</span>
                         <button type="button" id="adminRetry" class="btn btn--sm">Try again</button>
                     </div>
                     <div class="card">
-                        <h2 class="card__title">Accounts</h2>
-                        <p class="card__hint">Instance admins choose the other admins, see every account's activity log
-                            through the API and import recent CVEs. They open only the teams they belong to.</p>
+                        <h2 class="card__title">Instance admins</h2>
+                        <p class="card__hint">They choose the other admins and import recent CVEs. They do not see who
+                            else uses CVE Watcher, nor open teams they do not belong to.</p>
                         <ul id="adminUsers" class="people"></ul>
+                        <form id="adminAdd" class="invite-form">
+                            <input id="adminAddEmail" type="email" maxlength="100" autocomplete="off"
+                                placeholder="Email of an existing account" aria-label="Email of an existing account" required>
+                            <button type="submit" class="btn btn--primary">Add admin</button>
+                        </form>
                     </div>
                 </section>
             </div>
@@ -804,6 +816,32 @@
             </div>
         </div>
 
+        <div id="adminModal" class="modal-overlay hidden">
+            <div class="modal">
+                <div class="modal__head">
+                    <span id="adminTitle" class="modal__title"></span>
+                    <button id="adminClose" class="modal__close" aria-label="Close">&times;</button>
+                </div>
+                <form id="adminForm" class="form">
+                    <p id="adminText" class="hint"></p>
+                    <label id="adminPasswordField">Your password
+                        <input id="adminPassword" type="password" autocomplete="current-password">
+                    </label>
+                    <label>Code from the email
+                        <input id="adminCode" type="text" inputmode="numeric" maxlength="20"
+                            autocomplete="one-time-code" required>
+                        <span id="adminCodeHint" class="hint"></span>
+                    </label>
+                    <a href="#" id="adminResend" class="forgot-link">Send a new code</a>
+                    <div id="adminMsg" class="hidden"></div>
+                    <div class="form__actions">
+                        <button type="button" id="adminCancel" class="btn">Cancel</button>
+                        <button type="submit" id="adminSubmit" class="btn btn--primary"></button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <!-- Finding detail: the whole record and its triage, beside the list -->
         <div id="panelBackdrop" class="panel-backdrop hidden"></div>
         <aside id="findingPanel" class="panel hidden" role="dialog" aria-modal="true"
@@ -883,7 +921,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=56"></script>
+    <script src="/static/js/app.js?v=58"></script>
 </body>
 
 </html>

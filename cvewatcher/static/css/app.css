@@ -302,7 +302,8 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.45; }
 .auth-toggle { text-align: center; margin: 0; font-size: var(--fs-sm); }
 .login-card a { color: var(--accent); text-decoration: none; }
 .login-card a:hover { text-decoration: underline; }
-.login-card .forgot-link { align-self: flex-end; font-size: var(--fs-xs); margin-top: calc(-1 * var(--space-1-5)); }
+.login-card .forgot-link,
+.modal .forgot-link { align-self: flex-end; font-size: var(--fs-xs); margin-top: calc(-1 * var(--space-1-5)); }
 .login-card .hint { font-size: var(--fs-xs); color: var(--text-muted); margin: 0; }
 .oidc-block { display: flex; flex-direction: column; gap: var(--space-2-5); }
 .auth-sep { text-align: center; font-size: var(--fs-xs); }
@@ -621,6 +622,7 @@ a.link-btn { text-decoration: none; }
 .person__actions { display: flex; align-items: center; gap: var(--space-2); }
 .invite-form { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
 .invite-form input { flex: 1 1 220px; min-width: 0; }
+.people + .invite-form { margin-top: var(--space-3); }
 #inviteMsg:not(.hidden) { margin-bottom: var(--space-3); }
 
 /* Recent sign-ins */

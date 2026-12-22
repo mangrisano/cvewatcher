@@ -71,6 +71,7 @@ curl -s "$BASE/assets/$ASSET/vulnerabilities" -H "Authorization: Bearer $TOKEN" 
 git clone https://github.com/mangrisano/cvewatcher.git
 cd cvewatcher
 cp .env.example .env
+# in .env: REGISTRATION_ENABLED=true lets you sign up (it is off by default)
 docker compose -f docker/docker-compose.yml up --build
 ```
 
@@ -118,8 +119,7 @@ rather than an empty list — an empty result only means NVD reported no matchin
 CVEs.
 
 The login card can toggle to a registration form, but **public sign-up is
-closed by default**: only the very first account (bootstrap) can always
-register — after that, new sign-ups require `REGISTRATION_ENABLED=true` (see
+closed by default**: set `REGISTRATION_ENABLED=true` to open it (see
 [Authentication & Access Control](#authentication--access-control)). When
 single sign-on is configured, the card also shows one _Sign in with …_ button
 per provider. The user menu offers _API tokens_, _Recent sign-ins_ (with failed attempts and password
@@ -135,7 +135,7 @@ user refreshes.
 
 | Variable                          | Default   | Description                                                                                              |
 | --------------------------------- | --------- | -------------------------------------------------------------------------------------------------------- |
-| `REGISTRATION_ENABLED`            | `false`   | Allow new sign-ups after the first (bootstrap) account is created                                        |
+| `REGISTRATION_ENABLED`            | `false`   | Allow anyone to sign up                                                                                  |
 | `REGISTER_MAX_ATTEMPTS`           | `5`       | Max `/auth/register` attempts per IP within the window                                                   |
 | `REGISTER_WINDOW_SECONDS`         | `3600`    | Rate-limit window (seconds) for registration attempts                                                    |
 | `LOGIN_MAX_ATTEMPTS`              | `5`       | Max failed `/auth/login` attempts per email+IP within the window                                         |
@@ -145,18 +145,34 @@ user refreshes.
 | `JWT_REFRESH_TOKEN_EXPIRE_DAYS`   | `7`       | Refresh token lifetime; expiry forces a real re-login                                                    |
 | `PUBLIC_URL`                      | _(unset)_ | Base URL users reach the app at (e.g. `https://cvewatcher.example.com`); enables password reset by email |
 
-The very first account created on a fresh install always succeeds — this
-bootstrap exception lets you start without pre-configuring anything, and that
-account administers the instance (see _Instance admins_ below). Once at least one user exists, further registration is gated by
-`REGISTRATION_ENABLED`. Check `GET /auth/registration-status` to see whether
-sign-up is currently open.
+Sign-ups are gated by `REGISTRATION_ENABLED`. With it off, an account needs an
+emailed invitation to a team, or an address in `ADMIN_EMAILS` (where email is set
+up). `GET /auth/registration-status` says what is open.
 
-**Instance admins** choose the other admins in the dashboard's _Administration_
-page, see every account's events in `GET /audit` and import recent CVEs. It is
-not a role in a team: they open only the teams they belong to. One is always
-left. The emails in `ADMIN_EMAILS` (comma-separated, in `.env`; recreate the
-containers to apply it) are admins too, whatever the dashboard says: use it to
-get back in. Those addresses, and only those, also receive every alert by email.
+**Whoever uses CVE Watcher** needs nothing from who runs the server: they sign up,
+create teams, invite people and set their own alerts, all in the browser.
+
+**Instance admins** are for who runs the server. They choose the other admins in
+the dashboard's _Administration_ page and import recent CVEs. They do not see who
+else has an account, others' events, or teams they do not belong to.
+
+To become the first one, with SMTP set up:
+
+1. put your address in `ADMIN_EMAILS` and restart;
+2. sign up, or sign in, with it: this alone gives no rights;
+3. choose _Become instance admin_ in the user menu, and enter your password and the
+   one-time code emailed to you.
+
+Adding or removing an admin asks for the same two things. A code works once, for 10
+minutes and 5 attempts, and is only in that email. Every change is emailed to every
+admin, and one is always left. If they are all locked out, put another address in
+`ADMIN_EMAILS`. Take an address out of it before removing that admin, or they can
+come back.
+
+**What the server's log has**: starts, scans and errors, with internal ids. Never
+passwords, codes, tokens, or users' addresses, software and vulnerabilities. The
+Compose file keeps 30 MB of it per service, and turns off the line per request
+that `hinoki dev` writes, which would show IP addresses and searches.
 
 **Forgot password**: when SMTP (`NOTIFY_EMAIL_HOST` …) and `PUBLIC_URL` are
 both set, the login card shows _Forgot password?_. The user gets an email with
@@ -299,9 +315,6 @@ environment variables (see `.env.example`):
 | `ENRICH_ENABLED`           | `true`    | Add CISA KEV flag + FIRST.org EPSS score        |
 | `DIGEST_ENABLED`           | `false`   | Email each user a periodic digest of findings   |
 | `DIGEST_INTERVAL_MINUTES`  | `1440`    | Minutes between digest emails                   |
-| `NOTIFY_CONSOLE`           | `true`    | Log alerts via the application logger           |
-| `NOTIFY_WEBHOOK_URL`       | _(unset)_ | POST every alert as JSON to this URL            |
-| `NOTIFY_SLACK_WEBHOOK_URL` | _(unset)_ | Post every alert to a Slack incoming webhook    |
 | `NOTIFY_EMAIL_HOST` …      | _(unset)_ | SMTP relay for all emails (see `.env.example`)  |
 
 When enabled, a scan runs at startup and then on the configured interval. An
@@ -316,10 +329,8 @@ Manual scans and `GET /cves/search` query NVD live, so each user gets
 `LIVE_LOOKUPS_PER_HOUR` of them (default 30); past that they answer **429**
 with `Retry-After`. Reading stored findings is never limited.
 
-Alerts go to two audiences:
+Alerts go only to the asset's team, never to who runs the server:
 
-- **Admins** receive every alert on the `NOTIFY_*` channels; the email feed goes
-  to `NOTIFY_EMAIL_TO` and to every address in `ADMIN_EMAILS`.
 - **Each member** of the asset's team receives its alerts, by email to their
   account address (always on when SMTP is configured) and optionally on their
   own Slack, Microsoft Teams or Discord webhook, or Telegram bot. In the
@@ -448,7 +459,7 @@ empty when none is known.
 
 ### Audit Log
 
-- `GET /audit` - Who did what and when, newest first: `limit` ≤ 200, `offset`, filtered by `action` or `category` (`account`, `settings`, `team`, `asset`, `finding`), `asset_id`, `cve_id`, `since`, `until` (times with an offset). You see the team's events and your own account's (`team_only=true` for the former alone); instance admins see every account's, or one with `user=<email>`
+- `GET /audit` - Who did what and when, newest first: `limit` ≤ 200, `offset`, filtered by `action` or `category` (`account`, `settings`, `team`, `asset`, `finding`), `asset_id`, `cve_id`, `since`, `until` (times with an offset). You see the team's events and your own account's (`team_only=true` for the former alone), instance admins included; `user=<email>` narrows them to one member
 
 - `GET /changes` - What changed in your assets and findings, by day, newest first: `days` ≤ 31 (default 7), `tz` (IANA time zone, default `UTC`), `kind` (`vulnerabilities`, `triage`, `assets`, `team`), `before` (a date; the answer's `older` is the next page's). Events are counted per asset; more than three lines of a kind in a day become one
 

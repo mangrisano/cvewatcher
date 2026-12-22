@@ -1,21 +1,38 @@
-"""Who runs the instance: accounts marked as such, plus those in ADMIN_EMAILS.
+"""Who runs the instance. It is not a role in a team, and opens none.
 
-It is not a role in a team: it opens no team its holder does not belong to.
+Nobody becomes an admin without a one-time code emailed to an admin, or to an
+address that the server's settings name (ADMIN_EMAILS). Being named there is not
+enough: whoever signs up first with the address would be one. The code is only
+in that email, never in the log.
 """
 
-from hinoki.orm import Q
+import hashlib
+import hmac
+import secrets
+from datetime import UTC, datetime, timedelta
 
-from cvewatcher.apps.accounts.models import User
+from hinoki import db
+from hinoki.orm import F
+
+from cvewatcher.apps.accounts import emails
+from cvewatcher.apps.accounts.models import AdminCode, User
 from cvewatcher.config import get_settings
+from cvewatcher.services.notifications import email_available
 
-
-def set_by_server(user: User) -> bool:
-    """In ADMIN_EMAILS: an admin whatever the dashboard says."""
-    return user.email.lower() in get_settings().admin_email_set
+CODE_TTL = timedelta(minutes=10)
+CODE_DIGITS = 8
+MAX_ATTEMPTS = 5
 
 
 def is_admin(user: User) -> bool:
-    return user.is_admin or set_by_server(user)
+    # An address nobody proved may be a typo, or somebody else's.
+    return user.is_admin and user.email_verified
+
+
+def may_become_admin(user: User) -> bool:
+    """Whether the settings name this account; it still has to prove it is theirs."""
+    named = user.email.lower() in get_settings().admin_email_set
+    return named and user.email_verified and email_available() and not is_admin(user)
 
 
 async def locked() -> list[User]:
@@ -24,6 +41,44 @@ async def locked() -> list[User]:
     Whatever takes the role away reads them through this, so two admins cannot
     each remove the other.
     """
-    configured = sorted(get_settings().admin_email_set)
-    admins = User.filter(Q(is_admin=True) | Q(email__in=configured))
-    return list(await admins.order_by("id").for_update())
+    found = User.filter(is_admin=True, email_verified=True)
+    return list(await found.order_by("id").for_update())
+
+
+def _hash(user: User, code: str) -> str:
+    # Keyed: eight digits could be found from a plain hash in a moment.
+    key = get_settings().jwt_secret_key.reveal().encode()
+    return hmac.new(key, f"admin:{user.id}:{code}".encode(), hashlib.sha256).hexdigest()
+
+
+async def send_code(user: User) -> None:
+    """Email the user a new code; the one before stops working."""
+    code = f"{secrets.randbelow(10**CODE_DIGITS):0{CODE_DIGITS}d}"
+    async with db.atomic():
+        await AdminCode.filter(user_id=user.id).adelete()
+        await AdminCode.acreate(
+            code_hash=_hash(user, code),
+            user_id=user.id,
+            expires_at=datetime.now(UTC) + CODE_TTL,
+        )
+        await emails.send_admin_code(
+            user.email, code, minutes=int(CODE_TTL.total_seconds() // 60)
+        )
+
+
+async def spend_code(user: User, code: str) -> bool:
+    """Whether it is the user's code. It works once, and dies after a few errors.
+
+    Outside a transaction: the attempt must count even if the request fails.
+    """
+    # Counted before looking, so attempts at the same time all count.
+    counted = await AdminCode.filter(
+        user_id=user.id,
+        expires_at__gt=datetime.now(UTC),
+        attempts__lt=MAX_ATTEMPTS,
+    ).aupdate({"attempts": F("attempts") + 1})
+    if not counted:
+        return False
+    code_hash = _hash(user, code.replace(" ", ""))
+    spent = await AdminCode.filter(user_id=user.id, code_hash=code_hash).adelete()
+    return bool(spent)

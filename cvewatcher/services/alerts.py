@@ -207,14 +207,10 @@ async def load_preferences(emails: list[str]) -> dict[str, AlertPreferences]:
     }
 
 
-async def deliver_alerts(
-    alerts: list[Finding], admin_notifiers: list[Notifier]
-) -> None:
-    """Send every alert to the admin channels and each team's to its members."""
+async def deliver_alerts(alerts: list[Finding]) -> None:
+    """Send each team's alerts to its own channels and members, and to no one else."""
     if not alerts:
         return
-    await dispatch(alerts, admin_notifiers)
-
     by_user: dict[str, list[Finding]] = defaultdict(list)
     team_ids = {UUID(alert["team_id"]) for alert in alerts if alert.get("team_id")}
     await _deliver_to_teams(alerts, team_ids)
@@ -225,22 +221,12 @@ async def deliver_alerts(
                 by_user[email].append(alert)
     preferences = await load_preferences(list(by_user))
     with_email = email_available()
-    # Whoever gets the admin email feed already has every alert by email.
-    admin_inbox = {
-        recipient.lower()
-        for notifier in admin_notifiers
-        if isinstance(notifier, EmailNotifier)
-        for recipient in notifier.recipients
-    }
-
     for email, user_alerts in by_user.items():
         prefs = preferences.get(email, AlertPreferences())
         selected = [alert for alert in user_alerts if wants(alert, prefs)]
         if not selected:
             continue
         notifiers = personal_notifiers(email, prefs, with_email)
-        if email.lower() in admin_inbox:
-            notifiers.pop("email", None)
         await dispatch(selected, list(notifiers.values()))
 
 

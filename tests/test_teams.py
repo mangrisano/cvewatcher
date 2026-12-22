@@ -29,8 +29,6 @@ async def test_the_team_decides_who_sees_an_asset_not_the_email(client):
 
 
 async def test_deleting_the_account_deletes_its_team_and_assets_only(client):
-    # The first account of all is an instance admin: not the ones tested.
-    await _sign_in(client, "first")
     ann, token = await _sign_in(client, "ann")
     bob, _ = await _sign_in(client, "bob")
     await new_asset(name="gone", user_email=ann)
@@ -38,4 +36,4 @@ async def test_deleting_the_account_deletes_its_team_and_assets_only(client):
     reply = await client.post("/user/delete", json={"password": PASSWORD}, token=token)
     assert reply.status == 200, reply.body
     assert [a.name for a in await Asset.all()] == ["kept"]
-    assert await Team.all().acount() == await Membership.all().acount() == 2
+    assert await Team.all().acount() == await Membership.all().acount() == 1

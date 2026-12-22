@@ -288,6 +288,7 @@
                 if (!res.ok) {
                     throw new Error(errorText(data, "Registration failed"));
                 }
+                await checkRegistration();
                 if (data.verification_required) {
                     setAuthMode("login");
                     $("loginEmail").value = email;
@@ -961,6 +962,7 @@
         if (!res || !res.ok) return;
         const profile = await res.json();
         isAdmin = profile.admin === true;
+        $("claimAdminBtn").classList.toggle("hidden", !profile.may_become_admin);
         renderAdmin();
         saveShell();
         hasPassword = profile.has_password !== false;
@@ -1129,46 +1131,94 @@
             $("inviteNew").classList.add("hidden");
             return loadTeam();
         }
-        return loadAccounts();
+        return loadAdmins();
     }
 
     // --- Administration ------------------------------------------------------
-    async function loadAccounts() {
-        const res = await apiFetch("/admin/users").catch(() => null);
+    async function loadAdmins() {
+        const res = await apiFetch("/admin/admins").catch(() => null);
         const data = res && res.ok ? await res.json().catch(() => null) : null;
         $("adminError").classList.toggle("hidden", Boolean(data));
         if (!data) return;
-        $("adminUsers").innerHTML = data.users
-            .map((u) => {
-                const badge = u.admin ? ' <span class="pill pill--eco">Instance admin</span>' : "";
-                const action = u.admin_set_by_server
-                    ? '<span class="muted">Set on the server (ADMIN_EMAILS)</span>'
-                    : `<button type="button" class="btn btn--sm" data-account="${esc(u.id)}" data-email="${esc(u.email)}" data-admin="${!u.admin}">${u.admin ? "Remove admin" : "Make admin"}</button>`;
-                return personRow(
-                    `<strong>${esc(u.username)}</strong>${isMe(u.email) ? ' <span class="muted">(you)</span>' : ""}${badge}`,
-                    `${esc(u.email)}${u.created_at ? ` \u00b7 since ${formatDate(u.created_at)}` : ""}`,
-                    action
-                );
-            })
+        $("adminUsers").innerHTML = data.admins
+            .map((u) =>
+                personRow(
+                    `<strong>${esc(u.username)}</strong>${isMe(u.email) ? ' <span class="muted">(you)</span>' : ""}`,
+                    esc(u.email),
+                    data.admins.length > 1
+                        ? `<button type="button" class="btn btn--sm" data-account="${esc(u.id)}" data-email="${esc(u.email)}">Remove admin</button>`
+                        : ""
+                )
+            )
             .join("");
     }
 
-    async function changeAdmin(button) {
-        const { account, email } = button.dataset;
-        const admin = button.dataset.admin === "true";
-        const question = admin
-            ? `Make ${email} an instance admin? They can choose the other admins, you included.`
-            : isMe(email)
-              ? "Stop being an instance admin? Only another admin can undo it."
-              : `Remove ${email} from the instance admins?`;
-        if (!confirm(question)) return;
-        button.disabled = true;
-        const res = await sendTeam("PATCH", "/admin/users/" + encodeURIComponent(account), { admin });
-        button.disabled = false;
-        if (!res.ok) showToast(res.error || "Could not change the admin.", { error: true });
-        else showToast(admin ? `${email} is now an instance admin.` : `${email} is no longer an instance admin.`);
-        if (isMe(email)) await loadProfile();
-        if (isAdmin) loadAccounts();
+    // Each change needs the password and a one-time code, emailed on opening.
+    let adminChange = null;
+
+    function openAdminChange(change) {
+        adminChange = change;
+        const { action, email } = change;
+        $("adminForm").reset();
+        $("adminMsg").className = "hidden";
+        $("adminTitle").textContent = { claim: "Become instance admin", add: "Add an instance admin", remove: "Remove an instance admin" }[action];
+        $("adminSubmit").textContent = { claim: "Become admin", add: "Add admin", remove: "Remove admin" }[action];
+        $("adminText").textContent = {
+            claim: "Whoever runs this server named your address as an instance admin. Confirm that it is yours.",
+            add: `${email} will choose the other admins, you included. First check with them that this account is theirs.`,
+            remove: isMe(email)
+                ? "You stop being an instance admin."
+                : `${email} will no longer be an instance admin.`,
+        }[action];
+        $("adminPasswordField").classList.toggle("hidden", !hasPassword);
+        $("adminPassword").required = hasPassword;
+        $("adminModal").classList.remove("hidden");
+        $(hasPassword ? "adminPassword" : "adminCode").focus();
+        sendAdminCode();
+    }
+
+    async function sendAdminCode() {
+        $("adminCodeHint").textContent = "Sending it…";
+        const res = await sendTeam("POST", "/user/admin/code");
+        $("adminCodeHint").textContent = res.ok
+            ? `${res.data.message}. It works once, for 10 minutes.`
+            : res.error || "Could not send the code.";
+    }
+
+    function closeAdminChange() {
+        $("adminForm").reset();
+        $("adminModal").classList.add("hidden");
+    }
+
+    async function changeAdmin(event) {
+        event.preventDefault();
+        const { action, account, email } = adminChange;
+        const url = {
+            claim: "/user/admin",
+            add: "/admin/admins",
+            remove: `/admin/admins/${encodeURIComponent(account)}/remove`,
+        }[action];
+        $("adminSubmit").disabled = true;
+        const res = await sendTeam("POST", url, {
+            code: $("adminCode").value,
+            ...(hasPassword ? { password: $("adminPassword").value } : {}),
+            ...(action === "add" ? { email } : {}),
+        });
+        $("adminSubmit").disabled = false;
+        if (!res.ok) {
+            $("adminMsg").className = "alert--error";
+            $("adminMsg").textContent = res.error || "Could not change the admin.";
+            return;
+        }
+        closeAdminChange();
+        $("adminAdd").reset();
+        showToast(
+            action === "claim"
+                ? "You are now an instance admin."
+                : `${email} is ${action === "add" ? "now" : "no longer"} an instance admin.`
+        );
+        if (action === "claim" || isMe(email)) await loadProfile();
+        if (isAdmin) showSection("admin");
         else showSection("overview", { replace: true });
     }
 
@@ -3252,10 +3302,7 @@
             const res = await fetch("/auth/registration-status");
             if (!res.ok) return;
             const status = await res.json();
-            if (!status.open) {
-                const toggle = document.querySelector(".auth-toggle");
-                if (toggle) toggle.classList.add("hidden");
-            }
+            document.querySelector(".auth-toggle").classList.toggle("hidden", !status.open && !status.admin_sign_up);
             $("forgotLink").classList.toggle("hidden", !status.password_reset);
             renderOidcButtons(status.oidc || []);
         } catch (_) {
@@ -3305,6 +3352,7 @@
         notifModal: closeNotifications,
         pwdModal: closePassword,
         deleteModal: closeDeleteAccount,
+        adminModal: closeAdminChange,
         signinsModal: closeSignins,
         tokensModal: closeTokens,
     };
@@ -3467,10 +3515,10 @@
         event.preventDefault();
         logout();
     });
-    on("adminRetry", "click", loadAccounts);
+    on("adminRetry", "click", loadAdmins);
     on("adminUsers", "click", (event) => {
         const button = event.target.closest("[data-account]");
-        if (button) changeAdmin(button);
+        if (button) openAdminChange({ action: "remove", account: button.dataset.account, email: button.dataset.email });
     });
     on("newTeamBtn", "click", () => openTeamModal(false));
     on("teamRename", "click", () => openTeamModal(true));
@@ -3511,6 +3559,21 @@
     on("resendVerifyLink", "click", resendVerification);
     on("deleteAccountBtn", "click", openDeleteAccount);
     on("deleteClose", "click", closeDeleteAccount);
+    on("adminAdd", "submit", (event) => {
+        event.preventDefault();
+        openAdminChange({ action: "add", email: $("adminAddEmail").value.trim().toLowerCase() });
+    });
+    on("claimAdminBtn", "click", () => {
+        $("userMenu").classList.add("hidden");
+        openAdminChange({ action: "claim" });
+    });
+    on("adminResend", "click", (event) => {
+        event.preventDefault();
+        sendAdminCode();
+    });
+    on("adminClose", "click", closeAdminChange);
+    on("adminCancel", "click", closeAdminChange);
+    on("adminForm", "submit", changeAdmin);
     on("deleteCancel", "click", closeDeleteAccount);
     on("deleteForm", "submit", deleteAccount);
 

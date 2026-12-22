@@ -111,7 +111,7 @@ async def search_cves(
     try:
         found = await cve_service.search_cves_for_asset(query.product, query.version)
     except Exception:
-        logger.exception("Error searching CVEs for product %s", query.product)
+        logger.exception("Error searching CVEs")
         raise http_error(500, "Error searching CVEs")
     answer: dict[str, Any] = {
         "product": query.product,

@@ -1,94 +1,311 @@
 """Who runs the instance, and the team the dashboard opens."""
 
 import asyncio
+import logging
+import re
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import pytest
+from tests.helpers import make_admin
 from tests.test_audit import PASSWORD, _sign_in
 
-from cvewatcher.apps.accounts.models import User
+from cvewatcher.api import admin as admin_routes
+from cvewatcher.api.confirm import password_rate_limiter
+from cvewatcher.apps.accounts.models import AdminCode, User
 from cvewatcher.apps.audit.models import AuditEvent
+from cvewatcher.security import hash_password
+from cvewatcher.services import admins
+from cvewatcher.services.teams import create_user
+
+NAMED = "ann@example.com"
 
 
-async def _id(email):
-    return (await User.aget_or_none(email=email)).id
+async def _account(client, name, **values):
+    """An account whose address is confirmed, signed in."""
+    email = f"{name}@example.com"
+    await create_user(
+        **{
+            "username": name,
+            "email": email,
+            "password_hash": await hash_password(PASSWORD),
+            "email_verified": True,
+        }
+        | values
+    )
+    reply = await client.post(
+        "/auth/login", json={"email": email, "password": PASSWORD}
+    )
+    assert reply.status == 200, reply.body
+    return email, reply.body["access_token"]
 
 
-async def _set(client, token, email, admin):
-    path = f"/admin/users/{await _id(email)}"
-    return await client.patch(path, json={"admin": admin}, token=token)
+async def _admin(client, name):
+    return await _account(client, name, is_admin=True)
 
 
-async def _is_admin(client, token):
-    return (await client.get("/user", token=token)).body["admin"]
+async def _code(app, token, email):
+    reply = await app.client.post("/user/admin/code", token=token)
+    assert reply.status == 200, reply.body
+    sent = [m for m in await app.deliver_mail() if "confirmation code" in m.subject]
+    assert sent[-1].to == (email,)
+    return re.match(r"\d{8}\b", sent[-1].text)[0]
 
 
-async def test_the_first_account_is_an_admin_and_makes_others(client):
-    ann, ann_token = await _sign_in(client, "ann")
-    bob, bob_token = await _sign_in(client, "bob")
-    assert await _is_admin(client, ann_token)
-    assert not await _is_admin(client, bob_token)
-    assert (await client.get("/admin/users")).status == 401
-    assert (await client.get("/admin/users", token=bob_token)).status == 403
-    assert (await _set(client, bob_token, bob, True)).status == 403
+async def _claim(client, token, code, **values):
+    body = {"code": code, "password": PASSWORD} | values
+    return await client.post("/user/admin", json=body, token=token)
 
-    assert (await _set(client, ann_token, bob, True)).body["admin"]
+
+async def _add(client, token, email, code, password=PASSWORD):
+    body = {"email": email, "code": code, "password": password}
+    return await client.post("/admin/admins", json=body, token=token)
+
+
+async def _remove(client, token, email, code):
+    user = await User.aget_or_none(email=email)
+    body = {"code": code, "password": PASSWORD}
+    path = f"/admin/admins/{user.id}/remove"
+    return await client.post(path, json=body, token=token)
+
+
+async def _admins():
+    return {u.email for u in await User.all() if admins.is_admin(u)}
+
+
+@pytest.fixture
+async def app(make_app):
+    async with make_app(email=True, admin_emails=f"{NAMED}, late@example.com") as a:
+        yield a
+
+
+# --- The first admin: named by the settings, proved by a code ----------------
+
+
+async def test_a_code_emailed_to_the_named_address_makes_the_admin(app):
+    client = app.client
+    ann, token = await _account(client, "ann")
+    profile = (await client.get("/user", token=token)).body
+    # Being named is not enough.
+    assert (profile["admin"], profile["may_become_admin"]) == (False, True)
+    assert (await client.get("/admin/admins", token=token)).status == 403
+
+    code = await _code(app, token, ann)
+    assert (await _claim(client, token, code)).status == 200
+    profile = (await client.get("/user", token=token)).body
+    assert (profile["admin"], profile["may_become_admin"]) == (True, False)
+    assert await AdminCode.all().acount() == 0
+    events = await AuditEvent.filter(action="account.admin_granted")
+    assert [(e.user_email, e.details) for e in events] == [(ann, {"email": ann})]
+
+
+async def test_nobody_else_can_ask_for_a_code(app):
+    client = app.client
+    _, first = await _account(client, "first")
+    for path, body in (
+        ("/user/admin/code", {}),
+        ("/user/admin", {"code": "00000000", "password": PASSWORD}),
+    ):
+        assert (await client.post(path, json=body, token=first)).status == 403
+        assert (await client.post(path, json=body)).status == 401
+    assert await _admins() == set()
+
+
+async def test_a_code_works_for_its_account_only(app):
+    client = app.client
+    ann, ann_token = await _account(client, "ann")
+    _, late_token = await _account(client, "late")
+    code = await _code(app, ann_token, ann)
+    await _code(app, late_token, "late@example.com")
+    assert (await _claim(client, late_token, code)).status == 400
+    assert await _admins() == set()
+
+
+async def test_a_code_needs_the_password_too(app):
+    # A stolen session, and the mailbox: still not enough.
+    client = app.client
+    ann, token = await _account(client, "ann")
+    code = await _code(app, token, ann)
+    password_rate_limiter.reset(ann)
+    for password in ("Wrong1234", None):
+        assert (await _claim(client, token, code, password=password)).status == 400
+    password_rate_limiter.reset(ann)
+    assert await _admins() == set()
+
+
+async def test_guessing_kills_the_code(app):
+    client = app.client
+    ann, token = await _account(client, "ann")
+    code = await _code(app, token, ann)
+    wrong = f"{(int(code) + 1) % 10**8:08d}"
+    # At the same time, too: every attempt counts.
+    tries = await asyncio.gather(*[_claim(client, token, wrong) for _ in range(5)])
+    assert {r.status for r in tries} == {400}
+    assert (await _claim(client, token, code)).status == 400
+    assert await _admins() == set()
+
+
+async def test_a_code_expires_and_a_new_one_replaces_it(app):
+    client = app.client
+    ann, token = await _account(client, "ann")
+    old = await _code(app, token, ann)
+    new = await _code(app, token, ann)
+    if old != new:
+        assert (await _claim(client, token, old)).status == 400
+    past = datetime.now(UTC) - timedelta(seconds=1)
+    await AdminCode.filter(user_id__isnull=False).aupdate({"expires_at": past})
+    assert (await _claim(client, token, new)).status == 400
+    assert await _admins() == set()
+
+
+async def test_codes_are_limited_and_need_email(app, make_app):
+    client = app.client
+    _, token = await _account(client, "ann")
+    replies = [await client.post("/user/admin/code", token=token) for _ in range(6)]
+    assert [r.status for r in replies] == [200] * 5 + [429]
+    async with make_app(admin_emails=NAMED) as without:
+        await make_admin(NAMED)
+        user = await User.aget_or_none(email=NAMED)
+        admin_routes.code_rate_limiter.reset(str(user.id))
+        reply = await without.client.post("/user/admin/code", token=token)
+        assert reply.status == 503
+
+
+async def test_a_single_sign_on_account_uses_the_code_alone(app):
+    client = app.client
+    ann, token = await _account(client, "ann")
+    await User.filter(email=ann).aupdate({"password_hash": None})
+    code = await _code(app, token, ann)
+    assert (await _claim(client, token, code, password=None)).status == 200
+
+
+async def test_the_named_address_signs_up_on_a_closed_instance(make_app):
+    async with make_app(
+        email=True, registration_enabled=False, admin_emails=NAMED
+    ) as app:
+        client = app.client
+
+        async def waiting():
+            body = (await client.get("/auth/registration-status")).body
+            return body["open"], body["admin_sign_up"]
+
+        async def register(name):
+            body = {"username": name, "password": PASSWORD}
+            body["email"] = f"{name}@example.com"
+            return await client.post("/auth/register", json=body)
+
+        assert await waiting() == (False, True)
+        assert (await register("thief")).status == 403
+        reply = await register("ann")
+        assert reply.body["verification_required"]
+        assert await waiting() == (False, False)
+        # Neither signing up nor, later, confirming the address gives the role.
+        await User.filter(email=NAMED).aupdate({"email_verified": True})
+        assert await _admins() == set()
+
+
+async def test_logs_have_no_secret_and_nothing_about_the_users(app, caplog):
+    caplog.set_level(logging.DEBUG)
+    client = app.client
+    ann, token = await _account(client, "ann")
+    code = await _code(app, token, ann)
+    await _claim(client, token, "00000001")
+    assert (await _claim(client, token, code)).status == 200
+    asset = {"name": "secretsoftware", "version": "9.8.7"}
+    await client.post("/assets/", json=asset, token=token)
+    await client.post("/auth/login", json={"email": ann, "password": "Wrong1234"})
+    # What the application writes, not what the test's own tools do.
+    ours = [r for r in caplog.records if r.name.startswith("cvewatcher")]
+    text = "\n".join(r.getMessage() for r in ours)
+    for private in (code, "00000001", PASSWORD, "Wrong1234", ann, token, asset["name"]):
+        assert private not in text
+
+
+# --- The others: an admin, their password and a code -------------------------
+
+
+async def test_an_admin_adds_and_removes_others(app):
+    client = app.client
+    boss, boss_token = await _admin(client, "boss")
+    bob, bob_token = await _account(client, "bob")
+    assert (await client.get("/admin/admins")).status == 401
+    assert (await client.get("/admin/admins", token=bob_token)).status == 403
+    assert (await _add(client, bob_token, bob, "00000000")).status == 403
+
+    # Nobody else's account is listed.
+    listed = await client.get("/admin/admins", token=boss_token)
+    assert [u["email"] for u in listed.body["admins"]] == [boss]
+
+    code = await _code(app, boss_token, boss)
+    assert (await _add(client, boss_token, bob, code)).status == 200
+    assert (await _add(client, boss_token, bob, code)).status == 400  # spent
+    assert await _admins() == {boss, bob}
     # At once, in the session bob already has.
-    listed = await client.get("/admin/users", token=bob_token)
-    assert [(u["email"], u["admin"]) for u in listed.body["users"]] == [
-        (ann, True),
-        (bob, True),
-    ]
-    assert (await _set(client, bob_token, ann, False)).status == 200
-    assert (await client.get("/admin/users", token=ann_token)).status == 403
+    code = await _code(app, bob_token, bob)
+    assert (await _remove(client, bob_token, boss, code)).status == 200
+    assert (await client.get("/admin/admins", token=boss_token)).status == 403
 
+    notices = [m for m in await app.deliver_mail() if "instance admin" in m.subject]
+    assert sorted(m.to[0] for m in notices) == [bob, bob, boss, boss]
     events = await AuditEvent.filter(
         action__in=["account.admin_granted", "account.admin_revoked"]
     ).order_by("occurred_at")
     assert [(e.action, e.user_email, e.details) for e in events] == [
-        ("account.admin_granted", ann, {"email": bob}),
-        ("account.admin_revoked", bob, {"email": ann}),
+        ("account.admin_granted", boss, {"email": bob}),
+        ("account.admin_revoked", bob, {"email": boss}),
     ]
 
 
-async def test_one_admin_is_always_left(client):
-    ann, token = await _sign_in(client, "ann")
-    bob, bob_token = await _sign_in(client, "bob")
-    assert (await _set(client, token, ann, False)).status == 409
+async def test_only_an_existing_confirmed_account_is_added(app):
+    client = app.client
+    boss, token = await _admin(client, "boss")
+    pending = "pending@example.com"
+    await create_user(username="pending", email=pending, email_verified=False)
+    code = await _code(app, token, boss)
+    unknown = await _add(client, token, "nobody@example.com", code)
+    unconfirmed = await _add(client, token, pending, code)
+    assert unknown.status == unconfirmed.status == 404
+    assert unknown.body == unconfirmed.body
+    # Without the password it says nothing about who has an account.
+    password_rate_limiter.reset(boss)
+    for email in (pending, "nobody@example.com"):
+        assert (await _add(client, token, email, code, "Wrong1234")).status == 400
+    password_rate_limiter.reset(boss)
+    assert await _admins() == {boss}
+
+
+async def test_one_admin_is_always_left(app):
+    client = app.client
+    boss, token = await _admin(client, "boss")
+    bob, bob_token = await _account(client, "bob")
+    code = await _code(app, token, boss)
+    assert (await _remove(client, token, boss, code)).status == 409
     gone = {"json": {"password": PASSWORD}, "token": token}
     assert (await client.post("/user/delete", **gone)).status == 409
-    assert await _is_admin(client, token)
 
-    await _set(client, token, bob, True)
+    await make_admin(bob)
+    codes = await _code(app, token, boss), await _code(app, bob_token, bob)
     # Each removes the other at the same time: only one can.
     replies = await asyncio.gather(
-        _set(client, token, bob, False), _set(client, bob_token, ann, False)
+        _remove(client, token, bob, codes[0]),
+        _remove(client, bob_token, boss, codes[1]),
     )
     assert sorted(r.status for r in replies) == [200, 403]
-    assert await User.filter(is_admin=True).acount() == 1
+    assert len(await _admins()) == 1
 
 
 async def test_the_only_account_can_be_deleted(client):
-    _, token = await _sign_in(client, "ann")
+    _, token = await _admin(client, "boss")
     reply = await client.post("/user/delete", json={"password": PASSWORD}, token=token)
     assert reply.status == 200, reply.body
 
 
-async def test_an_admin_set_on_the_server_is_not_changed_here(make_app):
-    async with make_app(admin_emails="boss@example.com") as app:
-        client = app.client
-        ann, token = await _sign_in(client, "ann")
-        boss, boss_token = await _sign_in(client, "boss")
-        assert await _is_admin(client, boss_token)
-        listed = await client.get("/admin/users", token=token)
-        assert [u["admin_set_by_server"] for u in listed.body["users"]] == [False, True]
-        assert (await _set(client, token, boss, False)).status == 409
-        # It counts as the one that must be left.
-        assert (await _set(client, token, ann, False)).status == 200
+# --- What an admin is not -----------------------------------------------------
 
 
 async def test_an_admin_opens_no_team_they_are_not_in(client):
-    _, admin = await _sign_in(client, "ann")
-    _, owner = await _sign_in(client, "bob")
+    _, admin = await _admin(client, "boss")
+    _, owner = await _account(client, "bob")
     made = await client.post("/teams", json={"name": "Platform"}, token=owner)
     team = made.body["id"]
     reply = await client.get("/assets/", token=admin, headers={"x-team": team})
@@ -96,10 +313,14 @@ async def test_an_admin_opens_no_team_they_are_not_in(client):
     assert (await client.get(f"/teams/{team}/members", token=admin)).status == 404
 
 
-async def test_an_unknown_account_is_not_found(client):
-    _, token = await _sign_in(client, "ann")
-    path = f"/admin/users/{uuid4()}"
-    assert (await client.patch(path, json={"admin": True}, token=token)).status == 404
+async def test_removing_who_is_not_an_admin_is_not_found(app):
+    boss, token = await _admin(app.client, "boss")
+    for user_id in (uuid4(), (await create_user(username="x", email="x@x.it")).id):
+        code = await _code(app, token, boss)
+        body = {"code": code, "password": PASSWORD}
+        path = f"/admin/admins/{user_id}/remove"
+        reply = await app.client.post(path, json=body, token=token)
+        assert reply.status == 404
 
 
 async def test_the_last_team_is_kept_in_the_account(client):

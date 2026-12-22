@@ -12,14 +12,11 @@ from cvewatcher.clients import WebhookHttp
 from cvewatcher.config import get_settings
 from cvewatcher.services import notifications
 from cvewatcher.services.notifications import (
-    ConsoleNotifier,
     DiscordNotifier,
     EmailNotifier,
     SlackNotifier,
     TeamsNotifier,
     TelegramNotifier,
-    WebhookNotifier,
-    build_notifiers_from_env,
     check_telegram_chat_id,
     check_telegram_token,
     check_webhook_url,
@@ -69,10 +66,6 @@ def _env(monkeypatch, **values):
     get_settings.cache_clear()
 
 
-async def test_console_notifier_does_not_raise():
-    await ConsoleNotifier().notify(FINDINGS)
-
-
 async def test_webhook_notifier_posts_findings(monkeypatch):
     captured = {}
 
@@ -83,13 +76,13 @@ async def test_webhook_notifier_posts_findings(monkeypatch):
         return OK
 
     monkeypatch.setattr(notifications, "_http_post", _as_async(fake_post))
-    delivered = await WebhookNotifier("https://hook.example.com", timeout=7).notify(
+    delivered = await SlackNotifier("https://hook.example.com", timeout=7).notify(
         FINDINGS
     )
 
     assert delivered is True
     assert captured["url"] == "https://hook.example.com"
-    assert captured["json"] == {"findings": FINDINGS}
+    assert "CVE-2024-1" in captured["json"]["text"]
     assert captured["timeout"] == 7
 
 
@@ -98,7 +91,7 @@ async def test_webhook_notifier_reports_http_error_status(monkeypatch):
         return SimpleNamespace(status=404, headers={})
 
     monkeypatch.setattr(notifications, "_http_post", _as_async(fake_post))
-    notifier = WebhookNotifier("https://hook.example.com")
+    notifier = SlackNotifier("https://hook.example.com")
     assert await notifier.notify(FINDINGS) is False
 
 
@@ -108,7 +101,7 @@ async def test_webhook_notifier_swallows_http_errors(monkeypatch):
 
     monkeypatch.setattr(notifications, "_http_post", _as_async(boom))
     # Should not raise.
-    await WebhookNotifier("https://hook.example.com").notify(FINDINGS)
+    await SlackNotifier("https://hook.example.com").notify(FINDINGS)
 
 
 async def test_dispatch_skips_when_no_findings():
@@ -132,22 +125,6 @@ async def test_dispatch_isolates_failing_notifier():
     # The failing notifier must not prevent the recorder from being called.
     await dispatch(FINDINGS, [FailingNotifier(), recorder])
     assert recorder.received == FINDINGS
-
-
-def test_build_notifiers_from_env(monkeypatch):
-    _env(monkeypatch, NOTIFY_CONSOLE="true", NOTIFY_WEBHOOK_URL=None)
-    notifiers = build_notifiers_from_env()
-    assert any(isinstance(n, ConsoleNotifier) for n in notifiers)
-    assert not any(isinstance(n, WebhookNotifier) for n in notifiers)
-
-    _env(
-        monkeypatch,
-        NOTIFY_CONSOLE="false",
-        NOTIFY_WEBHOOK_URL="https://hook.example.com",
-    )
-    notifiers = build_notifiers_from_env()
-    assert not any(isinstance(n, ConsoleNotifier) for n in notifiers)
-    assert any(isinstance(n, WebhookNotifier) for n in notifiers)
 
 
 async def test_slack_notifier_posts_text(monkeypatch):
@@ -305,38 +282,6 @@ async def test_email_notifier_swallows_smtp_errors():
     with mail.use(BrokenMailer()):
         delivered = await EmailNotifier(recipients=["ops@example.com"]).notify(FINDINGS)
     assert delivered is False
-
-
-async def test_build_notifiers_includes_slack_and_email(make_app):
-    async with make_app(
-        email=True,
-        notify_console=False,
-        notify_slack_webhook_url="https://slack.example.com/hook",
-        notify_email_host="smtp.example.com",
-        notify_email_from="cve@example.com",
-        notify_email_to="ops@example.com, sec@example.com",
-    ) as a:
-        with mail.use(a.mailer):
-            notifiers = build_notifiers_from_env()
-
-    assert any(isinstance(n, SlackNotifier) for n in notifiers)
-    email = next(n for n in notifiers if isinstance(n, EmailNotifier))
-    assert email.recipients == ["ops@example.com", "sec@example.com"]
-
-
-async def test_admin_email_feed_includes_admin_emails(make_app):
-    async with make_app(
-        email=True,
-        notify_email_host="smtp.example.com",
-        notify_email_from="cve@example.com",
-        notify_email_to="ops@example.com",
-        admin_emails="Boss@Example.com, ops@example.com",
-    ) as a:
-        with mail.use(a.mailer):
-            notifiers = build_notifiers_from_env()
-
-    email = next(n for n in notifiers if isinstance(n, EmailNotifier))
-    assert email.recipients == ["ops@example.com", "boss@example.com"]
 
 
 TOKEN = "123456789:" + "A" * 35

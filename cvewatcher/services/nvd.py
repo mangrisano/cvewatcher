@@ -118,12 +118,12 @@ class NistNvdClient:
                 wait = self.BACKOFF_BASE_SECONDS * (attempt + 1)
                 logger.warning(
                     f"NIST API timeout (attempt {attempt + 1}/{self.MAX_RETRIES}), "
-                    f"retrying in {wait}s: {e}"
+                    f"retrying in {wait}s: {type(e).__name__}"
                 )
                 await asyncio.sleep(wait)
                 continue
             except HTTPClientError as e:
-                logger.error(f"NIST API connection error: {e}")
+                logger.error("NIST API connection error: %s", type(e).__name__)
                 raise NvdUnavailableError(f"Connection error: {e}")
             except json.JSONDecodeError as e:
                 logger.error(f"Error in parsing JSON: {e}")
@@ -203,7 +203,7 @@ class NistNvdClient:
             if all_pages:
                 cves += await self._remaining_pages(params, response)
         except Exception as e:
-            logger.error(f"Error in CVE search: {e}")
+            logger.error("Error in CVE search: %s", type(e).__name__)
             raise
 
         self._search_cache[cache_key] = (now, cves)
@@ -225,11 +225,10 @@ class NistNvdClient:
             pages += 1
         if next_index < total:
             logger.warning(
-                "NVD query truncated at %d of %d results (MAX_PAGES=%d): %s",
+                "NVD query truncated at %d of %d results (MAX_PAGES=%d)",
                 next_index,
                 total,
                 self.MAX_PAGES,
-                {k: v for k, v in params.items() if k != "startIndex"},
             )
         return cves
 

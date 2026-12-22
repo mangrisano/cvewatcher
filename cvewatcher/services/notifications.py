@@ -149,34 +149,6 @@ async def _post_json(channel: str, url: str, payload: Any, timeout: int) -> bool
     return True
 
 
-class ConsoleNotifier:
-    """Logs each finding through the standard logging system."""
-
-    async def notify(self, findings: list[Finding]) -> bool:
-        for finding in findings:
-            logger.warning(
-                "Vulnerability alert for %s v%s (%s): %s",
-                finding.get("asset_name"),
-                finding.get("asset_version"),
-                finding.get("user_email"),
-                _format_finding(finding),
-            )
-        return True
-
-
-class WebhookNotifier:
-    """Posts findings as JSON to a configured HTTP endpoint."""
-
-    def __init__(self, url: str, timeout: int = 10):
-        self.url = url
-        self.timeout = timeout
-
-    async def notify(self, findings: list[Finding]) -> bool:
-        return await _post_json(
-            "Webhook", self.url, {"findings": findings}, self.timeout
-        )
-
-
 def _slack_escape(text: str) -> str:
     # Slack reads <...> as links and mentions (e.g. <!channel>).
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -350,39 +322,6 @@ async def send_email(recipients: list[str], subject: str, body: str) -> bool:
     return True
 
 
-def admin_email_recipients() -> list[str]:
-    """Who receives every alert by email: NOTIFY_EMAIL_TO plus ADMIN_EMAILS."""
-    settings = get_settings()
-    recipients = list(settings.notify_email_recipients)
-    seen = {r.lower() for r in recipients}
-    for email in sorted(settings.admin_email_set):
-        if email not in seen:
-            recipients.append(email)
-            seen.add(email)
-    return recipients
-
-
-def build_notifiers_from_env() -> list[Notifier]:
-    """The instance-wide (admin) channels, which receive every alert."""
-    settings = get_settings()
-    notifiers: list[Notifier] = []
-
-    if settings.notify_console:
-        notifiers.append(ConsoleNotifier())
-
-    if settings.notify_webhook_url:
-        notifiers.append(WebhookNotifier(settings.notify_webhook_url.reveal()))
-
-    if settings.notify_slack_webhook_url:
-        notifiers.append(SlackNotifier(settings.notify_slack_webhook_url.reveal()))
-
-    recipients = admin_email_recipients()
-    if email_available() and recipients:
-        notifiers.append(EmailNotifier(recipients=recipients))
-
-    return notifiers
-
-
 async def dispatch(findings: list[Finding], notifiers: list[Notifier]) -> None:
     """Send findings to every notifier; a failing notifier never blocks others."""
     if not findings:
@@ -391,4 +330,4 @@ async def dispatch(findings: list[Finding], notifiers: list[Notifier]) -> None:
         try:
             await notifier.notify(findings)
         except Exception as e:
-            logger.error("Notifier %s failed: %s", type(notifier).__name__, e)
+            logger.error("%s failed: %s", type(notifier).__name__, type(e).__name__)

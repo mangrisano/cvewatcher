@@ -167,3 +167,29 @@ async def send_password_changed_notice(email: str) -> None:
         "administrator.",
         f"password:{secrets.token_hex(16)}",
     )
+
+
+async def send_admin_code(email: str, code: str, *, minutes: int) -> None:
+    await _enqueue(
+        email,
+        "[CVE Watcher] Your confirmation code",
+        f"{code}\n\nThis code confirms a change of the instance admins of CVE "
+        f"Watcher, asked for by {email}. It works once, within {minutes} minutes. "
+        "Do not give it to anyone.\n\nIf you did not ask for it, someone is using "
+        "your account: change your password.",
+        f"admin-code:{secrets.token_hex(16)}",
+    )
+
+
+async def send_admin_changed_notice(
+    email: str, account: str, *, admin: bool, by: str
+) -> None:
+    what = "is now an instance admin" if admin else "is no longer an instance admin"
+    await _enqueue(
+        email,
+        f"[CVE Watcher] {account} {what}",
+        f"{account} {what} of CVE Watcher. The change was made by {by}.\n\n"
+        "If nobody you know did this, open Administration in the dashboard, remove "
+        "the admins you do not recognise and change your password.",
+        f"admin:{secrets.token_hex(16)}",
+    )
