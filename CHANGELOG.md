@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-22
+
+Instance admins managed in the dashboard, and an easier choice of team.
+
+### Upgrading
+
+1. Back up the database.
+2. Run `python -m cvewatcher.migrate`. It applies `accounts 0008`, which makes
+   the oldest account an instance admin: check who that is in _Administration_.
+
 ### Added
 
 - **Administration page.** Instance admins see the accounts and choose who else
