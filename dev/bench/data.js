@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797958139855,
+  "lastUpdate": 1797959208802,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -2880,6 +2880,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000019886730795354747",
             "extra": "mean: 29.018710483619458 usec\nrounds: 20327"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "e1b453898257e6734f75d6621c4945d5244478eb",
+          "message": "feat: instance admins in the dashboard, and the last team at sign-in\n\nThe first account administers the instance and chooses the other admins in\nthe Administration page; ADMIN_EMAILS stays as the way back in. Who has\nseveral teams chooses one at the first sign-in, then starts from the last\none used.",
+          "timestamp": "2026-12-22T18:06:24+01:00",
+          "tree_id": "257fc4277c4ca09db65c00b71e9987d3540ae9c3",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/e1b453898257e6734f75d6621c4945d5244478eb"
+        },
+        "date": 1797959207879,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 115123.41856835448,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000001436818525399734",
+            "extra": "mean: 8.686329961668488 usec\nrounds: 39150"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 73269.27308088906,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000048576591445199725",
+            "extra": "mean: 13.648286081615726 usec\nrounds: 19054"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 26657.965371638842,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000034942727115713084",
+            "extra": "mean: 37.512240190089315 usec\nrounds: 14730"
           }
         ]
       }
