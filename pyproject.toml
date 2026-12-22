@@ -9,7 +9,7 @@ requires-python = ">=3.13"
 dependencies = [
     "hinoki-api==0.1.0rc1",
     # Fernet: notification secrets already stored by 2.x must stay readable.
-    "cryptography~=50.0.1",
+    "cryptography>=50.0.1,<51.1.0",
     "cvss~=3.6",
     "packaging~=26.3",
 ]
