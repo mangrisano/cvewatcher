@@ -482,6 +482,9 @@ docker pull ghcr.io/mangrisano/cvewatcher:latest          # GitHub Container Reg
 docker pull micheleangrisano/cvewatcher:latest           # Docker Hub
 ```
 
+`latest`, `3` and `3.0` are always stable versions. A pre-release has only its
+own tag, such as `3.0.0-rc.1`.
+
 Provide the database URL and secrets through environment variables (see
 `.env.example`); never ship the defaults to production. Run the migrations
 with the new image before starting it:

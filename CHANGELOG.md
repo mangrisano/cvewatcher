@@ -144,6 +144,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A pre-release no longer becomes `latest`.** A tag such as `v3.0.0-rc.1`
+  publishes only the image `3.0.0-rc.1` and a GitHub pre-release; a stable one
+  also moves `3.0`, `3` (new, already used in the README) and `latest`. A tag
+  that is not the application's version is refused before anything is built.
 - **Uneven colours when changing theme.** Buttons, menu items and cards faded
   to the new theme's colours after the rest of the page had changed. The whole
   page now changes at once; hover effects keep their transitions.

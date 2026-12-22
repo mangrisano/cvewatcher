@@ -20,6 +20,12 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync --locked
+      # v3.0.0-rc.1 releases version 3.0.0rc1, v3.0.0 releases 3.0.0.
+      - name: Check that the tag is the application's version
+        env:
+          TAG: ${{ github.ref_name }}
+          PYTHONPATH: .
+        run: uv run python .github/check_release_tag.py "$TAG"
       - run: uv run ruff check cvewatcher tests
       - run: uv run ruff format --check cvewatcher tests
       - run: uv run mypy
@@ -56,7 +62,10 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
+            type=semver,pattern={{major}}
+          # A pre-release (v3.0.0-rc.1) gets its own tag only: "latest", "3.0"
+          # and "3" stay on the last stable version.
+          flavor: latest=auto
       - id: build
         uses: docker/build-push-action@v7
         with:
@@ -86,3 +95,4 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
