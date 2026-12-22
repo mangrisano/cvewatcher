@@ -282,6 +282,18 @@ class AdminList(Schema):
     admins: list[AdminInfo]
 
 
+class ServiceStatus(Schema):
+    name: str
+    # ok, problem, off or unknown (nothing seen of it yet).
+    state: str
+    detail: str
+    last_ok_at: datetime | None = None
+
+
+class ServiceStatusList(Schema):
+    services: list[ServiceStatus]
+
+
 class AdminConfirmation(fastapi.Schema):
     # Emailed to become an admin, of the authenticator app to change the others;
     # and the caller's password if they have one.

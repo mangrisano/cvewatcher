@@ -155,5 +155,6 @@ async def send_test_notification(caller: Caller[User]) -> TestResults:
     account = caller.user
     prefs = AlertPreferences.from_row(await _preferences_row(account))
     return await alertsettings.send_test(
-        account.email, personal_notifiers(account.email, prefs, email_available())
+        account.email,
+        personal_notifiers(account.email, prefs, email_available(), at_once=True),
     )

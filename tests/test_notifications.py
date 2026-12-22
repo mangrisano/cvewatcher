@@ -262,7 +262,7 @@ async def test_email_notifier_sends_message(make_app, monkeypatch):
 
     async with make_app(email=True) as a:
         with mail.use(a.mailer):
-            delivered = await EmailNotifier(recipients=["ops@example.com"]).notify(
+            delivered = await EmailNotifier(["ops@example.com"], at_once=True).notify(
                 FINDINGS
             )
         assert delivered is True
@@ -280,7 +280,9 @@ async def test_email_notifier_swallows_smtp_errors():
             raise mail.EmailError(mail.EmailErrorKind.CONNECT)
 
     with mail.use(BrokenMailer()):
-        delivered = await EmailNotifier(recipients=["ops@example.com"]).notify(FINDINGS)
+        delivered = await EmailNotifier(["ops@example.com"], at_once=True).notify(
+            FINDINGS
+        )
     assert delivered is False
 
 

@@ -1,8 +1,8 @@
 """Vulnerability alerts: what changed in a monitoring pass, and who gets told.
 
-Every alert goes to the instance-wide (admin) channels. The members of the
-asset's team also get it, each filtered by their own preferences, by email and
-on the chat webhooks they configured, and so do the team's own chat channels.
+The members of the asset's team get an alert, each filtered by their own
+preferences, by email and on the chat webhooks they configured, and so do the
+team's own chat channels.
 """
 
 from collections import defaultdict
@@ -176,12 +176,12 @@ def wants(alert: Finding, prefs: AlertPreferences) -> bool:
 
 
 def personal_notifiers(
-    email: str, prefs: AlertPreferences, with_email: bool
+    email: str, prefs: AlertPreferences, with_email: bool, *, at_once: bool = False
 ) -> dict[str, Notifier]:
     """A user's own channels by name: always email (if SMTP is set), plus chats."""
     notifiers: dict[str, Notifier] = {}
     if with_email:
-        notifiers["email"] = EmailNotifier(recipients=[email])
+        notifiers["email"] = EmailNotifier(recipients=[email], at_once=at_once)
     if prefs.slack_webhook_url:
         notifiers["slack"] = SlackNotifier(prefs.slack_webhook_url)
     if prefs.teams_webhook_url:

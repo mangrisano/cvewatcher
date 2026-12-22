@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=2">
-    <link rel="stylesheet" href="/static/css/app.css?v=46">
+    <link rel="stylesheet" href="/static/css/app.css?v=47">
 </head>
 
 <body>
@@ -595,7 +595,7 @@
                 <!-- Administration: instance admins only -->
                 <section id="section-admin" class="section hidden">
                     <div id="adminError" class="alert alert--error load-error hidden">
-                        <span>Could not load the instance admins.</span>
+                        <span>Could not load this page.</span>
                         <button type="button" id="adminRetry" class="btn btn--sm">Try again</button>
                     </div>
                     <div id="adminLocked" class="card hidden">
@@ -603,6 +603,11 @@
                         <p class="card__hint">Instance admins need it: without it, whoever gets into your mailbox could
                             become you. Your rights start as soon as it is on.</p>
                         <button type="button" id="adminSetup" class="btn btn--primary">Set it up</button>
+                    </div>
+                    <div id="statusCard" class="card hidden">
+                        <h2 class="card__title">Service status</h2>
+                        <p class="card__hint">What runs in the background, for everyone.</p>
+                        <ul id="statusList" class="people"></ul>
                     </div>
                     <div id="adminCard" class="card">
                         <h2 class="card__title">Instance admins</h2>
@@ -983,7 +988,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=59"></script>
+    <script src="/static/js/app.js?v=60"></script>
 </body>
 
 </html>

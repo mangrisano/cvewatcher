@@ -23,7 +23,7 @@ from hinoki.jobs import Job, JobContext
 
 from cvewatcher.apps.accounts import emails
 from cvewatcher.config import get_settings
-from cvewatcher.services import audit, digest, scanning
+from cvewatcher.services import audit, digest, scanning, status
 from cvewatcher.services.alerts import deliver_alerts, extract_alerts
 from cvewatcher.services.monitoring import CVEMonitoringService
 from cvewatcher.services.notifications import email_available
@@ -55,6 +55,8 @@ async def run_monitoring_cycle() -> list[dict]:
     """One monitoring pass over all assets, then the resulting alerts."""
     try:
         results = await CVEMonitoringService().monitor_all_assets()
+        status.note(status.Service.MONITORING, ok="error" not in results)
+        await status.save()
         found = extract_alerts(results)
         logger.info("Monitoring cycle complete: %d alert(s)", len(found))
         await deliver_alerts(found)

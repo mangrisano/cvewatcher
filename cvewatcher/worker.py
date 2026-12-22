@@ -36,6 +36,16 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+async def _heartbeat() -> None:
+    """Tell the admins' page, every minute, that the jobs have who runs them."""
+    from cvewatcher.services import status
+
+    while True:
+        status.note(status.Service.WORKER, ok=True)
+        await status.save()
+        await asyncio.sleep(status.HEARTBEAT_SECONDS)
+
+
 async def serve(args: argparse.Namespace) -> None:
     from cvewatcher.main import app
 
@@ -69,7 +79,11 @@ async def serve(args: argparse.Namespace) -> None:
                 lookup=ctx.get,
                 executor=executor,
             )
-            await worker.run()
+            heartbeat = asyncio.create_task(_heartbeat())
+            try:
+                await worker.run()
+            finally:
+                heartbeat.cancel()
     finally:
         await lifespan.shutdown()
         executor.close()

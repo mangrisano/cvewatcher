@@ -258,7 +258,7 @@ async def test_digest_lists_each_users_active_findings(database, monkeypatch):
         return True
 
     monkeypatch.setattr(digest, "digest_enabled", lambda: True)
-    monkeypatch.setattr(digest, "send_email", fake_send)
+    monkeypatch.setattr(digest, "queue_email", fake_send)
     mine = await new_asset(name="nginx", version="1.2", user_email="d1@example.com")
     other = await new_asset(name="redis", user_email="d2@example.com")
     quiet = await new_asset(name="idle", user_email="d3@example.com")

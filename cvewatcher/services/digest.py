@@ -13,7 +13,7 @@ from cvewatcher.apps.accounts.models import Membership, Team
 from cvewatcher.config import get_settings
 from cvewatcher.schemas import SUPPRESSED_STATUSES
 from cvewatcher.services.findingsrepo import current_links
-from cvewatcher.services.notifications import send_email
+from cvewatcher.services.notifications import queue_email
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +71,7 @@ async def run_digest_cycle() -> int:
                 findings[member.user.email] += rows
         for email, rows in findings.items():
             subject = f"CVE Watcher digest: {len(rows)} active finding(s)"
-            if await send_email([email], subject, _format_digest(rows)):
+            if await queue_email([email], subject, _format_digest(rows)):
                 sent += 1
         logger.info("Digest cycle complete: %d email(s) sent", sent)
         return sent

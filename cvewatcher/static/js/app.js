@@ -1166,14 +1166,43 @@
     }
 
     // --- Administration ------------------------------------------------------
+    const STATUS_PILLS = {
+        ok: ["OK", "ok"],
+        problem: ["Problem", "problem"],
+        off: ["Off", "off"],
+        unknown: ["Not seen yet", "off"],
+    };
+
+    async function loadStatus() {
+        const res = await apiFetch("/admin/status").catch(() => null);
+        const data = res && res.ok ? await res.json().catch(() => null) : null;
+        $("statusCard").classList.toggle("hidden", !data);
+        if (!data) return false;
+        $("statusList").innerHTML = data.services
+            .map((s) => {
+                const [label, look] = STATUS_PILLS[s.state];
+                const seen = s.last_ok_at
+                    ? ` \u00b7 last worked ${new Date(s.last_ok_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
+                    : "";
+                return personRow(
+                    `<strong>${esc(s.name)}</strong>`,
+                    esc(s.detail + seen),
+                    `<span class="pill pill--${look}">${label}</span>`
+                );
+            })
+            .join("");
+        return true;
+    }
+
     async function loadAdmins() {
         $("adminLocked").classList.toggle("hidden", hasTwoFactor);
         $("adminCard").classList.toggle("hidden", !hasTwoFactor);
         $("adminError").classList.add("hidden");
+        $("statusCard").classList.add("hidden");
         if (!hasTwoFactor) return;
-        const res = await apiFetch("/admin/admins").catch(() => null);
+        const [res, hasStatus] = await Promise.all([apiFetch("/admin/admins").catch(() => null), loadStatus()]);
         const data = res && res.ok ? await res.json().catch(() => null) : null;
-        $("adminError").classList.toggle("hidden", Boolean(data));
+        $("adminError").classList.toggle("hidden", Boolean(data) && hasStatus);
         if (!data) return;
         $("adminUsers").innerHTML = data.admins
             .map((u) =>

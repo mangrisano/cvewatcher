@@ -23,6 +23,7 @@ from hinoki.http.clients import ClientResponse, HTTPClientError, Timeouts
 
 from cvewatcher.clients import enrichment_http
 from cvewatcher.config import get_settings
+from cvewatcher.services import status
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,7 @@ class EnrichmentService:
             payload = response.json()
         except (HTTPClientError, ValueError) as e:
             logger.warning("Could not refresh CISA KEV catalog: %s", e)
+            status.note(status.Service.KEV, ok=False)
             # Serve the stale cache if we have one, otherwise an empty set.
             return self._kev_ids if self._kev_ids is not None else set()
 
@@ -86,6 +88,7 @@ class EnrichmentService:
         }
         self._kev_ids = ids
         self._kev_fetched_at = now
+        status.note(status.Service.KEV, ok=True)
         logger.info("Loaded %d CVE ids from the CISA KEV catalog", len(ids))
         return ids
 

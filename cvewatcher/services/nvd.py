@@ -15,6 +15,7 @@ from hinoki.http.clients import (
 
 from cvewatcher.clients import nvd_http
 from cvewatcher.config import get_settings
+from cvewatcher.services import status
 from cvewatcher.services.severity import band_from_score
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,17 @@ class NistNvdClient:
             return backoff
 
     async def _make_request(
+        self, params: dict[str, Any], url: str | None = None
+    ) -> dict[str, Any]:
+        try:
+            answer = await self._ask(params, url)
+        except NvdUnavailableError:
+            status.note(status.Service.NVD, ok=False)
+            raise
+        status.note(status.Service.NVD, ok=True)
+        return answer
+
+    async def _ask(
         self, params: dict[str, Any], url: str | None = None
     ) -> dict[str, Any]:
         last_error: Exception | None = None

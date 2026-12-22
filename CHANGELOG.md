@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Service status for instance admins, and alerts that survive a mail server down.
+
+### Upgrading
+
+1. Back up the database.
+2. Run `python -m cvewatcher.migrate`. It applies `inventory 0007`.
+
+### Added
+
+- **Service status** in _Administration_, and `GET /admin/status`: the background
+  worker, the periodic scan, NVD, OSV.dev, CISA KEV and email. No users' data.
+
+### Fixed
+
+- **An alert or digest by email was lost if the mail server did not answer at that
+  moment.** It is now queued, as account emails are, and retried for about a day.
+
 ## [3.4.0] - 2026-12-22
 
 Two-step sign-in with an authenticator app, required for instance admins.

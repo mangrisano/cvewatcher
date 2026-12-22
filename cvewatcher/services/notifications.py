@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from hinoki import mail, settings
 from hinoki.http.clients import ClientResponse, HTTPClientError, Timeouts
+from hinoki.mailqueue import EmailQueue
 
 from cvewatcher.clients import webhook_http
 from cvewatcher.config import get_settings
@@ -267,16 +268,20 @@ def _chunks(lines: list[str], limit: int) -> list[str]:
 
 
 class EmailNotifier:
-    """Sends findings as one plain-text email through the worker's mailer."""
+    """Sends findings as one plain-text email.
 
-    def __init__(self, recipients: list[str]):
+    Queued, so a mail server that is down delays an alert and does not lose it: a
+    finding is new only once. ``at_once`` tells whether the server took it.
+    """
+
+    def __init__(self, recipients: list[str], *, at_once: bool = False):
         self.recipients = recipients
+        self.at_once = at_once
 
     async def notify(self, findings: list[Finding]) -> bool:
         body = "\n".join(_format_finding(f) for f in findings)
-        return await send_email(
-            self.recipients, f"CVE Watcher: {_headline(findings)}", body
-        )
+        send = send_email if self.at_once else queue_email
+        return await send(self.recipients, f"CVE Watcher: {_headline(findings)}", body)
 
 
 def email_settings() -> settings.EmailSettings | None:
@@ -305,6 +310,23 @@ def email_available() -> bool:
         mail.current_mailer()
     except RuntimeError:
         return False
+    return True
+
+
+# The waits double up to an hour, less a random part: about a day in all.
+ALERT_ATTEMPTS = 40
+
+
+async def queue_email(recipients: list[str], subject: str, body: str) -> bool:
+    """Leave a plain-text email to the mail worker, which retries for a day."""
+    if not recipients or not email_available():
+        logger.warning("Email not configured; an alert or digest was not sent")
+        return False
+    config = email_settings()
+    sender = None if config is not None else get_settings().notify_email_from
+    await EmailQueue(config, max_attempts=ALERT_ATTEMPTS).aenqueue(
+        mail.Message(to=tuple(recipients), subject=subject, text=body, sender=sender)
+    )
     return True
 
 

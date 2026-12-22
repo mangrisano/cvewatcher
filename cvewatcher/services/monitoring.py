@@ -10,7 +10,7 @@ from hinoki import db
 
 from cvewatcher.apps.inventory.models import Asset
 from cvewatcher.schemas import AssetResponse
-from cvewatcher.services import alerts, audit, findingsrepo, matching
+from cvewatcher.services import alerts, audit, findingsrepo, matching, status
 from cvewatcher.services.enrichment import EnrichmentService, enrichment_service
 from cvewatcher.services.findingsquery import FindingFilters, query_findings
 from cvewatcher.services.nvd import NvdUnavailableError
@@ -123,7 +123,9 @@ class CVEMonitoringService:
                     return self._scan_error(view, e)
                 return await self._record_scan(asset, view, found, complete)
 
-        return list(await asyncio.gather(*map(scan, assets, views)))
+        results = list(await asyncio.gather(*map(scan, assets, views)))
+        await status.save()
+        return results
 
     def _scan_error(self, view: AssetResponse, error: Any) -> dict[str, Any]:
         # Not its name, nor the message, which may have it: the log is not the team's.

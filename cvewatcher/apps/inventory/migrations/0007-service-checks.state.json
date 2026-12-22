@@ -1,0 +1,348 @@
+{
+  "format_version": 1,
+  "tables": {
+    "assets": {
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "team_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": {
+            "table": "teams",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "name": {
+          "type": "varchar(100)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "version": {
+          "type": "varchar(50)",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "cpe": {
+          "type": "varchar(255)",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "ecosystem": {
+          "type": "varchar(50)",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "user_email": {
+          "type": "varchar(100)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "description": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "last_scanned_at": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "sort_name": {
+          "type": "varchar(100)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": [
+        [
+          "team_id"
+        ],
+        [
+          "user_email"
+        ]
+      ]
+    },
+    "cves": {
+      "columns": {
+        "id": {
+          "type": "varchar(64)",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "summary": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "severity": {
+          "type": "varchar(20)",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "score": {
+          "type": "double precision",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "publish_date": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "modified_date": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "affected_products": {
+          "type": "jsonb",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "kev": {
+          "type": "boolean",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "epss": {
+          "type": "double precision",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "severity_rank": {
+          "type": "bigint",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "in_kev": {
+          "type": "boolean",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "score_rank": {
+          "type": "double precision",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "epss_rank": {
+          "type": "double precision",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "has_publish_date": {
+          "type": "boolean",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": [
+        [
+          "publish_date"
+        ]
+      ]
+    },
+    "service_checks": {
+      "columns": {
+        "name": {
+          "type": "varchar(20)",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "ok_at": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "failed_at": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": []
+    },
+    "asset_cves": {
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "asset_id": {
+          "type": "uuid",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": {
+            "table": "assets",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "cve_id": {
+          "type": "text",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": {
+            "table": "cves",
+            "column": "id",
+            "on_delete": "cascade"
+          }
+        },
+        "first_seen": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "status": {
+          "type": "varchar(20)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "notes": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "kev": {
+          "type": "boolean",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "severity": {
+          "type": "varchar(20)",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "last_seen": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "relevance_reason": {
+          "type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "fixed_versions": {
+          "type": "jsonb",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "resolved_at": {
+          "type": "timestamptz",
+          "nullable": true,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [
+        [
+          "asset_id",
+          "cve_id"
+        ]
+      ],
+      "indexes": [
+        [
+          "cve_id"
+        ]
+      ]
+    }
+  }
+}

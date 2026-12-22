@@ -74,6 +74,15 @@ class Cve(Model, label="CVE", plural="CVEs"):
         self.has_publish_date = self.publish_date is not None
 
 
+@db.table("service_checks")
+class ServiceCheck(Model):
+    """When a service last worked, and last failed (services.status)."""
+
+    name: str = pk(max_length=20)
+    ok_at: datetime | None = None
+    failed_at: datetime | None = None
+
+
 @db.table("asset_cves")
 @db.unique("asset_id", "cve_id")
 @db.indexed("cve_id")

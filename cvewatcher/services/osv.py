@@ -13,6 +13,7 @@ from cvss import CVSS2, CVSS3, CVSS4
 from hinoki.http.clients import ClientResponse, HTTPClientError, Timeouts
 
 from cvewatcher.clients import osv_http
+from cvewatcher.services import status
 from cvewatcher.services.fixes import osv_fixes
 from cvewatcher.services.severity import KNOWN_SEVERITIES, band_from_score
 
@@ -138,7 +139,9 @@ class OsvClient:
                 )
         except (HTTPClientError, ValueError) as e:
             logger.warning("OSV query failed: %s", type(e).__name__)
+            status.note(status.Service.OSV, ok=False)
             raise OsvError(f"OSV.dev query failed for {ecosystem}/{name}") from e
+        status.note(status.Service.OSV, ok=True)
         return [
             {**finding, "fixed_versions": fixed}
             for vuln in vulns

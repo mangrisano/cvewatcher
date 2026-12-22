@@ -396,7 +396,7 @@ async def test_alerts_and_the_digest_reach_every_member(client, monkeypatch):
         return True
 
     monkeypatch.setattr(digest, "digest_enabled", lambda: True)
-    monkeypatch.setattr(digest, "send_email", fake_send)
+    monkeypatch.setattr(digest, "queue_email", fake_send)
     assert await digest.run_digest_cycle() == 4
     assert set(sent) == everyone
     assert sent["viewer@example.com"].endswith("(team Platform)")

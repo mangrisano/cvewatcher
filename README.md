@@ -185,6 +185,10 @@ minutes. Turning it on signs out every other session.
   working and only recovery codes sign in.
 - API tokens are not affected.
 
+The same page has the **service status**: whether the background worker runs, when
+the last periodic scan finished, whether NVD, OSV.dev and CISA KEV answer, and
+whether emails leave. It has only times and counts, never whose assets or addresses.
+
 **What the server's log has**: starts, scans and errors, with internal ids. Never
 passwords, codes, tokens, or users' addresses, software and vulnerabilities. The
 Compose file keeps 30 MB of it per service, and turns off the line per request
@@ -358,6 +362,9 @@ Alerts go only to the asset's team, never to who runs the server:
 - **Shared teams** can have their own Slack, Microsoft Teams, Discord or
   Telegram channel (_Team_ → _Chat channels_), set by an owner or admin.
 
+Alerts and digests by email are queued: if the mail server is down, they are retried
+for about a day. Chat messages are sent once.
+
 Independently, `DIGEST_ENABLED` emails each user a periodic digest of the
 active findings of their teams.
 
@@ -489,6 +496,7 @@ the job worker, and with the account when it is deleted.
 
 ### CVE Data
 
+- `GET /admin/status` - Whether the worker, the periodic scan, the CVE sources and email work: `state` is `ok`, `problem`, `off` or `unknown` (instance admins only)
 - `GET /cves/fetch-recent` - Fetch and store recent CVEs from NIST NVD (instance admins only)
 - `GET /cves/recent` - List stored CVEs that affect your assets
 - `GET /cves/search` - Search CVEs by product (and optional version)

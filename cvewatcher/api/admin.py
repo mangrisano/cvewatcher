@@ -14,9 +14,11 @@ from cvewatcher.schemas import (
     AdminInfo,
     AdminList,
     Message,
+    ServiceStatus,
+    ServiceStatusList,
 )
 from cvewatcher.security import admin, signed_in
-from cvewatcher.services import admins, audit
+from cvewatcher.services import admins, audit, status
 from cvewatcher.utils.ratelimit import InMemoryRateLimiter
 
 instance = RouteGroup(tags=("Administration",), access=admin)
@@ -97,6 +99,22 @@ async def become_admin(
     async with db.atomic():
         await _change(account, admin=True, by=account, ip=client_ip(request))
     return Message(message="You are now an instance admin")
+
+
+@instance.get("/admin/status")
+async def service_status() -> ServiceStatusList:
+    """Whether scans, sources and email work. Nothing about who uses them."""
+    return ServiceStatusList(
+        services=[
+            ServiceStatus(
+                name=s.name,
+                state=s.state.value,
+                detail=s.detail,
+                last_ok_at=s.last_ok_at,
+            )
+            for s in await status.overview()
+        ]
+    )
 
 
 @instance.get("/admin/admins")

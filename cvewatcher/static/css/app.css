@@ -625,6 +625,12 @@ a.link-btn { text-decoration: none; }
 .people + .invite-form { margin-top: var(--space-3); }
 #inviteMsg:not(.hidden) { margin-bottom: var(--space-3); }
 
+/* Service status */
+#statusCard { margin-bottom: var(--space-4); }
+.pill--ok { background: var(--accent-weak); color: var(--accent); }
+.pill--problem { background: var(--danger-bg); color: var(--danger-text); }
+.pill--off { background: var(--surface-2); color: var(--text-muted); }
+
 /* Two-step sign-in */
 .tf-choices { justify-content: flex-start; flex-wrap: wrap; }
 .tf-scan { display: grid; justify-items: center; gap: var(--space-2); text-align: center; }
