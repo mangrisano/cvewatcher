@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-22
+
+Rebuilt on Hinoki. Upgrading from 2.x needs a migration: see _Upgrading_.
+
+### Upgrading
+
+1. Upgrade to 2.14.x and start it once (Alembic head `b4c5d6e7f8a9`).
+2. Back up the database.
+3. Run `python -m cvewatcher.migrate` with 3.0. It converts the 2.14 schema
+   in place, and refuses any other 2.x revision without changing anything.
+
 ### Added
 
 - **CI check.** `check.py`, served at `/static/ci/check.py`, sends a project's
@@ -89,6 +100,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Framework.** FastAPI, SQLAlchemy, Alembic, APScheduler, uvicorn, httpx,
+  joserfc and pydantic-settings are replaced by Hinoki (`hinoki-api`), with
+  its Rust server, ORM, SQL migrations, jobs, email queue, HTTP clients and
+  JWT/Argon2 crypto. The package is `cvewatcher` (was `app`).
+- **Processes.** The web server (`hinoki serve`) no longer migrates the
+  database or runs the scheduler. Migrations run once per deployment
+  (`python -m cvewatcher.migrate`: `hinoki migrations apply`, plus the reason
+  when a migration fails). Scans of new assets and the monitoring and
+  digest cycles run in the job worker (`python -m cvewatcher.worker`). Account
+  emails are queued in the database and sent by the mail worker
+  (`python -m cvewatcher.mailworker`: `hinoki mail worker`, exiting cleanly
+  without SMTP), so a slow SMTP relay no longer delays the answer. Compose
+  always starts the mail worker. Both workers poll their queue every 2 seconds
+  when idle, not Hinoki's 0.25.
+- **Settings** are `CVEWATCHER_<NAME>` (`CVEWATCHER_DATABASE__URL`,
+  `CVEWATCHER_LOGGING__LEVEL`, `CVEWATCHER_SERVER__TRUSTED_PROXIES`, ...).
+  The 2.x names are still read, with a warning that lists them.
+  `OIDC_PROVIDERS__*` keep their names.
+- **Passwords** are hashed with Argon2id; 2.x PBKDF2 hashes still sign in and
+  are upgraded at the next sign-in. 2.x tokens stay valid.
+- **API.**
+  - `DELETE /user` is now `POST /user/delete`, with the same body. Hinoki
+    reads no request body on `DELETE`, so the confirmation could not arrive.
+  - Every date carries a UTC offset (`...+00:00`). 2.x used the database
+    session's offset, or none for CVE publish/modify dates.
+  - 422 answers list every problem, without `input`/`ctx`, and their `msg`
+    has no `Value error, ` prefix. A `loc` for a query parameter reads
+    `["query", "query", "<name>"]`.
+  - A rejected token answers `Invalid credentials.` with
+    `WWW-Authenticate: Bearer`.
+  - Static files are sent with an ETag (a reload answers `304`); HTML pages
+    keep `Cache-Control: no-cache`.
+  - `/x` and `/x/` still redirect to the declared spelling with `307`, as
+    FastAPI did.
 - **`GET /health` checks the database too.** It answers 503 (`Database
   unavailable`) when the database fails or does not answer within 3 seconds;
   it used to answer 200 as long as the web server ran. A probe that restarts
@@ -166,52 +211,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Export"; "Enterprise Security" no longer claims HTTPS enforcement, which is
   left to the reverse proxy, and lists what is built in; "Cloud Ready" no
   longer says it scales "from startup to enterprise".
-
-## [3.0.0] - unreleased (spike: port to Hinoki)
-
-### Changed
-
-- **Framework.** FastAPI, SQLAlchemy, Alembic, APScheduler, uvicorn, httpx,
-  joserfc and pydantic-settings are replaced by Hinoki (`hinoki-api`), with
-  its Rust server, ORM, SQL migrations, jobs, email queue, HTTP clients and
-  JWT/Argon2 crypto. The package is `cvewatcher` (was `app`).
-- **Processes.** The web server (`hinoki serve`) no longer migrates the
-  database or runs the scheduler. Migrations run once per deployment
-  (`python -m cvewatcher.migrate`: `hinoki migrations apply`, plus the reason
-  when a migration fails). Scans of new assets and the monitoring and
-  digest cycles run in the job worker (`python -m cvewatcher.worker`). Account
-  emails are queued in the database and sent by the mail worker
-  (`python -m cvewatcher.mailworker`: `hinoki mail worker`, exiting cleanly
-  without SMTP), so a slow SMTP relay no longer delays the answer. Compose
-  always starts the mail worker. Both workers poll their queue every 2 seconds
-  when idle, not Hinoki's 0.25.
-- **Settings** are `CVEWATCHER_<NAME>` (`CVEWATCHER_DATABASE__URL`,
-  `CVEWATCHER_LOGGING__LEVEL`, `CVEWATCHER_SERVER__TRUSTED_PROXIES`, ...).
-  The 2.x names are still read, with a warning that lists them.
-  `OIDC_PROVIDERS__*` keep their names.
-- **Passwords** are hashed with Argon2id; 2.x PBKDF2 hashes still sign in and
-  are upgraded at the next sign-in. 2.x tokens stay valid.
-- **API.**
-  - `DELETE /user` is now `POST /user/delete`, with the same body. Hinoki
-    reads no request body on `DELETE`, so the confirmation could not arrive.
-  - Every date carries a UTC offset (`...+00:00`). 2.x used the database
-    session's offset, or none for CVE publish/modify dates.
-  - 422 answers list every problem, without `input`/`ctx`, and their `msg`
-    has no `Value error, ` prefix. A `loc` for a query parameter reads
-    `["query", "query", "<name>"]`.
-  - A rejected token answers `Invalid credentials.` with
-    `WWW-Authenticate: Bearer`.
-  - Static files are sent with an ETag (a reload answers `304`); HTML pages
-    keep `Cache-Control: no-cache`.
-  - `/x` and `/x/` still redirect to the declared spelling with `307`, as
-    FastAPI did.
-
-### Upgrading
-
-1. Upgrade to 2.14.x and start it once (Alembic head `b4c5d6e7f8a9`).
-2. Back up the database.
-3. Run `python -m cvewatcher.migrate` with 3.0. It converts the 2.14 schema
-   in place, and refuses any other 2.x revision without changing anything.
 
 ## [2.14.1] - 2026-10-02
 
