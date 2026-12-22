@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797971990486,
+  "lastUpdate": 1797973046596,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -3240,6 +3240,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000002682036352386457",
             "extra": "mean: 44.2348899882738 usec\nrounds: 14653"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "403f9431c480c18c82a451dd73bf73ffb5f24867",
+          "message": "chore(release): 3.5.0",
+          "timestamp": "2026-12-22T21:57:08+01:00",
+          "tree_id": "eb26b83be519f05732486dae7b8e97b42072323e",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/403f9431c480c18c82a451dd73bf73ffb5f24867"
+        },
+        "date": 1797973045995,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 177959.3321519592,
+            "unit": "iter/sec",
+            "range": "stddev: 8.203030851209823e-7",
+            "extra": "mean: 5.619261366670568 usec\nrounds: 40491"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 104689.7383179951,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000007912714583566422",
+            "extra": "mean: 9.552034574415497 usec\nrounds: 25221"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 43636.796281744384,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000015719208052188745",
+            "extra": "mean: 22.916439454982484 usec\nrounds: 20332"
           }
         ]
       }
