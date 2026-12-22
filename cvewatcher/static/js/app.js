@@ -618,6 +618,8 @@
         $("inviteForm").reset();
         $("inviteRole").innerHTML = "";
         clearTimeout(findSearchTimer);
+        watchScans(0);
+        lastScanInfo = null;
         selectPage(false);
         assets = [];
         exposureById = null;
@@ -1170,6 +1172,56 @@
         else showSection("overview", { replace: true });
     }
 
+    // --- Scans under way ----------------------------------------------------
+    // New assets are scanned in the background, usually within seconds: the page
+    // shown reloads by itself as each scan ends. If none ends for two minutes
+    // (no worker running, say), it stops asking.
+    const SCAN_CHECK_MS = 2000;
+    const SCAN_CHECKS = 60;
+    const scanWatch = { timer: null, waiting: 0, checks: 0 };
+
+    // Told by each list how many assets have never been scanned.
+    function watchScans(waiting) {
+        clearTimeout(scanWatch.timer);
+        if (waiting !== scanWatch.waiting) scanWatch.checks = 0;
+        scanWatch.waiting = waiting;
+        if (scansUnderWay()) scanWatch.timer = setTimeout(checkScans, SCAN_CHECK_MS);
+    }
+
+    const scansUnderWay = () => scanWatch.waiting > 0 && scanWatch.checks < SCAN_CHECKS;
+
+    function scanText() {
+        const n = scanWatch.waiting;
+        if (!n) return "";
+        if (scansUnderWay()) return `Scanning ${plural(n, "asset", "assets")}\u2026`;
+        return `${plural(n, "asset", "assets")} not scanned yet${can("scan:run") ? " \u2014 use Rescan to check" : ""}.`;
+    }
+
+    async function checkScans() {
+        // Any other page loads its data, and calls watchScans, when it opens.
+        if (!["overview", "assets", "findings"].includes(currentSection) || !token()) return;
+        if (!document.hidden) {
+            scanWatch.checks++;
+            const res = await apiFetch("/findings?include_suppressed=false&limit=0").catch(() => null);
+            const data = res && res.ok ? await res.json().catch(() => null) : null;
+            if (data && data.unscanned_assets !== scanWatch.waiting) {
+                if (currentSection === "overview") loadOverview(false, { quiet: true });
+                else if (currentSection === "assets") loadAssets({ keep: true });
+                else if (currentSection === "findings") loadFindings();
+                return;
+            }
+        }
+        watchScans(scanWatch.waiting);
+        if (!scansUnderWay()) showScanText();
+    }
+
+    function showScanText() {
+        $("overviewScan").textContent = scanText();
+        $("overviewScan").classList.toggle("hidden", !scanWatch.waiting);
+        if (currentSection === "assets") renderAssets();
+        if (currentSection === "findings" && lastScanInfo) renderScanInfo(...lastScanInfo);
+    }
+
     // --- Overview ----------------------------------------------------------
     // The open findings to look at first, in the API's default order:
     // exploited (KEV), then severity, exploit probability and recency.
@@ -1431,6 +1483,8 @@
         renderTriage(triage || summary.by_status || {});
         renderUrgent(urgent);
         renderChanges(changes);
+        watchScans(summary.unscanned_assets);
+        showScanText();
         $("overviewGrid").classList.remove("hidden");
     }
 
@@ -1521,6 +1575,10 @@
     function exposureCell(a) {
         if (!exposureById) return '<span class="dash">\u2014</span>';
         const e = exposureById.get(String(a.id));
+        // "None" is for what was checked.
+        if (!e && !a.last_scanned_at) {
+            return `<span class="exposure__none">${scansUnderWay() ? "Scanning\u2026" : "Not scanned yet"}</span>`;
+        }
         if (!e) return '<span class="exposure__none">None</span>';
         const sevU = (e.worst || "UNKNOWN").toUpperCase();
         const what = e.total === 1 ? "1 vulnerability" : `${formatCount(e.total)} vulnerabilities`;
@@ -1566,6 +1624,7 @@
         assets = list;
         exposureById = exposure;
         $("assetsLoading").classList.add("hidden");
+        watchScans(assets.filter((a) => !a.last_scanned_at).length);
         renderAssets();
     }
 
@@ -1860,6 +1919,7 @@
             $("findRefresh")?.classList.remove("is-busy");
         }
         findState.matched = matched;
+        watchScans(data.unscanned_assets);
         renderScanInfo(data, notice);
         renderFindings(data.findings || []);
     }
@@ -1931,15 +1991,15 @@
         });
     }
 
+    let lastScanInfo = null;
     function renderScanInfo(data, notice) {
+        lastScanInfo = [data, notice];
         const parts = notice ? [notice] : [];
         if (data.last_scan) {
             parts.push("Last scan: " + new Date(data.last_scan).toLocaleString());
         }
         if (data.unscanned_assets) {
-            parts.push(
-                `${data.unscanned_assets} asset(s) not scanned yet${can("scan:run") ? " \u2014 use Rescan to check them" : ""}.`
-            );
+            parts.push(scanText());
         }
         $("findScanInfo").textContent = parts.join(" \u00b7 ");
         $("findScanInfo").classList.toggle("hidden", !parts.length);

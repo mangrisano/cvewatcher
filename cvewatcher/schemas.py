@@ -514,6 +514,8 @@ class AssetResponse(Schema):
     user_email: str
     description: str | None = None
     created_at: datetime | None
+    # None until its first scan ends, or the first after it was re-identified.
+    last_scanned_at: datetime | None = None
 
 
 class AssetExposure(Schema):

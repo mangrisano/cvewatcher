@@ -296,6 +296,8 @@ async def update_asset(
     }
     for key, value in changes.items():
         setattr(asset, key, value)
+    if identity_changed:
+        asset.last_scanned_at = None  # what it is now was never scanned
     await asset.asave()
     if changed:
         await audit.record_asset(

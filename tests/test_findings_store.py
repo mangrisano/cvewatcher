@@ -234,6 +234,26 @@ def _use_sources(monkeypatch, source, enricher=None):
     monkeypatch.setattr(monitoring, "enrichment_service", enricher or _Enricher())
 
 
+async def test_an_asset_says_whether_it_was_scanned_as_it_is_now(client, monkeypatch):
+    token = await _token(client, "scanned")
+    made = await client.post("/assets/", token=token, json={"name": "lib"})
+    path = f"/assets/{made.body['id']}"
+
+    async def scanned():
+        return (await client.get(path, token=token)).body["last_scanned_at"]
+
+    assert made.body["last_scanned_at"] is None
+    _use_sources(monkeypatch, _Source([]))
+    await client.get("/findings", query="refresh=true&limit=0", token=token)
+    when = await scanned()
+    assert when is not None
+
+    await client.patch(path, token=token, json={"description": "x"})
+    assert await scanned() == when
+    await client.patch(path, token=token, json={"version": "2"})
+    assert await scanned() is None
+
+
 async def test_findings_api_pages_and_reports_scan_state(client, monkeypatch):
     token = await _token(client, "pager")
     await client.post("/assets/", token=token, json={"name": "lib", "version": "1"})

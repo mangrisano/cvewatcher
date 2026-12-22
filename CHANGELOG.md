@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The dashboard updates by itself when a new asset's scan ends.** The overview,
+  opened in the seconds before, kept the old numbers until the next visit. It now
+  says that a scan is under way, as the assets page does instead of _None_.
+  `GET /assets` has `last_scanned_at`, empty again after an asset is re-identified.
+
 ## [3.2.0] - 2026-12-22
 
 Instance admins managed in the dashboard, and an easier choice of team.
