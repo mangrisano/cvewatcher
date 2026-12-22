@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797963966404,
+  "lastUpdate": 1797965080423,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -3105,6 +3105,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000001476647059538536",
             "extra": "mean: 21.987385685197307 usec\nrounds: 21712"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "0fbe06f3db8b7323c353826446b81da51d2443f6",
+          "message": "feat: tell admins apart in the notices, and delete delivered emails",
+          "timestamp": "2026-12-22T19:44:08+01:00",
+          "tree_id": "854d6288c4fddc2a282ee508598df665c960a2d7",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/0fbe06f3db8b7323c353826446b81da51d2443f6"
+        },
+        "date": 1797965079755,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 146717.6274519936,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000025793695783145874",
+            "extra": "mean: 6.815813596271536 usec\nrounds: 39570"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 93198.98380971765,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000003988291604876774",
+            "extra": "mean: 10.729730723691992 usec\nrounds: 24525"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 34314.39267634218,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000002196712257017044",
+            "extra": "mean: 29.142290508595924 usec\nrounds: 18743"
           }
         ]
       }
