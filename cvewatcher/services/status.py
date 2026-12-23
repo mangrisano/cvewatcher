@@ -74,15 +74,21 @@ async def save() -> None:
 
 
 async def overview() -> list[Status]:
-    rows = {row.name: row for row in await ServiceCheck.all()}
-    return [
-        _worker(rows.get(Service.WORKER)),
-        _monitoring(rows.get(Service.MONITORING)),
-        _source("NIST NVD", rows.get(Service.NVD)),
-        _source("OSV.dev", rows.get(Service.OSV)),
-        _source("CISA KEV", rows.get(Service.KEV)),
-        await _email(),
-    ]
+    return [*judge(await checks()).values(), await _email()]
+
+
+async def checks() -> dict[str, ServiceCheck]:
+    return {row.name: row for row in await ServiceCheck.all()}
+
+
+def judge(rows: dict[str, ServiceCheck]) -> dict[Service, Status]:
+    return {
+        Service.WORKER: _worker(rows.get(Service.WORKER)),
+        Service.MONITORING: _monitoring(rows.get(Service.MONITORING)),
+        Service.NVD: _source("NIST NVD", rows.get(Service.NVD)),
+        Service.OSV: _source("OSV.dev", rows.get(Service.OSV)),
+        Service.KEV: _source("CISA KEV", rows.get(Service.KEV)),
+    }
 
 
 def _worker(row: ServiceCheck | None) -> Status:

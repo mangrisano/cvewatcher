@@ -230,6 +230,34 @@ async def send_admin_changed_notice(
     )
 
 
+async def send_services_notice(
+    email: str, services: list[tuple[str, str, datetime | None]], *, working: bool
+) -> None:
+    """``services``: name, what is wrong, and when it last worked."""
+    names = ", ".join(name for name, _, _ in services)
+    if working:
+        subject = f"Working again: {names}"
+        text = f"Working again on your CVE Watcher server: {names}."
+    else:
+        subject = f"Not working: {names}"
+        lines = [
+            f"- {name}. {detail}. Last worked: "
+            + (f"{last:%Y-%m-%d %H:%M} UTC" if last else "never")
+            for name, detail, last in services
+        ]
+        text = (
+            "Something stopped working on your CVE Watcher server:\n\n"
+            + "\n".join(lines)
+            + "\n\nYou will get another email when it works again, and none until then."
+        )
+    if base := get_settings().base_url:
+        text += f"\n\nService status is in Administration: {base}/dashboard"
+    text += "\n\nYou receive this because you are an instance admin."
+    await _enqueue(
+        email, f"[CVE Watcher] {subject}", text, f"services:{secrets.token_hex(16)}"
+    )
+
+
 async def purge_delivered() -> int:
     """Delete the emails delivered, and those given up on after a week.
 

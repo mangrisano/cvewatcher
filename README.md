@@ -197,6 +197,13 @@ The same page has the **service status**: whether the background worker runs, wh
 the last periodic scan finished, whether NVD, OSV.dev and CISA KEV answer, and
 whether emails leave. It has only times and counts, never whose assets or addresses.
 
+With SMTP set, the admins also get **an email when one of them stops**, and another
+when it works again: the worker after 5 minutes of silence, the periodic scan after
+an hour late or failed, a source when it still does not answer an hour or more after
+the first failure. While the worker is down only that is told, since the rest depends
+on it. The web server does the check, so it cannot tell that itself, the mail worker
+or the mail server is down: watch those from outside.
+
 **What the server's log has**: starts, scans and errors, with internal ids. Never
 passwords, codes, tokens, or users' addresses, software and vulnerabilities. The
 Compose file keeps 30 MB of it per service, and turns off the line per request

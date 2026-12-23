@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading
+
+1. Back up the database.
+2. Run `python -m cvewatcher.migrate`. It applies `inventory 0008`.
+
+### Added
+
+- **Instance admins get an email when a service stops** (the background worker, the
+  periodic scan, NVD, OSV.dev or CISA KEV), and one when it works again. It needs SMTP.
+
 ### Fixed
 
 - **An alert on Slack, Teams, Discord or Telegram was lost if the service did not

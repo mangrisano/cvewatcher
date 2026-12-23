@@ -17,6 +17,7 @@ from cvewatcher import __version__
 from cvewatcher.clients import ALL_CLIENTS
 from cvewatcher.config import use_settings
 from cvewatcher.jobs import JOBS, schedule_cycles
+from cvewatcher.services import watch
 from cvewatcher.services.blocklist import BlocklistUnavailableError
 from cvewatcher.services.notifications import email_settings
 from cvewatcher.services.nvd import NvdUnavailableError
@@ -55,6 +56,8 @@ def modules(email: EmailSettings | None = None) -> list[Module]:
 async def _started(ctx: ModuleContext) -> None:
     logger.info("Starting CVE Watcher %s", __version__)
     await schedule_cycles()
+    # In the web server too: a worker that stopped cannot tell anybody.
+    ctx.tasks.start_soon(watch.run(), name="service-watch")
 
 
 def create_app(

@@ -81,6 +81,9 @@ class ServiceCheck(Model):
     name: str = pk(max_length=20)
     ok_at: datetime | None = None
     failed_at: datetime | None = None
+    # The outage going on, as services.watch sees it, and when the admins were told.
+    down_since: datetime | None = None
+    alerted_at: datetime | None = None
 
 
 @db.table("asset_cves")
