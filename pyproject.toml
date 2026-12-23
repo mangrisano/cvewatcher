@@ -1,6 +1,6 @@
 [project]
 name = "cvewatcher"
-version = "3.6.0"
+version = "3.7.0"
 description = "Self-hosted vulnerability monitoring: track your software or import an SBOM, match it against NVD and OSV.dev, and get alerted when a new CVE affects you."
 readme = "README.md"
 license = "MIT"

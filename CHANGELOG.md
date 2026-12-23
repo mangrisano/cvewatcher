@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-23
+
+Instance admins are told when a service stops, and chat alerts survive a service that
+does not answer.
+
 ### Upgrading
 
 1. Back up the database.
