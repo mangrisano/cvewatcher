@@ -296,7 +296,7 @@ async def test_new_assets_are_scanned_in_the_background(make_app, monkeypatch):
         }
         await a.client.post("/assets/import-sbom", token=token, json=sbom)
         assert scanned == []  # not in the request
-        assert await a.run_jobs() == 2
+        assert await a.run_jobs() == 3  # and ChatPurge, always on
 
     # Two jobs, one per request; the worker does not promise their order.
     assert created["id"] in {str(i) for i in scanned}

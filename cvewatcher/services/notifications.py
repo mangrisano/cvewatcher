@@ -7,6 +7,7 @@ whether it delivered them.
 
 import logging
 import re
+from enum import StrEnum
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
@@ -137,17 +138,55 @@ async def _http_post(url: str, json: Any, timeout: float) -> ClientResponse:
     )
 
 
-async def _post_json(channel: str, url: str, payload: Any, timeout: int) -> bool:
+class Outcome(StrEnum):
+    DELIVERED = "delivered"
+    # The service did not answer, or not now: the same message may pass later.
+    UNAVAILABLE = "unavailable"
+    # The webhook is gone or the message is wrong: insisting changes nothing.
+    REFUSED = "refused"
+
+
+_TRY_LATER = frozenset({408, 425, 429})
+
+
+async def _post_json(channel: str, url: str, payload: Any, timeout: int) -> Outcome:
     # The URL is not logged: webhook URLs embed their credentials.
     try:
         response = await _http_post(url, json=payload, timeout=timeout)
     except HTTPClientError as e:
         logger.error("%s notification failed: %s", channel, type(e).__name__)
-        return False
-    if not 200 <= response.status < 300:
-        logger.error("%s notification failed: HTTP %s", channel, response.status)
-        return False
-    return True
+        return Outcome.UNAVAILABLE
+    if 200 <= response.status < 300:
+        return Outcome.DELIVERED
+    logger.error("%s notification failed: HTTP %s", channel, response.status)
+    if response.status >= 500 or response.status in _TRY_LATER:
+        return Outcome.UNAVAILABLE
+    return Outcome.REFUSED
+
+
+class ChatNotifier:
+    """A chat service: the messages that tell some findings, and how to send one.
+
+    Apart, so that a queued message is retried alone: those already delivered are
+    not sent again.
+    """
+
+    name: str
+
+    def __init__(self, webhook_url: str, timeout: int = 10):
+        self.webhook_url = webhook_url
+        self.timeout = timeout
+
+    def messages(self, findings: list[Finding]) -> list[dict[str, Any]]:
+        raise NotImplementedError
+
+    async def send(self, message: dict[str, Any]) -> Outcome:
+        return await _post_json(self.name, self.webhook_url, message, self.timeout)
+
+    async def notify(self, findings: list[Finding]) -> bool:
+        """Send everything now, once; whether all of it was delivered."""
+        outcomes = [await self.send(message) for message in self.messages(findings)]
+        return all(outcome is Outcome.DELIVERED for outcome in outcomes)
 
 
 def _slack_escape(text: str) -> str:
@@ -155,29 +194,23 @@ def _slack_escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-class SlackNotifier:
+class SlackNotifier(ChatNotifier):
     """Posts a formatted message to a Slack incoming webhook."""
 
-    def __init__(self, webhook_url: str, timeout: int = 10):
-        self.webhook_url = webhook_url
-        self.timeout = timeout
+    name = "Slack"
 
-    async def notify(self, findings: list[Finding]) -> bool:
+    def messages(self, findings: list[Finding]) -> list[dict[str, Any]]:
         header = f"*CVE Watcher* — {_headline(findings)}"
         lines = "\n".join(f"• {_slack_escape(line)}" for line in _chat_lines(findings))
-        return await _post_json(
-            "Slack", self.webhook_url, {"text": f"{header}\n{lines}"}, self.timeout
-        )
+        return [{"text": f"{header}\n{lines}"}]
 
 
-class TeamsNotifier:
+class TeamsNotifier(ChatNotifier):
     """Posts an Adaptive Card to a Microsoft Teams webhook (Workflows or legacy)."""
 
-    def __init__(self, webhook_url: str, timeout: int = 10):
-        self.webhook_url = webhook_url
-        self.timeout = timeout
+    name = "Teams"
 
-    async def notify(self, findings: list[Finding]) -> bool:
+    def messages(self, findings: list[Finding]) -> list[dict[str, Any]]:
         body = [
             {
                 "type": "TextBlock",
@@ -195,7 +228,7 @@ class TeamsNotifier:
             "version": "1.4",
             "body": body,
         }
-        payload = {
+        message = {
             "type": "message",
             "attachments": [
                 {
@@ -204,52 +237,44 @@ class TeamsNotifier:
                 }
             ],
         }
-        return await _post_json("Teams", self.webhook_url, payload, self.timeout)
+        return [message]
 
 
-class DiscordNotifier:
+class DiscordNotifier(ChatNotifier):
     """Posts messages to a Discord webhook, split to fit Discord's size limit."""
 
-    def __init__(self, webhook_url: str, timeout: int = 10):
-        self.webhook_url = webhook_url
-        self.timeout = timeout
+    name = "Discord"
 
-    async def notify(self, findings: list[Finding]) -> bool:
-        delivered = True
-        for content in _chunks(
-            [f"**CVE Watcher** — {_headline(findings)}"] + _chat_lines(findings),
-            DISCORD_MAX_CHARS,
-        ):
-            # Asset names are user text: never let them ping @everyone.
-            payload = {"content": content, "allowed_mentions": {"parse": []}}
-            if not await _post_json("Discord", self.webhook_url, payload, self.timeout):
-                delivered = False
-        return delivered
+    def messages(self, findings: list[Finding]) -> list[dict[str, Any]]:
+        lines = [f"**CVE Watcher** — {_headline(findings)}"] + _chat_lines(findings)
+        # Asset names are user text: never let them ping @everyone.
+        return [
+            {"content": content, "allowed_mentions": {"parse": []}}
+            for content in _chunks(lines, DISCORD_MAX_CHARS)
+        ]
 
 
-class TelegramNotifier:
+class TelegramNotifier(ChatNotifier):
     """Sends messages through a Telegram bot to a chat, split to fit the limit."""
 
-    def __init__(self, bot_token: str, chat_id: str, timeout: int = 10):
-        self.url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-        self.chat_id = chat_id
-        self.timeout = timeout
+    name = "Telegram"
 
-    async def notify(self, findings: list[Finding]) -> bool:
-        delivered = True
-        for text in _chunks(
-            [f"CVE Watcher — {_headline(findings)}"] + _chat_lines(findings),
-            TELEGRAM_MAX_CHARS,
-        ):
-            # Plain text (no parse_mode): asset names can't inject markup.
-            payload = {
-                "chat_id": self.chat_id,
-                "text": text,
-                "disable_web_page_preview": True,
-            }
-            if not await _post_json("Telegram", self.url, payload, self.timeout):
-                delivered = False
-        return delivered
+    def __init__(self, bot_token: str, chat_id: str, timeout: int = 10):
+        super().__init__(
+            f"https://api.telegram.org/bot{bot_token}/sendMessage", timeout
+        )
+        self.chat_id = chat_id
+
+    def messages(self, findings: list[Finding]) -> list[dict[str, Any]]:
+        lines = [f"CVE Watcher — {_headline(findings)}"] + _chat_lines(findings)
+        # Plain text (no parse_mode): asset names can't inject markup.
+        return [
+            {"text": text, "disable_web_page_preview": True}
+            for text in _chunks(lines, TELEGRAM_MAX_CHARS)
+        ]
+
+    async def send(self, message: dict[str, Any]) -> Outcome:
+        return await super().send({"chat_id": self.chat_id, **message})
 
 
 def _chunks(lines: list[str], limit: int) -> list[str]:

@@ -159,7 +159,7 @@ async def test_a_run_enqueues_the_next_slot(make_app, monkeypatch):
     ) as a:
         slot = int(time.time() // 3600)
         # The current slot is due now; the next one waits for its time.
-        assert await a.run_jobs() == 1
+        assert await a.run_jobs() == 2  # and ChatPurge, always on
         assert len(runs) == 1
 
         rows = await _cycle_jobs(a, MonitoringCycle)
@@ -184,7 +184,7 @@ async def test_a_disabled_cycle_stops_its_chain(make_app, monkeypatch):
     ) as a:
         # Turned off after the run was queued: it does nothing and ends the chain.
         monkeypatch.setattr(MonitoringCycle, "enabled", classmethod(lambda cls: False))
-        assert await a.run_jobs() == 1
+        assert await a.run_jobs() == 2  # and ChatPurge, always on
         assert runs == []
         rows = await _cycle_jobs(a, MonitoringCycle)
         assert [row for row in rows if row["status"] == "pending"] == []

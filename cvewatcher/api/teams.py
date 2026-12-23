@@ -387,7 +387,8 @@ async def send_team_test(team_id: UUID, caller: Caller[User]) -> TestResults:
     team, _ = await _reading(team_id, caller.user, Permission.MEMBERS)
     row = await TeamNotification.aget_or_none(team_id=team.id)
     return await alertsettings.send_test(
-        caller.user.email, team_notifiers(AlertPreferences.from_row(row))
+        caller.user.email,
+        team_notifiers(AlertPreferences.from_row(row), at_once=True),
     )
 
 

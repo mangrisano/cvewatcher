@@ -415,10 +415,10 @@ async def test_the_teams_own_channels_get_its_alerts_only(client, monkeypatch):
     sent = []
 
     async def notify(self, findings):
-        sent.append((self.webhook_url, [f["cve_id"] for f in findings]))
+        sent.append((self.chat.webhook_url, [f["cve_id"] for f in findings]))
         return True
 
-    monkeypatch.setattr(alerts.SlackNotifier, "notify", notify)
+    monkeypatch.setattr(alerts.QueuedChat, "notify", notify)
     alert = {"alert": "new", "severity": "HIGH", "status": "open"}
     await alerts.deliver_alerts(
         [

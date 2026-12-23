@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **An alert on Slack, Teams, Discord or Telegram was lost if the service did not
+  answer at that moment.** It is now queued and retried for about a day, as emails
+  are. A channel removed meanwhile gets nothing; a webhook that no longer exists is
+  not retried.
+
 ## [3.6.0] - 2026-12-22
 
 Two-step sign-in can be required for everyone. There is no migration: replace the

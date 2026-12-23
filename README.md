@@ -370,8 +370,8 @@ Alerts go only to the asset's team, never to who runs the server:
 - **Shared teams** can have their own Slack, Microsoft Teams, Discord or
   Telegram channel (_Team_ → _Chat channels_), set by an owner or admin.
 
-Alerts and digests by email are queued: if the mail server is down, they are retried
-for about a day. Chat messages are sent once.
+Alerts and digests are queued: if the mail server or the chat service does not
+answer, they are retried for about a day.
 
 Independently, `DIGEST_ENABLED` emails each user a periodic digest of the
 active findings of their teams.

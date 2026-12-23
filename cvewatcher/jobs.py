@@ -24,7 +24,12 @@ from hinoki.jobs import Job, JobContext
 from cvewatcher.apps.accounts import emails
 from cvewatcher.config import get_settings
 from cvewatcher.services import audit, digest, scanning, status
-from cvewatcher.services.alerts import deliver_alerts, extract_alerts
+from cvewatcher.services.alerts import (
+    SendChatMessages,
+    deliver_alerts,
+    extract_alerts,
+    purge_chat_messages,
+)
 from cvewatcher.services.monitoring import CVEMonitoringService
 from cvewatcher.services.notifications import email_available
 
@@ -168,8 +173,24 @@ class MailPurge(_Cycle):
         logger.info("Outbox: %d delivered or failed email(s) deleted", deleted)
 
 
-_CYCLES = (MonitoringCycle, DigestCycle, AuditPurge, MailPurge)
-JOBS = (ScanAssets, *_CYCLES)
+class ChatPurge(_Cycle):
+    """Hourly: delete the chat messages sent, which name the users' assets."""
+
+    @classmethod
+    def enabled(cls) -> bool:
+        return True
+
+    @classmethod
+    def interval_seconds(cls) -> int:
+        return 3600
+
+    async def work(self) -> None:
+        deleted = await purge_chat_messages()
+        logger.info("Chat: %d sent or failed message(s) deleted", deleted)
+
+
+_CYCLES = (MonitoringCycle, DigestCycle, AuditPurge, MailPurge, ChatPurge)
+JOBS = (ScanAssets, SendChatMessages, *_CYCLES)
 
 
 async def schedule_cycles() -> None:
