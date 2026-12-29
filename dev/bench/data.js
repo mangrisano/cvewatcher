@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798038429500,
+  "lastUpdate": 1798566451029,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -3465,6 +3465,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000011808022999639728",
             "extra": "mean: 22.36298976970152 usec\nrounds: 22971"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "dc89610aec6d603cbc0582e31a1cfd39e3edeea7",
+          "message": "feat: projects in the alerts, and updated from CI\n\nEmails, chat messages and the digest name the projects that use the\npackage. check.py --project NAME --update updates the project with the\nSBOM it has checked, whatever the check finds. It needs a token that may\nalso change assets; without --update nothing is stored.",
+          "timestamp": "2026-12-29T18:47:07+01:00",
+          "tree_id": "8609d07a21f5781c6b73d600c7d73e9589563473",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/dc89610aec6d603cbc0582e31a1cfd39e3edeea7"
+        },
+        "date": 1798566449744,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 127964.42807945996,
+            "unit": "iter/sec",
+            "range": "stddev: 8.324358464952415e-7",
+            "extra": "mean: 7.814671741267398 usec\nrounds: 39609"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 89836.49869656135,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000003287206275021231",
+            "extra": "mean: 11.131333194291962 usec\nrounds: 23974"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 32994.22231358147,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000020499881628253856",
+            "extra": "mean: 30.30833672925724 usec\nrounds: 18748"
           }
         ]
       }
