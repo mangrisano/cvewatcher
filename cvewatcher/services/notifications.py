@@ -30,6 +30,20 @@ TELEGRAM_MAX_CHARS = 4096
 _ALERT_LABELS = {"kev_added": "NOW IN KEV", "test": "TEST"}
 
 
+# A line names at most this many of the projects that use an asset.
+MAX_PROJECTS = 3
+
+
+def used_by(projects: list[str] | None) -> str:
+    """`` (used by portal, signing and 2 more)``, or nothing if no project does."""
+    if not projects:
+        return ""
+    shown, more = projects[:MAX_PROJECTS], len(projects) - MAX_PROJECTS
+    if more > 0:
+        return f" (used by {', '.join(shown)} and {more} more)"
+    return f" (used by {', '.join(shown)})"
+
+
 def _format_finding(finding: Finding) -> str:
     """One-line human summary of a finding, including KEV/EPSS triage signals."""
     rating = finding.get("severity") or "UNKNOWN"
@@ -38,7 +52,8 @@ def _format_finding(finding: Finding) -> str:
     parts = [
         f"{finding.get('cve_id')}",
         f"[{rating}]",
-        f"{finding.get('asset_name')} v{finding.get('asset_version')}",
+        f"{finding.get('asset_name')} v{finding.get('asset_version')}"
+        + used_by(finding.get("projects")),
     ]
     alert = finding.get("alert")
     if alert == "severity_raised":

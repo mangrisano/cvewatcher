@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Vulnerabilities can be filtered by project, in the dashboard, in `GET /findings` and
   in its export (`project_id`). Each one says which projects it affects.
 - **Archived assets** can be listed and restored (`POST /assets/{id}/restore`).
+- **Alerts and digests name the projects** that use the vulnerable asset.
+- **`check.py --project NAME --update`** updates the project after the check, for the
+  pipeline of a release. Its token also needs `assets:write`; without the options the
+  command stores nothing, as before.
 - `GET`, `POST /projects` and `GET`, `PATCH`, `DELETE /projects/{id}`.
 - `GET /assets/` says which projects use each asset; `?archived=true` lists the
   archived ones.

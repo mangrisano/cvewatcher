@@ -3,6 +3,8 @@
 import importlib.util
 import io
 import json
+import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -367,3 +369,106 @@ def test_untrusted_text_cannot_command_the_build_log(server, capsys):
     out = capsys.readouterr().out
     assert "\x1b" not in out and "##" not in out
     assert not any(line.strip().startswith("::") for line in out.splitlines())
+
+
+# Updating a project after the check.
+
+UPDATE = ["--project", "Customer portal", "--update"]
+
+
+def _updated(**values):
+    return {
+        "imported_into": {"name": "Customer portal", "assets": 3},
+        "created": 2,
+        "restored": [],
+        "removed": ["lodash@4.17.15"],
+        **values,
+    }
+
+
+@pytest.mark.parametrize("found, code", [((), 0), ((_found(),), 1)])
+def test_the_project_is_updated_whatever_the_check_finds(server, capsys, found, code):
+    server.answer(200, _result(*found))
+    server.answer(200, _updated())
+    assert command.main([server.sbom, *UPDATE]) == code
+    assert server.seen[1] == (
+        "/assets/import-sbom?project=Customer+portal",
+        "Bearer cvw_secret",
+        b"{}",
+    )
+    assert (
+        "UPDATED: project Customer portal uses 3 packages (2 added, 1 no longer used)"
+        in capsys.readouterr().out
+    )
+
+
+def test_the_project_is_updated_when_the_check_cannot_be_made(server, capsys):
+    server.answer(400, {"detail": "The SBOM lists no package that can be checked"})
+    server.answer(200, _updated(created=0, removed=[]))
+    assert command.main([server.sbom, *UPDATE]) == 2
+    out, err = capsys.readouterr()
+    assert "(nothing changed)" in out and "NOT CHECKED" in err
+
+
+@pytest.mark.parametrize(
+    "status, payload, message",
+    [
+        (403, {"detail": "x"}, "may not change assets"),
+        (400, {"detail": "The project is unchanged"}, "is unchanged (HTTP 400)"),
+        (200, {"imported_into": None}, "does not answer like CVE Watcher"),
+        (200, {"imported_into": {}}, "unexpected answer"),
+    ],
+)
+def test_a_project_not_updated_is_an_error(server, capsys, status, payload, message):
+    server.answer(200, _result())
+    server.answer(status, payload)
+    assert command.main([server.sbom, *UPDATE]) == 2
+    err = capsys.readouterr().err
+    assert "NOT UPDATED" in err and message in err
+
+
+def test_the_build_log_has_the_check_before_the_update(server):
+    server.answer(200, _result())
+    server.answer(403, {"detail": "x"})
+    done = subprocess.run(
+        [sys.executable, str(_SCRIPT), server.sbom, *UPDATE],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=30,
+    )
+    assert done.returncode == 2
+    assert 0 <= done.stdout.find("PASSED") < done.stdout.find("NOT UPDATED")
+
+
+@pytest.mark.parametrize(
+    "options", [["--update"], UPDATE[:2], ["--project", " ", "--update"]]
+)
+def test_a_project_is_only_updated_if_both_options_say_so(server, options):
+    with pytest.raises(SystemExit) as stopped:
+        command.main([server.sbom, *options])
+    assert stopped.value.code == 2
+    assert server.seen == []
+
+
+async def test_a_token_that_only_checks_cannot_update_a_project(client, osv_answers):
+    _, session = await _sign_in(client, "releaser")
+    body = json.dumps(_cyclonedx(LODASH)).encode()
+    for permissions, status in (
+        (["sbom:check"], 403),
+        (["sbom:check", "assets:write"], 200),
+    ):
+        token, _ = await _create(client, session, permissions=permissions)
+        assert (await _check(client, token, LODASH)).status == 200
+        reply = await client.post(
+            "/assets/import-sbom",
+            query="project=portal",
+            body=body,
+            headers={"content-type": "application/json"},
+            token=token,
+        )
+        assert reply.status == status, reply.body
+    # The command reads these from the real answer.
+    assert command.update_report(reply.body) == (
+        "UPDATED: project portal uses 1 package (1 added)"
+    )
