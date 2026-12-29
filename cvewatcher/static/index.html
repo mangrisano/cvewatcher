@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CVE Watcher</title>
     <link rel="stylesheet" href="/static/css/tokens.css?v=2">
-    <link rel="stylesheet" href="/static/css/app.css?v=48">
+    <link rel="stylesheet" href="/static/css/app.css?v=49">
 </head>
 
 <body>
@@ -197,6 +197,13 @@
                         <path d="M12 22.08V12" />
                     </svg>
                     <span>Assets</span>
+                </a>
+                <a href="#/projects" class="nav__item" data-section="projects">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                    </svg>
+                    <span>Projects</span>
                 </a>
                 <a href="#/findings" class="nav__item" data-section="findings">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
@@ -422,6 +429,11 @@
                     <div class="section-head">
                         <div class="section-head__filters">
                             <input id="assetFilter" class="input-sm" placeholder="Filter assets…">
+                            <div id="assetView" class="segment segment--filter" role="group" aria-label="Which assets">
+                                <button type="button" data-view="" aria-pressed="true">Tracked</button>
+                                <button type="button" data-view="archived" aria-pressed="false"
+                                    data-tip="No project uses them any more: not scanned, history kept">Archived</button>
+                            </div>
                         </div>
                         <div class="section-head__actions">
                             <button id="sbomImportBtn" class="btn" data-needs="assets:write"
@@ -440,7 +452,7 @@
                                 <tr>
                                     <th>Name</th>
                                     <th>Version</th>
-                                    <th data-tip="Active vulnerabilities: worst severity, how many, how many in KEV">
+                                    <th id="assetStateHead" data-tip="Active vulnerabilities: worst severity, how many, how many in KEV">
                                         Vulnerabilities</th>
                                     <th data-tip="Package ecosystem (enables OSV.dev matching)">Ecosystem</th>
                                     <th data-tip="How CVEs are matched: by CPE identifier or product-name keyword">
@@ -452,6 +464,92 @@
                             </thead>
                             <tbody id="assetsBody"></tbody>
                         </table>
+                    </div>
+                </section>
+
+                <!-- Projects: the list, or one of them -->
+                <section id="section-projects" class="section hidden">
+                    <div class="section-head">
+                        <div class="section-head__filters">
+                            <a href="#/projects" id="projectBack" class="link-btn hidden">&lsaquo; All projects</a>
+                        </div>
+                        <div class="section-head__actions">
+                            <button id="projectRename" class="btn hidden" data-needs="assets:write">Rename</button>
+                            <button id="projectDelete" class="btn btn--danger hidden" data-needs="assets:write">Delete</button>
+                            <button id="projectImport" class="btn btn--primary" data-needs="assets:write"
+                                data-tip="Track the packages of a CycloneDX or SPDX JSON file">Import SBOM</button>
+                        </div>
+                    </div>
+                    <div id="projectSbomResult" class="section-note hidden"></div>
+                    <div id="projectsLoading" class="muted">Loading projects&hellip;</div>
+                    <div id="projectsError" class="alert alert--error load-error hidden">
+                        <span id="projectsErrorText"></span>
+                        <button type="button" id="projectsRetry" class="btn btn--sm">Try again</button>
+                    </div>
+                    <div id="projectsEmpty" class="placeholder hidden">No projects yet. Import the SBOM of one of your
+                        products: its packages are kept up to date by the next imports.</div>
+                    <div id="projectsTableWrap" class="table-wrap hidden">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th data-tip="Active vulnerabilities, by severity">Vulnerabilities</th>
+                                    <th data-tip="In CISA Known Exploited Vulnerabilities - actively exploited">KEV</th>
+                                    <th>Assets</th>
+                                    <th>Last import</th>
+                                </tr>
+                            </thead>
+                            <tbody id="projectsBody"></tbody>
+                        </table>
+                    </div>
+                    <div id="projectView" class="hidden">
+                        <p id="projectImported" class="section-note muted"></p>
+                        <div class="stats">
+                            <button type="button" class="stat" data-project-sort=""
+                                data-tip="Open the project's vulnerabilities">
+                                <span class="stat__label">Vulnerabilities</span>
+                                <span id="projectFindings" class="stat__value">0</span>
+                            </button>
+                            <button type="button" class="stat stat--danger" data-project-sort="kev"
+                                data-tip="In CISA Known Exploited Vulnerabilities - actively exploited">
+                                <span class="stat__label">KEV &middot; exploited</span>
+                                <span id="projectKev" class="stat__value">0</span>
+                            </button>
+                            <button type="button" class="stat" data-project-sort="severity"
+                                data-tip="Active vulnerabilities rated Critical or High">
+                                <span class="stat__label">Critical + High</span>
+                                <span id="projectCritHigh" class="stat__value">0</span>
+                            </button>
+                            <div class="stat">
+                                <span class="stat__label">Assets</span>
+                                <div id="projectAssets" class="stat__value">0</div>
+                            </div>
+                        </div>
+                        <div class="cards-2">
+                            <div class="card">
+                                <h2 class="card__title">By severity</h2>
+                                <div id="projectBars"></div>
+                            </div>
+                            <div class="card">
+                                <h2 class="card__title">Time to resolve &middot; last 12 months</h2>
+                                <div id="projectTimes"></div>
+                            </div>
+                        </div>
+                        <h2 class="card__title project-assets__title">Assets it uses</h2>
+                        <div class="table-wrap">
+                            <table class="table">
+                                <thead>
+                                    <tr>
+                                        <th>Name</th>
+                                        <th>Version</th>
+                                        <th>Vulnerabilities</th>
+                                        <th>Ecosystem</th>
+                                        <th>Also used by</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="projectAssetsBody"></tbody>
+                            </table>
+                        </div>
                     </div>
                 </section>
 
@@ -475,6 +573,9 @@
                                 <option value="fixed">Fixed</option>
                                 <option value="false_positive">False positive</option>
                                 <option value="accepted_risk">Accepted risk</option>
+                            </select>
+                            <select id="findProject" class="input-sm hidden" aria-label="Project">
+                                <option value="">All projects</option>
                             </select>
                             <span id="findAssetChip" class="filter-chip hidden">
                                 <span>Asset: <strong id="findAssetName"></strong></span>
@@ -731,6 +832,25 @@
             </div>
         </div>
 
+        <div id="projectModal" class="modal-overlay hidden">
+            <div class="modal">
+                <div class="modal__head">
+                    <span class="modal__title">Rename project</span>
+                    <button id="projectModalClose" class="modal__close" aria-label="Close">&times;</button>
+                </div>
+                <form id="projectForm" class="form">
+                    <label>Name <input id="projectName" maxlength="100" autocomplete="off" required></label>
+                    <p class="hint">If your CI imports SBOMs by project name, change it there too: the old name
+                        would create a new project.</p>
+                    <div id="projectFormError" class="alert alert--error hidden"></div>
+                    <div class="form__actions">
+                        <button type="button" id="projectCancel" class="btn">Cancel</button>
+                        <button type="submit" id="projectSubmit" class="btn btn--primary">Rename</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <div id="teamModal" class="modal-overlay hidden">
             <div class="modal">
                 <div class="modal__head">
@@ -982,6 +1102,8 @@
                 <dl class="panel__facts">
                     <dt>Asset</dt>
                     <dd id="panelAsset"></dd>
+                    <dt>Projects</dt>
+                    <dd id="panelProjects"></dd>
                     <dt>Fixed in</dt>
                     <dd id="panelFixed"></dd>
                     <dt>Published</dt>
@@ -1031,7 +1153,7 @@
         <button type="button" id="toastAction" class="toast__action hidden"></button>
     </div>
 
-    <script src="/static/js/app.js?v=61"></script>
+    <script src="/static/js/app.js?v=62"></script>
 </body>
 
 </html>

@@ -9,7 +9,7 @@ from hinoki.schema import JsonObject
 
 from cvewatcher.api.common import count_live_lookup, http_error, team_of
 from cvewatcher.apps.accounts.models import User
-from cvewatcher.schemas import CVEResponse, VulnerabilityResponse
+from cvewatcher.schemas import CVEResponse, VulnerabilityResponse, finding_view
 from cvewatcher.security import admin, can_read
 from cvewatcher.services.cvestore import cve_service
 from cvewatcher.services.findingsquery import FindingFilters, query_findings
@@ -100,7 +100,7 @@ async def check_my_vulnerabilities(caller: Caller[User]) -> list[VulnerabilityRe
     page = await query_findings(
         team_of(caller), FindingFilters(include_suppressed=True)
     )
-    return [VulnerabilityResponse(**finding) for finding in page.findings]
+    return [finding_view(finding) for finding in page.findings]
 
 
 @cves.get("/cves/search")

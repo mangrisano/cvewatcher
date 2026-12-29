@@ -6,6 +6,7 @@ existing clients keep working. Responses are plain Hinoki schemas.
 """
 
 import re
+from collections.abc import Mapping
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated, Any
@@ -598,8 +599,13 @@ class AssetResponse(Schema):
     archived_at: datetime | None = None
 
 
+class ProjectRef(Schema):
+    id: UUID
+    name: str
+
+
 class AssetListItem(AssetResponse):
-    projects: list[str]
+    projects: list[ProjectRef]
 
 
 class ProjectWrite(fastapi.Schema):
@@ -618,8 +624,39 @@ class ProjectInfo(Schema):
     last_import_at: datetime | None = None
 
 
+class ProjectSummary(ProjectInfo):
+    """With its active findings (suppressed ones left out)."""
+
+    vulnerabilities: int
+    kev: int
+    by_severity: dict[str, int]
+
+
 class ProjectList(Schema):
-    projects: list[ProjectInfo]
+    projects: list[ProjectSummary]
+
+
+class ResolutionTime(Schema):
+    count: int
+    median_days: Annotated[
+        float | None, Field(description="Half were resolved within this many days")
+    ]
+
+
+class ProjectResolutions(Schema):
+    """What stopped affecting the project in the last ``days`` days, false
+    positives left out. ``package_dropped``: it no longer uses that version of the
+    package. ``not_found``: a scan of the same one no longer found it."""
+
+    days: int
+    total: ResolutionTime
+    package_dropped: ResolutionTime
+    not_found: ResolutionTime
+    by_severity: dict[str, ResolutionTime]
+
+
+class ProjectDetail(ProjectSummary):
+    resolutions: ProjectResolutions
 
 
 class ProjectDeleted(Schema):
@@ -709,6 +746,14 @@ class VulnerabilityResponse(Schema):
     epss: float | None = None
     status: str = "open"
     notes: str | None = None
+    # The projects that use the asset.
+    projects: list[ProjectRef] = Field(default_factory=list)
+
+
+def finding_view(finding: Mapping[str, Any]) -> VulnerabilityResponse:
+    """The answer for one finding of ``findingsquery.query_findings``."""
+    projects = [ProjectRef(**project) for project in finding["projects"]]
+    return VulnerabilityResponse(**{**finding, "projects": projects})
 
 
 class AssetVulnerabilitiesResponse(Schema):

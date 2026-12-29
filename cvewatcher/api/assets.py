@@ -16,6 +16,7 @@ from cvewatcher.api.common import (
     http_error,
     json_ready,
     owned_asset,
+    owned_project,
     sbom_from,
     team_of,
     tracked_asset,
@@ -36,8 +37,9 @@ from cvewatcher.schemas import (
     FindingStatusUpdate,
     ProjectInfo,
     ProjectName,
+    ProjectRef,
     SbomImportResponse,
-    VulnerabilityResponse,
+    finding_view,
 )
 from cvewatcher.security import can_edit_assets, can_read, can_scan, can_triage
 from cvewatcher.services import audit, findingsrepo, projects
@@ -74,6 +76,9 @@ class SeverityLevel(StrEnum):
 class AssetPage(fastapi.Schema):
     limit: Annotated[int, Field(ge=1, le=100, description="Max assets to return")] = 50
     offset: Annotated[int, Field(ge=0, description="Number of assets to skip")] = 0
+    project_id: (
+        Annotated[UUID, Field(description="Only what this project uses")] | None
+    ) = None
     archived: Annotated[
         bool, Field(description="The archived assets instead of the tracked ones")
     ] = False
@@ -238,15 +243,22 @@ async def import_sbom(
 async def get_my_assets(
     query: http.Query[AssetPage], caller: Caller[User]
 ) -> list[AssetListItem]:
+    team_id = team_of(caller)
+    found = Asset.filter(team_id=team_id, archived_at__isnull=not query.archived)
+    if query.project_id is not None:
+        project = await owned_project(query.project_id, team_id)
+        found = found.filter(id__in=await projects.asset_ids(project.id))
     rows = await (
-        Asset.filter(team_id=team_of(caller), archived_at__isnull=not query.archived)
-        .order_by("-created_at", "id")
-        .offset(query.offset)
-        .limit(query.limit)
+        found.order_by("-created_at", "id").offset(query.offset).limit(query.limit)
     )
-    names = await projects.names_by_asset([asset.id for asset in rows])
+    used_by = await projects.by_asset([asset.id for asset in rows])
     return [
-        AssetListItem.from_model(asset, projects=names.get(asset.id, []))
+        AssetListItem.from_model(
+            asset,
+            projects=[
+                ProjectRef(id=p.id, name=p.name) for p in used_by.get(asset.id, [])
+            ],
+        )
         for asset in rows
     ]
 
@@ -263,7 +275,12 @@ async def asset_exposure(caller: Caller[User]) -> AssetExposureResponse:
     exposure = await exposure_by_asset(team_of(caller))
     return AssetExposureResponse(
         assets=[
-            AssetExposure(asset_id=asset_id, **counts)
+            AssetExposure(
+                asset_id=asset_id,
+                total=counts["total"],
+                kev=counts["kev"],
+                worst=counts["worst"],
+            )
             for asset_id, counts in sorted(
                 exposure.items(), key=lambda item: str(item[0])
             )
@@ -291,7 +308,7 @@ async def get_asset_vulnerabilities(
     page = await query_findings(asset.team_id, filters)
     return AssetVulnerabilitiesResponse(
         asset=_view(asset),
-        vulnerabilities=[VulnerabilityResponse(**v) for v in page.findings],
+        vulnerabilities=[finding_view(v) for v in page.findings],
         total_vulnerabilities=len(page.findings),
         days_searched=query.days,
     )
@@ -360,6 +377,20 @@ async def update_asset(
         # reopens those that still apply. Triaged ones keep their status.
         await findingsrepo.resolve_untriaged(asset, by=caller.user.email)
         await scan_later([asset.id])
+    return _view(asset)
+
+
+@assets.post("/assets/{asset_id}/restore", access=can_edit_assets, atomic=True)
+async def restore_asset(asset_id: UUID, caller: Caller[User]) -> AssetResponse:
+    """Track an archived asset again, whatever the projects use, and scan it."""
+    team_id = team_of(caller)
+    await projects.lock_team(team_id)
+    asset = await owned_asset(asset_id, team_id)
+    if asset.archived_at is None:
+        raise http_error(409, "This asset is not archived")
+    await _reject_duplicate(team_id, asset.name, asset.version, asset.ecosystem)
+    await projects.restore([asset], standalone=True, by=caller.user.email)
+    await scan_later([asset.id])
     return _view(asset)
 
 

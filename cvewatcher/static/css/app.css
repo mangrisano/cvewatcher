@@ -752,6 +752,16 @@ a.link-btn { text-decoration: none; }
 
 /* Pills / badges */
 .pill { display: inline-flex; align-items: center; padding: var(--space-0-5) var(--space-2); border-radius: var(--radius-full); font-size: var(--fs-2xs); font-weight: var(--fw-semibold); }
+a.pill { text-decoration: none; }
+a.pill:hover { color: var(--accent); }
+.sev-counts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.sev-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+h2.project-assets__title { margin: var(--space-5) 0 var(--space-3); }
+.mini-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.mini-table th { font-size: var(--fs-xs); font-weight: var(--fw-normal); color: var(--text-muted); }
+.mini-table th, .mini-table td { padding: var(--space-1-5) 0; text-align: right; font-variant-numeric: tabular-nums; }
+.mini-table th:first-child, .mini-table td:first-child { text-align: left; }
+.mini-table td { border-top: 1px solid var(--border); }
 .pills { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .pills .pill { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pill--eco { background: var(--accent-weak); color: var(--accent); }
@@ -782,7 +792,7 @@ a.link-btn { text-decoration: none; }
 }
 .exposure:hover { background: var(--accent-weak); }
 .exposure__count { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
-.exposure__none { color: var(--text-muted); font-size: var(--fs-sm); }
+.exposure__none { color: var(--text-muted); font-size: var(--fs-sm); white-space: nowrap; }
 .filter-chip {
     display: inline-flex; align-items: center; gap: var(--space-1);
     padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2-5);

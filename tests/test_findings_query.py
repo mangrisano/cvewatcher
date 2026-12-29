@@ -129,7 +129,17 @@ async def test_exposure_by_asset(database) -> None:
     flask = next(a for a in await Asset.filter(user_email=EMAIL) if a.name == "flask")
     # Suppressed findings (the false positive) do not count.
     assert exposure == {
-        asset.id: {"total": 2, "kev": 1, "worst": "HIGH"},
-        flask.id: {"total": 1, "kev": 0, "worst": "CRITICAL"},
+        asset.id: {
+            "total": 2,
+            "kev": 1,
+            "worst": "HIGH",
+            "by_severity": {"MEDIUM": 1, "HIGH": 1},
+        },
+        flask.id: {
+            "total": 1,
+            "kev": 0,
+            "worst": "CRITICAL",
+            "by_severity": {"CRITICAL": 1},
+        },
     }
     assert await fq.exposure_by_asset(await team_for("nobody@example.com")) == {}
