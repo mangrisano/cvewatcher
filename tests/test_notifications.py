@@ -354,3 +354,14 @@ def test_format_finding_labels_unscored_findings():
         {"cve_id": "CVE-2099-1", "severity": None, "score": None}
     )
     assert line.startswith("CVE-2099-1 [UNKNOWN] ")
+
+
+def test_format_finding_names_the_projects_up_to_a_few():
+    def line(*projects):
+        return notifications._format_finding(
+            {**FINDINGS[0], "projects": list(projects)}
+        )
+
+    assert "nginx v1.20.0 —" in line()
+    assert "nginx v1.20.0 (used by a, b) —" in line("a", "b")
+    assert "(used by a, b, c and 2 more)" in line("a", "b", "c", "d", "e")

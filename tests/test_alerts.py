@@ -6,6 +6,7 @@ import pytest
 from tests.helpers import new_asset
 
 from cvewatcher.apps.accounts.models import NotificationPreference, User
+from cvewatcher.apps.inventory.models import Project, ProjectAsset
 from cvewatcher.services import alerts, notifications
 from cvewatcher.services.alerts import AlertPreferences, deliver_alerts, observe, wants
 from cvewatcher.services.monitoring import CVEMonitoringService
@@ -339,3 +340,26 @@ async def test_test_notification_needs_a_channel_and_reports_results(
     for _ in range(4):
         await client.post("/user/notifications/test", token=token)
     assert (await client.post("/user/notifications/test", token=token)).status == 429
+
+
+async def test_alerts_name_the_projects_that_use_the_asset(database, monkeypatch):
+    asset = await new_asset(name="log4j", version="2.14", user_email="p@example.com")
+    for name in ("signing", "Portal"):
+        project = await Project.acreate(team_id=asset.team_id, name=name)
+        await ProjectAsset.acreate(project_id=project.id, asset_id=asset.id)
+    sent = []
+
+    async def record(findings, notifiers):
+        sent.extend(findings)
+
+    monkeypatch.setattr(alerts, "dispatch", record)
+    result = {
+        "asset_id": asset.id,
+        "asset_name": asset.name,
+        "asset_version": asset.version,
+        "team_id": str(asset.team_id),
+        "new_vulnerabilities": [_alert(severity="HIGH")],
+    }
+    await deliver_alerts(alerts.extract_alerts({"asset_results": [result]}))
+
+    assert [alert["projects"] for alert in sent] == [["Portal", "signing"]]

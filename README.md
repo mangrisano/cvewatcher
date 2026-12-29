@@ -45,7 +45,7 @@ curl -s "$BASE/assets/$ASSET/vulnerabilities" -H "Authorization: Bearer $TOKEN" 
 - **Service status** — instance admins see whether scans, CVE sources and emails work, and nothing about who uses them.
 - **SBOM import** — upload a **CycloneDX** or **SPDX** JSON SBOM to create one asset per package in one go, each with its OSV.dev ecosystem taken from the package URL (purl).
 - **Projects** — import each product's SBOM into its own project: the next import updates it, and packages no project uses any more are archived with their history.
-- **CI check** — one command fails a build when its SBOM has vulnerabilities at or above the severity you choose, minus those you accepted.
+- **CI check** — one command fails a build when its SBOM has vulnerabilities at or above the severity you choose, minus those you accepted; on a release it also updates the project.
 - **Precise CVE matching** — NVD `cpeName` lookups evaluate version ranges server-side (no keyword 100-result cap).
 - **Automatic CPE resolution** — derive a CPE from a product name via the NVD CPE dictionary.
 - **Keyword fallback** — free-text NVD search with local product/version filtering to cut the noise.
@@ -361,8 +361,8 @@ environment variables (see `.env.example`):
 When enabled, a scan runs at startup and then on the configured interval. An
 alert is raised when a CVE is first found on an asset, and when a known one
 **enters the CISA KEV catalog** or **its severity rises** (NVD often publishes
-CVEs unscored and rates them days later). Each alert includes the KEV flag and
-EPSS score. Manual scans (`/assets/{id}/monitor`, `/assets/monitoring/scan-all`)
+CVEs unscored and rates them days later). Each alert includes the KEV flag, the
+EPSS score and the projects that use the asset. Manual scans (`/assets/{id}/monitor`, `/assets/monitoring/scan-all`)
 raise the same alerts. Scans of the same asset never overlap, so a finding is
 announced once even if a manual scan starts while another is running.
 
@@ -387,7 +387,7 @@ Alerts and digests are queued: if the mail server or the chat service does not
 answer, they are retried for about a day.
 
 Independently, `DIGEST_ENABLED` emails each user a periodic digest of the
-active findings of their teams.
+active findings of their teams, with the projects each one affects.
 
 ## API Endpoints
 
@@ -819,9 +819,9 @@ vulnerabilities:
 | --------- | ----------------------------------------------------------------------------- |
 | `0`       | Nothing at or above the severity                                              |
 | `1`       | Vulnerabilities found: each with its package and the nearest version that fixes it |
-| `2`       | Not checked: server or OSV.dev down, token expired, unreadable SBOM           |
+| `2`       | Not checked, or project not updated: server or OSV.dev down, token expired or without the permission, unreadable SBOM |
 
-- Nothing is stored: a build adds no assets.
+- Nothing is stored: a build adds no assets, unless it [updates its project](#updating-the-project-from-ci).
 - What you marked as _accepted risk_ or _false positive_ on an asset with the
   same name, version and ecosystem does not fail the build. _Fixed_ is not
   taken into account: the build still ships that version.
@@ -831,6 +831,59 @@ vulnerabilities:
   listed as not checked. If none can be checked, the exit code is `2`.
 - Each check counts as one live lookup (`LIVE_LOOKUPS_PER_HOUR`, 30 by default
   per account).
+
+### Updating the project from CI
+
+With `--project NAME --update` the same command also makes the SBOM's packages
+[the ones the project uses](#keeping-a-project-up-to-date), creating it if missing:
+
+```bash
+python3 check.py sbom.json --fail-on high --project "Customer portal" --update
+```
+
+- **Do it only where you release from**, such as the main branch: from every
+  branch, a trial would replace what the real product uses.
+- **Use another token**, with _Check an SBOM_ and _Add, change and delete assets_
+  (`sbom:check` and `assets:write`), and keep it away from the other branches. The
+  one that only checks stays read-only.
+- The project is updated even if the check finds vulnerabilities, or if OSV.dev is
+  down: what was released is what the project uses. The exit code still tells.
+
+GitHub Actions, in place of the last step above. Put `CVEWATCHER_UPDATE_TOKEN` in an
+[environment](https://docs.github.com/actions/deployment/targeting-different-environments/using-environments-for-deployment)
+that only the main branch may use:
+
+```yaml
+- if: github.ref != 'refs/heads/main'
+  run: |
+    curl -fsSO "$CVEWATCHER_URL/static/ci/check.py"
+    python3 check.py sbom.json --fail-on high
+  env:
+    CVEWATCHER_URL: https://cvw.example.com
+    CVEWATCHER_TOKEN: ${{ secrets.CVEWATCHER_TOKEN }}
+- if: github.ref == 'refs/heads/main'
+  run: |
+    curl -fsSO "$CVEWATCHER_URL/static/ci/check.py"
+    python3 check.py sbom.json --fail-on high --project "Customer portal" --update
+  env:
+    CVEWATCHER_URL: https://cvw.example.com
+    CVEWATCHER_TOKEN: ${{ secrets.CVEWATCHER_UPDATE_TOKEN }}
+```
+
+GitLab CI, with `CVEWATCHER_UPDATE_TOKEN` as a masked and **protected** variable, and
+the `vulnerabilities` job above limited to the other branches:
+
+```yaml
+update-project:
+  image: python:3.13-slim
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    CVEWATCHER_TOKEN: $CVEWATCHER_UPDATE_TOKEN
+  script:
+    - python3 -c "import os, urllib.request as r; r.urlretrieve(os.environ['CVEWATCHER_URL'] + '/static/ci/check.py', 'check.py')"
+    - python3 check.py sbom.json --fail-on high --project "Customer portal" --update
+```
 
 ## Development
 

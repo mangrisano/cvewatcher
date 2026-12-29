@@ -6,8 +6,13 @@
 
 Needs Python 3.9 or later and nothing else. The token can be read-only.
 
+With --project NAME --update the packages of the SBOM also become the ones that
+project uses in CVE Watcher, whatever the check finds: for a release, not for
+every branch. The token must then be allowed to change assets too.
+
 Exit codes: 0 nothing at or above the severity, 1 vulnerabilities found,
-2 the check could not be made (never to be read as "no vulnerabilities").
+2 the check, or the update, could not be made (never to be read as "no
+vulnerabilities").
 """
 
 import argparse
@@ -17,7 +22,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 OK, VULNERABLE, FAILED = 0, 1, 2
 
@@ -28,7 +33,11 @@ RETRIED_STATUSES = (502, 503, 504)
 
 
 class CheckError(Exception):
-    """The check could not be made."""
+    """The server could not be asked, or did not do it."""
+
+
+class Forbidden(CheckError):
+    """The token is valid, but may not do this."""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -39,8 +48,31 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def request_check(url, token, sbom, fail_on, waits=RETRY_WAITS):
+    result = _post(
+        url, "/check/sbom?" + urlencode({"fail_on": fail_on}), token, sbom, waits
+    )
+    if not isinstance(result.get("passed"), bool):
+        raise CheckError(f"{url} does not answer like CVE Watcher")
+    return result
+
+
+def request_update(url, token, sbom, project, waits=RETRY_WAITS):
+    """Make the SBOM's packages the ones the project uses; safe to repeat."""
+    path = "/assets/import-sbom?" + urlencode({"project": project})
+    try:
+        result = _post(url, path, token, sbom, waits)
+    except Forbidden:
+        raise CheckError(
+            "the token may not change assets: use one with that permission"
+        ) from None
+    if not isinstance(result.get("imported_into"), dict):
+        raise CheckError(f"{url} does not answer like CVE Watcher")
+    return result
+
+
+def _post(url, path, token, sbom, waits):
     request = urllib.request.Request(
-        f"{url.rstrip('/')}/check/sbom?fail_on={fail_on}",
+        url.rstrip("/") + path,
         data=sbom,
         headers={
             "Authorization": f"Bearer {token}",
@@ -54,12 +86,12 @@ def request_check(url, token, sbom, fail_on, waits=RETRY_WAITS):
         try:
             with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
                 result = json.load(response)
-            if not isinstance(result, dict) or not isinstance(
-                result.get("passed"), bool
-            ):
+            if not isinstance(result, dict):
                 raise CheckError(f"{url} does not answer like CVE Watcher")
             return result
         except urllib.error.HTTPError as e:
+            if e.code == 403:
+                raise Forbidden(_http_problem(e)) from None
             problem = _http_problem(e)
             if e.code not in RETRIED_STATUSES:
                 raise CheckError(problem) from None
@@ -141,11 +173,27 @@ def report(result):
         )
 
 
+def update_report(result):
+    """The line to print for an update's answer."""
+    project = result["imported_into"]
+    changes = [
+        (result["created"], "added"),
+        (len(result["restored"]), "tracked again"),
+        (len(result["removed"]), "no longer used"),
+    ]
+    done = ", ".join(f"{count} {what}" for count, what in changes if count)
+    count = project["assets"]
+    return (
+        f"UPDATED: project {clean(project['name'])} uses {count} "
+        f"package{'' if count == 1 else 's'} ({done or 'nothing changed'})"
+    )
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Fail a build when its SBOM has known vulnerabilities.",
         epilog="The token is read from CVEWATCHER_TOKEN. Exit codes: 0 passed, "
-        "1 vulnerabilities found, 2 the check could not be made.",
+        "1 vulnerabilities found, 2 the check or the update could not be made.",
     )
     parser.add_argument("sbom", help="CycloneDX or SPDX JSON file, - for stdin")
     parser.add_argument(
@@ -159,7 +207,16 @@ def main(argv=None):
         default=os.environ.get("CVEWATCHER_URL"),
         help="address of CVE Watcher (default: CVEWATCHER_URL)",
     )
+    parser.add_argument("--project", help="project of CVE Watcher to update")
+    parser.add_argument(
+        "--update",
+        action="store_true",
+        help="make the SBOM's packages the ones --project uses, even if the check "
+        "fails; created if missing. For releases only",
+    )
     args = parser.parse_args(argv)
+    if args.update != bool((args.project or "").strip()):
+        parser.error("--project and --update go together")
 
     try:
         token = os.environ.get("CVEWATCHER_TOKEN", "").strip()
@@ -182,17 +239,47 @@ def main(argv=None):
                     sbom = file.read()
         except OSError as e:
             raise CheckError(f"cannot read {args.sbom}: {e.strerror}") from None
+    except CheckError as e:
+        print(f"NOT CHECKED: {clean(e)}", file=sys.stderr)
+        return FAILED
+
+    code = _check(args, token, sbom)
+    # Whatever the check says: what is released is what the project uses.
+    if args.update and not _update(args, token, sbom):
+        return FAILED
+    return code
+
+
+_UNEXPECTED = "unexpected answer, download check.py again from your server"
+
+
+def _check(args, token, sbom):
+    try:
         result = request_check(args.url, token, sbom, args.fail_on)
         lines = list(report(result))
     except CheckError as e:
         print(f"NOT CHECKED: {clean(e)}", file=sys.stderr)
         return FAILED
     except (KeyError, TypeError, IndexError):
-        print("NOT CHECKED: unexpected answer, download check.py again from your "
-              "server", file=sys.stderr)  # fmt: skip
+        print(f"NOT CHECKED: {_UNEXPECTED}", file=sys.stderr)
         return FAILED
-    print("\n".join(lines))
+    print("\n".join(lines), flush=True)
     return OK if result["passed"] else VULNERABLE
+
+
+def _update(args, token, sbom):
+    try:
+        print(
+            update_report(request_update(args.url, token, sbom, args.project)),
+            flush=True,
+        )
+    except CheckError as e:
+        print(f"NOT UPDATED: {clean(e)}", file=sys.stderr)
+        return False
+    except (KeyError, TypeError):
+        print(f"NOT UPDATED: {_UNEXPECTED}", file=sys.stderr)
+        return False
+    return True
 
 
 if __name__ == "__main__":

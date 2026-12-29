@@ -25,6 +25,7 @@ from cvewatcher.apps.accounts.models import (
 )
 from cvewatcher.apps.inventory.models import AssetCve
 from cvewatcher.schemas import SUPPRESSED_STATUSES, FindingStatus
+from cvewatcher.services import projects
 from cvewatcher.services.notifications import (
     ChatNotifier,
     DiscordNotifier,
@@ -110,6 +111,7 @@ def extract_alerts(monitoring_results: dict[str, Any]) -> list[Finding]:
     alerts: list[Finding] = []
     for asset_result in monitoring_results.get("asset_results", []):
         base = {
+            "asset_id": asset_result.get("asset_id"),
             "asset_name": asset_result.get("asset_name"),
             "asset_version": asset_result.get("asset_version"),
             "user_email": asset_result.get("user_email"),
@@ -331,6 +333,7 @@ async def deliver_alerts(alerts: list[Finding]) -> None:
         return
     by_user: dict[str, list[Finding]] = defaultdict(list)
     team_ids = {UUID(alert["team_id"]) for alert in alerts if alert.get("team_id")}
+    alerts = await _with_projects(alerts)
     await _deliver_to_teams(alerts, team_ids)
     members = await member_emails(team_ids)
     for alert in alerts:
@@ -346,6 +349,17 @@ async def deliver_alerts(alerts: list[Finding]) -> None:
             continue
         notifiers = personal_notifiers(email, prefs, with_email)
         await dispatch(selected, list(notifiers.values()))
+
+
+async def _with_projects(alerts: list[Finding]) -> list[Finding]:
+    """The alerts, each with the names of the projects that use its asset."""
+    used = await projects.by_asset({a["asset_id"] for a in alerts if a.get("asset_id")})
+    return [
+        {**a, "projects": [p.name for p in used.get(a["asset_id"], [])]}
+        if a.get("asset_id")
+        else a
+        for a in alerts
+    ]
 
 
 async def _deliver_to_teams(alerts: list[Finding], team_ids: set[UUID]) -> None:

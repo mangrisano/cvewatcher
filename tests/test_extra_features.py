@@ -6,7 +6,7 @@ import pytest
 from hinoki.http.clients import ClientConnectError, ClientStatusError
 from tests.helpers import new_asset
 
-from cvewatcher.apps.inventory.models import AssetCve, Cve
+from cvewatcher.apps.inventory.models import AssetCve, Cve, Project, ProjectAsset
 from cvewatcher.services import matching, osv
 from cvewatcher.services.digest import _format_digest
 from cvewatcher.services.metrics import render_metrics
@@ -260,6 +260,8 @@ async def test_digest_lists_each_users_active_findings(database, monkeypatch):
     monkeypatch.setattr(digest, "digest_enabled", lambda: True)
     monkeypatch.setattr(digest, "queue_email", fake_send)
     mine = await new_asset(name="nginx", version="1.2", user_email="d1@example.com")
+    project = await Project.acreate(team_id=mine.team_id, name="portal")
+    await ProjectAsset.acreate(project_id=project.id, asset_id=mine.id)
     other = await new_asset(name="redis", user_email="d2@example.com")
     quiet = await new_asset(name="idle", user_email="d3@example.com")
     for cve_id in ("CVE-DIG-1", "CVE-DIG-2", "CVE-DIG-3", "CVE-DIG-4"):
@@ -285,8 +287,8 @@ async def test_digest_lists_each_users_active_findings(database, monkeypatch):
     assert by_user["d1@example.com"] == (
         "CVE Watcher digest: 2 active finding(s)",
         [
-            "CVE-DIG-1 [HIGH] nginx v1.2 — status: open",
-            "CVE-DIG-2 [UNKNOWN] nginx v1.2 — status: acknowledged",
+            "CVE-DIG-1 [HIGH] nginx v1.2 (used by portal) — status: open",
+            "CVE-DIG-2 [UNKNOWN] nginx v1.2 (used by portal) — status: acknowledged",
         ],
     )
     assert by_user["d2@example.com"][1] == ["CVE-DIG-1 [HIGH] redis — status: open"]

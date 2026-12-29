@@ -12,8 +12,9 @@ from typing import Any
 from cvewatcher.apps.accounts.models import Membership, Team
 from cvewatcher.config import get_settings
 from cvewatcher.schemas import SUPPRESSED_STATUSES
+from cvewatcher.services import projects
 from cvewatcher.services.findingsrepo import current_links
-from cvewatcher.services.notifications import queue_email
+from cvewatcher.services.notifications import queue_email, used_by
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +29,8 @@ def _format_digest(rows: list[dict[str, Any]]) -> str:
         version = f" v{row['version']}" if row["version"] else ""
         team = f" (team {row['team']})" if row.get("team") else ""
         lines.append(
-            f"{row['cve_id']} [{row['severity'] or 'UNKNOWN'}] {row['name']}{version} "
-            f"— status: {row['status']}{team}"
+            f"{row['cve_id']} [{row['severity'] or 'UNKNOWN'}] {row['name']}{version}"
+            f"{used_by(row.get('projects'))} — status: {row['status']}{team}"
         )
     return "\n".join(lines)
 
@@ -42,6 +43,7 @@ async def _active_findings(team: Team) -> list[dict[str, Any]]:
         .select_related("asset", "cve")
         .order_by("cve_id")
     )
+    used = await projects.by_asset({link.asset_id for link in links})
     return [
         {
             "cve_id": link.cve_id,
@@ -49,6 +51,7 @@ async def _active_findings(team: Team) -> list[dict[str, Any]]:
             "name": link.asset.name,
             "version": link.asset.version,
             "status": link.status,
+            "projects": [p.name for p in used.get(link.asset_id, [])],
             "team": None if team.personal else team.name,
         }
         for link in links
