@@ -55,7 +55,7 @@ curl -s "$BASE/assets/$ASSET/vulnerabilities" -H "Authorization: Bearer $TOKEN" 
   probability), and results are ranked KEV-first.
 - **Finding triage** — mark each finding `open` / `acknowledged` / `fixed` / `false_positive` / `accepted_risk`; suppressed states are hidden by default.
 - **Global findings view** — a cross-asset summary and table (`/findings`) with severity/status counts and **CSV/JSON export**.
-- **Search, filters & sorting** — filter by severity, status and time window; search by CVE or asset; sort every column.
+- **Search, filters & sorting** — filter by severity, status, project and time window; search by CVE or asset; sort every column.
 - **Background monitoring** — opt-in scheduler that rescans assets and alerts on new CVEs, plus an optional **per-user email digest**.
 - **Prometheus metrics** — aggregate assets and findings exposed at `/metrics`.
 - **Web dashboard** — redesigned single-page UI (vanilla JS + hand-written CSS, **no build step, no CDN**) with Overview / Assets / Vulnerabilities sections and light/dark themes.
@@ -98,11 +98,15 @@ these sections:
   7 days: new and resolved vulnerabilities, triage decisions, assets.
 - **Assets** — full inventory management: add / edit / delete assets (with an
   optional **ecosystem** to enable OSV.dev), **import an SBOM**, into a
-  project or not, and filter by name or project.
+  project or not, and filter by name or project. _Archived_ lists what no project
+  uses any more, to look at or restore.
+- **Projects** — your products, with the vulnerabilities that affect each one. A
+  project's page shows its assets, which other projects share them, and how long
+  its vulnerabilities took to be resolved.
 - **Vulnerabilities** — a cross-asset table of every finding, each with a linked
   CVE id, colour-coded **severity** badge, CVSS **score**, **KEV** badge, **EPSS**
   probability and an inline **triage status** selector. You can search by CVE or
-  asset, filter by severity/status, toggle suppressed findings, sort any column,
+  asset, filter by severity, status or project, toggle suppressed findings, sort any column,
   page through the results (50 per page), **export** to CSV/JSON, and **Rescan**
   to scan all your assets now.
 - **History** (from _What changed_ in the overview) — every change, a few lines
@@ -468,11 +472,13 @@ is open.
 
 - `POST /assets/` - Create new asset
 - `POST /assets/import-sbom` - Create assets from a CycloneDX or SPDX JSON SBOM (max 5 MB, 2000 components); `?project=NAME` makes them [what the project uses](#keeping-a-project-up-to-date)
-- `GET /assets/` - List the assets, with the projects that use each; `?archived=true` for the archived ones
+- `GET /assets/` - List the assets, with the projects that use each; `?archived=true` for the archived ones, `?project_id=` for one project's
+- `POST /assets/{asset_id}/restore` - Track an archived asset again
 - `GET /assets/{asset_id}` - Get specific asset details
 - `PATCH /assets/{asset_id}` - Update asset information
 - `DELETE /assets/{asset_id}` - Remove asset
-- `GET /projects`, `POST /projects` - List the projects with how many assets each uses, or create one
+- `GET /projects`, `POST /projects` - List the projects with their assets and active vulnerabilities, or create one
+- `GET /projects/{project_id}` - One project, with the median time its vulnerabilities took to be resolved
 - `PATCH /projects/{project_id}`, `DELETE /projects/{project_id}` - Rename or delete a project; deleting it archives the assets only it used
 
 ### CI Check
@@ -489,7 +495,7 @@ is open.
 
 ### Findings
 
-- `GET /findings` - Cross-asset findings from the last scan: counts plus one page (`limit` ≤ 500, `offset`), filtered by `severity`, `status`, `q`, `days`, sorted by `sort`/`order`; `?refresh=true` scans first
+- `GET /findings` - Cross-asset findings from the last scan: counts plus one page (`limit` ≤ 500, `offset`), filtered by `severity`, `status`, `project_id`, `q`, `days`, sorted by `sort`/`order`; `?refresh=true` scans first
 - `GET /findings/export` - Export findings as CSV or JSON (`?format=csv|json`)
 
 Each finding has `fixed_versions`: the versions that fix it, nearest upgrade
@@ -761,6 +767,13 @@ The SBOM's packages become all that the project uses:
 - An asset you added yourself, or imported without a project, is never archived.
 - An SBOM without any supported package is refused, so the wrong file does not
   empty a project.
+
+A project's page measures the **time to resolve** over the last 12 months: from when
+the project was first exposed (the vulnerability was found, or the project started to
+use the package, whichever came last) to when it no longer was. It tells apart what
+ended because the project updated or dropped the package from what a scan of the same
+package no longer finds. False positives are left out, and marking a finding as
+_fixed_ does not end it: importing the SBOM without that version does.
 
 ### Failing a build on vulnerabilities
 

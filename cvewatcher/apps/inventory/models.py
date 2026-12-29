@@ -75,6 +75,23 @@ class ProjectAsset(Model):
     id: UUID = pk(default_factory=uuid4)
     project_id: UUID = foreign_key(Project, on_delete=OnDelete.CASCADE)
     asset_id: UUID = foreign_key(Asset, on_delete=OnDelete.CASCADE)
+    added_at: datetime | None = field(default_factory=utc_now)
+
+
+@db.table("project_past_assets")
+@db.indexed("project_id")
+@db.indexed("asset_id")
+class ProjectPastAsset(Model):
+    """A package a project used and no longer does: once per time it left.
+
+    How long the project was exposed to its vulnerabilities depends on it.
+    """
+
+    id: UUID = pk(default_factory=uuid4)
+    project_id: UUID = foreign_key(Project, on_delete=OnDelete.CASCADE)
+    asset_id: UUID = foreign_key(Asset, on_delete=OnDelete.CASCADE)
+    added_at: datetime | None = None
+    removed_at: datetime = field(default_factory=utc_now)
 
 
 @db.table("cves")

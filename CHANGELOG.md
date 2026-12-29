@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Upgrading
 
 1. Back up the database.
-2. Run `python -m cvewatcher.migrate`. It applies `inventory 0009`.
+2. Run `python -m cvewatcher.migrate`. It applies `inventory 0009` and
+   `0010`.
 3. To use projects, import the current SBOM of every product into its own project.
    Do it for all of them: until then, a package imported earlier that two products
    share is known to be used only by the one already imported, and is archived if
@@ -23,7 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no project uses any more are archived: no longer scanned, their vulnerabilities
   resolved, their history kept. Assets added by hand are never archived. An import
   without a project works as before.
-- `GET`, `POST /projects` and `PATCH`, `DELETE /projects/{id}`.
+- **Projects page**: the vulnerabilities of each product, its assets and which other
+  projects share them, and the median time its vulnerabilities took to be resolved.
+- Vulnerabilities can be filtered by project, in the dashboard, in `GET /findings` and
+  in its export (`project_id`). Each one says which projects it affects.
+- **Archived assets** can be listed and restored (`POST /assets/{id}/restore`).
+- `GET`, `POST /projects` and `GET`, `PATCH`, `DELETE /projects/{id}`.
 - `GET /assets/` says which projects use each asset; `?archived=true` lists the
   archived ones.
 
@@ -31,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The answer of `POST /assets/import-sbom` also has `imported_into`, `restored`,
   `removed` and `archived`.
+- The CSV export of vulnerabilities has a last column, `projects`.
 
 ## [3.7.0] - 2026-12-23
 

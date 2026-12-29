@@ -20,6 +20,7 @@ _TEAM_MIGRATIONS = (
     "accounts/migrations/0008-instance-admins",
     "inventory/migrations/0006-asset-teams",
     "inventory/migrations/0009-projects",
+    "inventory/migrations/0010-project-history",
     "audit/migrations/0002-event-teams",
 )
 

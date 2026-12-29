@@ -13,8 +13,9 @@ from uuid import UUID
 
 from hinoki.orm import Count, Max, Q, QuerySet
 
-from cvewatcher.apps.inventory.models import Asset, AssetCve
+from cvewatcher.apps.inventory.models import Asset, AssetCve, Project
 from cvewatcher.schemas import SUPPRESSED_STATUSES
+from cvewatcher.services import projects
 from cvewatcher.services.findingsrepo import current_links
 from cvewatcher.services.severity import band_of_rank, band_rank
 
@@ -52,6 +53,8 @@ class FindingFilters:
     sort: str | None = None
     descending: bool = True
     asset_id: Any | None = None
+    # Only these assets' findings, as a project's; empty matches nothing.
+    asset_ids: tuple[UUID, ...] | None = None
 
 
 @dataclass
@@ -101,12 +104,16 @@ async def query_findings(
         ordered = ordered.limit(limit)
     if offset:
         ordered = ordered.offset(offset)
-    page.findings = [_as_finding(link) for link in await ordered]
+    links = await ordered
+    used_by = await projects.by_asset({link.asset_id for link in links})
+    page.findings = [
+        _as_finding(link, used_by.get(link.asset_id, [])) for link in links
+    ]
     return page
 
 
 async def exposure_by_asset(team_id: UUID) -> dict[UUID, dict[str, Any]]:
-    """Per asset with active findings: how many, how many in KEV, the worst band."""
+    """Per asset with active findings: how many, in KEV, by band, the worst band."""
     rows = await (
         _active(team_id, _NO_FILTERS)
         .group_by("asset_id", "cve__severity_rank", "cve__in_kev")
@@ -115,12 +122,14 @@ async def exposure_by_asset(team_id: UUID) -> dict[UUID, dict[str, Any]]:
     exposure: dict[UUID, dict[str, Any]] = {}
     for row in rows:
         entry = exposure.setdefault(
-            row["asset_id"], {"total": 0, "kev": 0, "worst": "UNKNOWN"}
+            row["asset_id"],
+            {"total": 0, "kev": 0, "worst": "UNKNOWN", "by_severity": {}},
         )
         entry["total"] += row["n"]
         if row["cve__in_kev"]:
             entry["kev"] += row["n"]
         band = band_of_rank(row["cve__severity_rank"])
+        entry["by_severity"][band] = entry["by_severity"].get(band, 0) + row["n"]
         if band_rank(band) > band_rank(entry["worst"]):
             entry["worst"] = band
     return exposure
@@ -140,6 +149,8 @@ def _active(team_id: UUID, filters: FindingFilters) -> QuerySet[AssetCve]:
         active = active.filter(status__not_in=sorted(SUPPRESSED_STATUSES))
     if filters.asset_id is not None:
         active = active.filter(asset_id=UUID(str(filters.asset_id)))
+    if filters.asset_ids is not None:
+        active = active.filter(asset_id__in=list(filters.asset_ids))
     if filters.days > 0:
         since = datetime.now(UTC) - timedelta(days=filters.days)
         active = active.filter(cve__publish_date__gte=since)
@@ -174,7 +185,7 @@ def _ordering(filters: FindingFilters) -> list[str]:
     return [chosen, *_DEFAULT_ORDER, *_TIE_BREAK]
 
 
-def _as_finding(link: AssetCve) -> dict[str, Any]:
+def _as_finding(link: AssetCve, used_by: list[Project]) -> dict[str, Any]:
     cve, asset = link.cve, link.asset
     return {
         "cve_id": link.cve_id,
@@ -194,6 +205,7 @@ def _as_finding(link: AssetCve) -> dict[str, Any]:
         "epss": cve.epss,
         "status": link.status,
         "notes": link.notes,
+        "projects": [{"id": project.id, "name": project.name} for project in used_by],
     }
 
 

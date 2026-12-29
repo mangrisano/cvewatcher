@@ -29,6 +29,7 @@ from cvewatcher.apps.inventory.models import (
     Cve,
     Project,
     ProjectAsset,
+    ProjectPastAsset,
 )
 from cvewatcher.routes import groups
 
@@ -138,6 +139,7 @@ async def _state():
         AssetCve,
         Project,
         ProjectAsset,
+        ProjectPastAsset,
         Team,
         Membership,
         Invitation,

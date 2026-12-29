@@ -15,7 +15,13 @@ from uuid import UUID
 
 from hinoki.orm import Count
 
-from cvewatcher.apps.inventory.models import Asset, AssetCve, Project, ProjectAsset
+from cvewatcher.apps.inventory.models import (
+    Asset,
+    AssetCve,
+    Project,
+    ProjectAsset,
+    ProjectPastAsset,
+)
 from cvewatcher.services import audit, findingsrepo, teams
 from cvewatcher.services.sbom import Package
 
@@ -69,14 +75,21 @@ async def asset_counts(team_id: UUID) -> dict[UUID, int]:
     return {row["project_id"]: int(row["n"]) for row in rows}
 
 
-async def names_by_asset(asset_ids: Collection[UUID]) -> dict[UUID, list[str]]:
+async def by_asset(asset_ids: Collection[UUID]) -> dict[UUID, list[Project]]:
     """The projects that use each asset, by name."""
-    names: dict[UUID, list[str]] = defaultdict(list)
+    found: dict[UUID, list[Project]] = defaultdict(list)
     for batch in _batches(asset_ids):
         links = await ProjectAsset.filter(asset_id__in=batch).select_related("project")
         for link in links:
-            names[link.asset_id].append(link.project.name)
-    return {asset_id: sorted(found, key=str.lower) for asset_id, found in names.items()}
+            found[link.asset_id].append(link.project)
+    for projects in found.values():
+        projects.sort(key=lambda project: project.sort_name)
+    return found
+
+
+async def asset_ids(project_id: UUID) -> list[UUID]:
+    links = await ProjectAsset.filter(project_id=project_id)
+    return [link.asset_id for link in links]
 
 
 async def import_packages(
@@ -134,9 +147,11 @@ async def import_packages(
 async def _replace(project: Project, result: Imported, *, by: str) -> None:
     """Make the assets of the import the ones the project uses."""
     used = {a.id for a in (*result.created, *result.restored, *result.existing)}
-    linked = {
-        link.asset_id for link in await ProjectAsset.filter(project_id=project.id)
+    now = datetime.now(UTC)
+    links = {
+        link.asset_id: link for link in await ProjectAsset.filter(project_id=project.id)
     }
+    linked = set(links)
     added = [
         {"project_id": project.id, "asset_id": asset_id} for asset_id in used - linked
     ]
@@ -146,8 +161,19 @@ async def _replace(project: Project, result: Imported, *, by: str) -> None:
     for batch in _batches(dropped):
         await ProjectAsset.filter(project_id=project.id, asset_id__in=batch).adelete()
         result.removed += await Asset.filter(id__in=batch)
+    if dropped:
+        past = [
+            {
+                "project_id": project.id,
+                "asset_id": asset_id,
+                "added_at": links[asset_id].added_at,
+                "removed_at": now,
+            }
+            for asset_id in dropped
+        ]
+        await ProjectPastAsset.abulk_create(past, returning=False)
     result.archived = await archive_unused(result.removed, project.name, by=by)
-    project.last_import_at = datetime.now(UTC)
+    project.last_import_at = now
     await project.asave()
     await audit.record(
         audit.Action.PROJECT_IMPORTED,

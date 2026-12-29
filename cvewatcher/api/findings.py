@@ -21,7 +21,9 @@ from cvewatcher.api.common import (
     check_finding_id,
     count_live_lookup,
     http_error,
+    json_ready,
     owned_asset,
+    owned_project,
     team_of,
 )
 from cvewatcher.apps.accounts.models import User
@@ -33,10 +35,10 @@ from cvewatcher.schemas import (
     FindingStatusBulkResponse,
     FindingStatusBulkUpdate,
     FindingStatusResponse,
-    VulnerabilityResponse,
+    finding_view,
 )
 from cvewatcher.security import can_read, can_triage
-from cvewatcher.services import audit, findingsrepo
+from cvewatcher.services import audit, findingsrepo, projects
 from cvewatcher.services.findingsquery import (
     FindingFilters,
     SortKey,
@@ -85,6 +87,9 @@ class FilterQuery(fastapi.Schema):
     asset_id: (
         Annotated[UUID, Field(description="Only this asset's findings")] | None
     ) = None
+    project_id: (
+        Annotated[UUID, Field(description="Only what affects this project")] | None
+    ) = None
 
 
 class SummaryQuery(FilterQuery):
@@ -101,7 +106,11 @@ class ExportQuery(FilterQuery):
     format: Annotated[str, Field(max_length=4, pattern="^(json|csv)$")] = "json"
 
 
-def _filters(query: FilterQuery) -> FindingFilters:
+async def _filters(query: FilterQuery, team_id: UUID) -> FindingFilters:
+    asset_ids = None
+    if query.project_id is not None:
+        project = await owned_project(query.project_id, team_id)
+        asset_ids = tuple(await projects.asset_ids(project.id))
     search = query.q.strip() if query.q and query.q.strip() else None
     return FindingFilters(
         days=query.days,
@@ -112,6 +121,7 @@ def _filters(query: FilterQuery) -> FindingFilters:
         sort=query.sort,
         descending=query.order == "desc",
         asset_id=query.asset_id,
+        asset_ids=asset_ids,
     )
 
 
@@ -129,6 +139,7 @@ _EXPORT_COLUMNS = [
     "publish_date",
     "cve_url",
     "summary",
+    "projects",
 ]
 
 
@@ -137,6 +148,7 @@ async def findings_summary(
     query: http.Query[SummaryQuery], caller: Caller[User]
 ) -> FindingsSummary:
     team_id = team_of(caller)
+    filters = await _filters(query, team_id)
     if query.refresh:
         if Permission.SCAN.value not in caller.permissions:
             raise http_error(403, "You are not allowed to start a scan")
@@ -145,7 +157,7 @@ async def findings_summary(
         await scan_and_alert(CVEMonitoringService(), assets)
 
     page = await query_findings(
-        team_id, _filters(query), limit=query.limit, offset=query.offset
+        team_id, filters, limit=query.limit, offset=query.offset
     )
     last_scan, unscanned, total_assets = await scan_state(team_id)
     return FindingsSummary(
@@ -159,7 +171,7 @@ async def findings_summary(
         last_scan=last_scan,
         unscanned_assets=unscanned,
         total_assets=total_assets,
-        findings=[VulnerabilityResponse(**f) for f in page.findings],
+        findings=[finding_view(f) for f in page.findings],
     )
 
 
@@ -234,7 +246,8 @@ async def finding_history(
 async def export_findings(
     query: http.Query[ExportQuery], caller: Caller[User]
 ) -> http.Response:
-    page = await query_findings(team_of(caller), _filters(query))
+    team_id = team_of(caller)
+    page = await query_findings(team_id, await _filters(query, team_id))
     if query.format == "csv":
         buffer = io.StringIO()
         writer = csv.DictWriter(
@@ -244,6 +257,7 @@ async def export_findings(
         for finding in page.findings:
             row = {key: finding.get(key) for key in _EXPORT_COLUMNS}
             row["fixed_versions"] = "; ".join(finding["fixed_versions"])
+            row["projects"] = "; ".join(p["name"] for p in finding["projects"])
             writer.writerow(row)
         return http.Response(
             200,
@@ -252,9 +266,7 @@ async def export_findings(
             headers={"Content-Disposition": "attachment; filename=findings.csv"},
         )
 
-    payload = [
-        {**finding, "asset_id": str(finding["asset_id"])} for finding in page.findings
-    ]
+    payload = json_ready(page.findings)
     return http.Response(
         200,
         json.dumps(payload, indent=2),

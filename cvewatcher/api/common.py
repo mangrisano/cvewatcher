@@ -8,7 +8,7 @@ from uuid import UUID
 from hinoki import Caller, Schema, errors, http
 
 from cvewatcher.apps.accounts.models import User
-from cvewatcher.apps.inventory.models import Asset
+from cvewatcher.apps.inventory.models import Asset, Project
 from cvewatcher.schemas import FINDING_ID_MAX_LENGTH, FINDING_ID_PATTERN
 from cvewatcher.services.sbom import ParsedSbom, SbomError, parse_sbom
 from cvewatcher.utils import ratelimit
@@ -60,6 +60,14 @@ async def tracked_asset(asset_id: UUID, team_id: UUID) -> Asset:
     if asset.archived_at is not None:
         raise http_error(409, "This asset is archived: add it again to track it")
     return asset
+
+
+async def owned_project(project_id: UUID, team_id: UUID) -> Project:
+    """The project of the team; 404 if missing or another team's."""
+    project = await Project.aget_or_none(id=project_id, team_id=team_id)
+    if project is None:
+        raise http_error(404, "Project not found")
+    return project
 
 
 def check_finding_id(cve_id: str) -> None:

@@ -1,6 +1,9 @@
 """Projects: an import replaces what a project uses, and archives what nobody does."""
 
+import csv
+import io
 import json
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -9,8 +12,15 @@ from tests.test_findings_store import _finding, _scan, _Source
 from tests.test_sbom import _cyclonedx, _login
 
 from cvewatcher.apps.audit.models import AuditEvent
-from cvewatcher.apps.inventory.models import Asset, AssetCve, Cve, Project, ProjectAsset
-from cvewatcher.services import scanning
+from cvewatcher.apps.inventory.models import (
+    Asset,
+    AssetCve,
+    Cve,
+    Project,
+    ProjectAsset,
+    ProjectPastAsset,
+)
+from cvewatcher.services import projectstats, scanning
 from cvewatcher.services.sbom import MAX_COMPONENTS
 
 _CVE = "CVE-2093-0001"
@@ -34,7 +44,13 @@ async def _import(client, token, project, *purls):
 async def _assets(client, token, *, archived=False):
     query = f"limit=100&archived={str(archived).lower()}"
     rows = (await client.get("/assets/", query=query, token=token)).body
-    return {f"{a['name']}@{a['version']}": a for a in rows}
+    return {
+        f"{a['name']}@{a['version']}": {
+            **a,
+            "used_by": [p["name"] for p in a["projects"]],
+        }
+        for a in rows
+    }
 
 
 async def _projects(client, token):
@@ -64,8 +80,8 @@ async def test_a_package_in_two_projects_is_one_asset(client, token):
     assert second["created"] == 0
     assert second["skipped_existing"] == ["openssl@3.0.1"]
     assets = await _assets(client, token)
-    assert assets["openssl@3.0.1"]["projects"] == ["portal", "signing"]
-    assert assets["flask@3.0.0"]["projects"] == ["portal"]
+    assert assets["openssl@3.0.1"]["used_by"] == ["portal", "signing"]
+    assert assets["flask@3.0.0"]["used_by"] == ["portal"]
     projects = await _projects(client, token)
     assert {n: p["assets"] for n, p in projects.items()} == {"portal": 2, "signing": 1}
     assert projects["portal"]["last_import_at"] is not None
@@ -100,7 +116,7 @@ async def test_a_package_another_project_uses_is_not_archived(client, token):
     assert reply["removed"] == ["openssl@3.0.1"]
     assert reply["archived"] == []
     assets = await _assets(client, token)
-    assert assets["openssl@3.0.1"]["projects"] == ["signing"]
+    assert assets["openssl@3.0.1"]["used_by"] == ["signing"]
     assert (await client.get("/findings", token=token)).body["total"] == 1
 
 
@@ -113,7 +129,7 @@ async def test_an_asset_added_by_hand_is_never_archived(client, token):
 
     assert reply["removed"] == ["openssl@3.0.1"]
     assert reply["archived"] == []
-    assert (await _assets(client, token))["openssl@3.0.1"]["projects"] == []
+    assert (await _assets(client, token))["openssl@3.0.1"]["used_by"] == []
 
 
 async def test_an_import_without_a_project_touches_no_project(client, token):
@@ -122,8 +138,8 @@ async def test_an_import_without_a_project_touches_no_project(client, token):
     assert reply["imported_into"] is None
     assert reply["removed"] == []
     assets = await _assets(client, token)
-    assert assets["openssl@3.0.8"]["projects"] == []
-    assert assets["openssl@3.0.1"]["projects"] == ["portal"]
+    assert assets["openssl@3.0.8"]["used_by"] == []
+    assert assets["openssl@3.0.1"]["used_by"] == ["portal"]
 
 
 @pytest.mark.parametrize("by_hand", [False, True])
@@ -272,3 +288,149 @@ async def test_the_largest_sbom_can_be_replaced(client, token):
     reply = await _import(client, token, "portal", *second)
     assert reply["created"] == len(reply["archived"]) == MAX_COMPONENTS
     assert await ProjectAsset.all().acount() == MAX_COMPONENTS
+
+
+async def _project_id(client, token, name):
+    return (await _projects(client, token))[name]["id"]
+
+
+async def test_a_project_shows_what_affects_it(client, token):
+    await _import(client, token, "portal", _OLD, _FLASK)
+    await _import(client, token, "signing", _FLASK)
+    await _with_finding(client, token, "openssl@3.0.1")
+    flask = (await _assets(client, token))["flask@3.0.0"]
+    await Cve.acreate(id="CVE-2093-0002", severity="CRITICAL", kev=True)
+    await Cve.acreate(id="CVE-2093-0003", severity="LOW")
+    for cve_id, status in (("CVE-2093-0002", "open"), ("CVE-2093-0003", "fixed")):
+        await AssetCve.acreate(asset_id=UUID(flask["id"]), cve_id=cve_id, status=status)
+
+    projects = await _projects(client, token)
+    shown = {
+        name: (p["vulnerabilities"], p["kev"], p["by_severity"])
+        for name, p in projects.items()
+    }
+    assert shown == {
+        "portal": (2, 1, {"HIGH": 1, "CRITICAL": 1}),
+        "signing": (1, 1, {"CRITICAL": 1}),
+    }
+    portal = projects["portal"]["id"]
+    one = (await client.get(f"/projects/{portal}", token=token)).body
+    assert (one["vulnerabilities"], one["assets"]) == (2, 2)
+    assert one["resolutions"]["total"] == {"count": 0, "median_days": None}
+
+
+async def test_findings_and_assets_of_one_project(client, token):
+    await _import(client, token, "portal", _OLD, _FLASK)
+    await _import(client, token, "signing", _FLASK)
+    await _import(client, token, "empty", "pkg:pypi/six@1.0")
+    await _with_finding(client, token, "openssl@3.0.1")
+    ids = {name: p["id"] for name, p in (await _projects(client, token)).items()}
+
+    found = {}
+    for name, project_id in ids.items():
+        query = f"project_id={project_id}"
+        page = (await client.get("/findings", query=query, token=token)).body
+        assets = (await client.get("/assets/", query=query, token=token)).body
+        found[name] = (page["total"], page["matched"], len(assets))
+    assert found == {"portal": (1, 1, 2), "signing": (0, 0, 1), "empty": (0, 0, 1)}
+
+    (finding,) = (await client.get("/findings", token=token)).body["findings"]
+    assert finding["projects"] == [{"id": ids["portal"], "name": "portal"}]
+    query = f"project_id={ids['portal']}&format="
+    text = (await client.get("/findings/export", query=query + "csv", token=token)).body
+    text = text if isinstance(text, str) else text.decode()
+    (row,) = csv.DictReader(io.StringIO(text))
+    assert row["projects"] == "portal"
+    exported = await client.get("/findings/export", query=query + "json", token=token)
+    assert exported.body[0]["projects"] == finding["projects"]
+
+
+async def test_another_teams_project_filters_nothing(client, token):
+    other = await _login(client, "otherteam")
+    await _import(client, token, "portal", _OLD)
+    query = f"project_id={await _project_id(client, token, 'portal')}"
+    for path in ("/findings", "/findings/export", "/assets/"):
+        assert (await client.get(path, query=query, token=other)).status == 404, path
+
+
+async def test_restoring_an_archived_asset(client, token):
+    await _import(client, token, "portal", _OLD)
+    old = (await _assets(client, token))["openssl@3.0.1"]
+    path = f"/assets/{old['id']}/restore"
+    assert (await client.post(path, token=token)).status == 409
+    await _import(client, token, "portal", _NEW)
+
+    reply = await client.post(path, token=token)
+
+    assert (reply.status, reply.body["archived_at"]) == (200, None)
+    assert (await _assets(client, token))["openssl@3.0.1"]["used_by"] == []
+    # Restored by somebody, not by a project: no import archives it again.
+    await _import(client, token, "portal", _OLD, _NEW)
+    reply = await _import(client, token, "portal", _NEW)
+    assert reply["archived"] == []
+
+
+async def test_how_long_vulnerabilities_took_to_be_resolved(client, token):
+    now = datetime.now(UTC)
+    ago = lambda days: now - timedelta(days=days)  # noqa: E731
+    await _import(client, token, "portal", _OLD, _FLASK)
+    assets = await _assets(client, token)
+    openssl, flask = (
+        UUID(assets[name]["id"]) for name in ("openssl@3.0.1", "flask@3.0.0")
+    )
+    project_id = UUID(await _project_id(client, token, "portal"))
+    await ProjectAsset.filter(project_id=project_id).aupdate({"added_at": ago(100)})
+    findings = (
+        # asset, severity, status, first seen, resolved
+        (openssl, "CRITICAL", "open", ago(10), None),
+        # Known before the project used the package: counted from then.
+        (openssl, "HIGH", "accepted_risk", ago(300), None),
+        (flask, "HIGH", "open", ago(50), ago(20)),
+        (flask, "LOW", "false_positive", ago(50), ago(20)),
+        (flask, "LOW", "open", ago(50), None),
+        # Resolved before the project used the package.
+        (flask, "LOW", "open", ago(300), ago(200)),
+    )
+    for n, (asset, severity, status, seen, resolved) in enumerate(findings):
+        cve_id = f"CVE-2093-01{n:02}"
+        await Cve.acreate(id=cve_id, severity=severity)
+        await AssetCve.acreate(
+            asset_id=asset,
+            cve_id=cve_id,
+            status=status,
+            first_seen=seen,
+            resolved_at=resolved,
+        )
+
+    await _import(client, token, "portal", _NEW, _FLASK)
+
+    found = (await client.get(f"/projects/{project_id}", token=token)).body
+    assert found["resolutions"] == {
+        "days": 365,
+        "total": {"count": 3, "median_days": 30.0},
+        "package_dropped": {"count": 2, "median_days": 55.0},
+        "not_found": {"count": 1, "median_days": 30.0},
+        "by_severity": {
+            "CRITICAL": {"count": 1, "median_days": 10.0},
+            "HIGH": {"count": 2, "median_days": 65.0},
+        },
+    }
+    # Older ones are left out.
+    assert len(await projectstats.resolved(project_id, days=15)) == 2
+
+
+async def test_a_project_that_drops_a_shared_package_has_resolved_it(client, token):
+    await _import(client, token, "portal", _OLD)
+    await _import(client, token, "signing", _OLD)
+    await _with_finding(client, token, "openssl@3.0.1")
+    await _import(client, token, "portal", _NEW)
+
+    counts = {
+        name: len(await projectstats.resolved(UUID(p["id"])))
+        for name, p in (await _projects(client, token)).items()
+    }
+    assert counts == {"portal": 1, "signing": 0}
+    # Used again, then dropped again: two times.
+    await _import(client, token, "portal", _OLD)
+    await _import(client, token, "portal", _NEW)
+    assert await ProjectPastAsset.all().acount() == 3

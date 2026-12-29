@@ -35,6 +35,7 @@
     const SECTION_TITLES = {
         overview: "Overview",
         assets: "Assets",
+        projects: "Projects",
         findings: "Vulnerabilities",
         history: "History",
         team: "Team",
@@ -666,6 +667,11 @@
         selectPage(false);
         assets = [];
         exposureById = null;
+        projectId = null;
+        assetsArchived = false;
+        $("sbomResult").classList.add("hidden");
+        $("projectSbomResult").classList.add("hidden");
+        $("findProject").classList.add("hidden");
         clearAssetFilter();
         findRequest++;
         historyRequest++;
@@ -1042,16 +1048,19 @@
 
     // --- The URL: the section shown and the vulnerability list's filters ---
     // #/overview, #/assets, #/findings?q=&severity=&status=&suppressed=1
-    // &asset=<id>&sort=&order=&page=, #/history?kind=. Back and forward move between views, and
+    // &asset=<id>&project=<id>&sort=&order=&page=, #/projects?id=, #/assets?view=archived,
+    // #/history?kind=. Back and forward move between views, and
     // a copied link opens the same list. (#oidc=, #verify=, #reset= and #invite=
     // are read and removed before this runs.)
-    const SECTIONS = ["overview", "assets", "findings", "history", "team", "admin"];
+    const SECTIONS = ["overview", "assets", "projects", "findings", "history", "team", "admin"];
     let currentSection = null;
     // The next URL change replaces the entry instead of adding one.
     let replaceRoute = false;
 
     function routeHash() {
         if (currentSection === "history") return "#/history" + (historyKind ? "?kind=" + historyKind : "");
+        if (currentSection === "projects") return "#/projects" + (projectId ? "?id=" + projectId : "");
+        if (currentSection === "assets") return "#/assets" + (assetsArchived ? "?view=archived" : "");
         if (currentSection !== "findings") return "#/" + currentSection;
         const p = new URLSearchParams();
         const q = ($("findSearch").value || "").trim();
@@ -1060,6 +1069,7 @@
         if ($("findStatus").value) p.set("status", $("findStatus").value);
         if (suppressedChoice && !suppressedStatusChosen()) p.set("suppressed", "1");
         if (findState.asset) p.set("asset", findState.asset.id);
+        if (findState.project) p.set("project", findState.project);
         if (findState.sort) {
             p.set("sort", findState.sort);
             p.set("order", findState.order);
@@ -1092,6 +1102,8 @@
         return [...$(select).options].some((o) => o.value === value) ? value : "";
     }
 
+    const uuidOr = (value) => (/^[0-9a-f-]{36}$/i.test(value || "") ? value : null);
+
     // The URL is already the one wanted: the entry is replaced, never added.
     function applyRoute(route) {
         // Unsaved changes in the panel, kept: put the URL back on this view.
@@ -1113,12 +1125,15 @@
                 ? { id: asset, label: known ? assetLabel(known.name, known.version) : "\u2026" }
                 : null;
             if (findState.asset && !known) resolveAssetLabel(findState.asset);
+            findState.project = uuidOr(p.get("project"));
             const sortable = [...document.querySelectorAll("th[data-sort]")].map((th) => th.dataset.sort);
             findState.sort = sortable.includes(p.get("sort")) ? p.get("sort") : null;
             findState.order = p.get("order") === "asc" ? "asc" : "desc";
             const page = parseInt(p.get("page") || "1", 10);
             findState.offset = page > 1 && page < 100000 ? (page - 1) * FIND_PAGE : 0;
         }
+        if (route.section === "projects") projectId = uuidOr(route.params.get("id"));
+        if (route.section === "assets") assetsArchived = route.params.get("view") === "archived";
         if (route.section === "history") {
             const kind = route.params.get("kind") || "";
             historyKind = HISTORY_KINDS.includes(kind) ? kind : "";
@@ -1152,6 +1167,8 @@
     function showSection(name, { replace = false, keep = false } = {}) {
         if (!closePanel()) return;
         currentSection = name;
+        // A project still loading must not put its name on another section.
+        projectRequest++;
         if (replace) replaceRoute = true;
         // findings writes its URL once the filters are applied, in loadFindings.
         if (name !== "findings") writeRoute();
@@ -1169,7 +1186,11 @@
         $("sectionTitle").textContent = SECTION_TITLES[name] || name;
         if (name === "overview") return loadOverview(false, { keep });
         if (name === "assets") return loadAssets({ keep });
-        if (name === "findings") return loadFindings();
+        if (name === "projects") return loadProjects({ keep });
+        if (name === "findings") {
+            loadProjectOptions();
+            return loadFindings();
+        }
         if (name === "history") return loadChanges();
         if (name === "team") {
             $("inviteLink").value = "";
@@ -1340,7 +1361,7 @@
 
     async function checkScans() {
         // Any other page loads its data, and calls watchScans, when it opens.
-        if (!["overview", "assets", "findings"].includes(currentSection) || !token()) return;
+        if (!["overview", "assets", "projects", "findings"].includes(currentSection) || !token()) return;
         if (!document.hidden) {
             scanWatch.checks++;
             const res = await apiFetch("/findings?include_suppressed=false&limit=0").catch(() => null);
@@ -1348,6 +1369,7 @@
             if (data && data.unscanned_assets !== scanWatch.waiting) {
                 if (currentSection === "overview") loadOverview(false, { quiet: true });
                 else if (currentSection === "assets") loadAssets({ keep: true });
+                else if (currentSection === "projects") loadProjects({ keep: true });
                 else if (currentSection === "findings") loadFindings();
                 return;
             }
@@ -1683,8 +1705,12 @@
         $("statCritHigh").textContent = formatCount((bySev.CRITICAL || 0) + (bySev.HIGH || 0));
         $("statAssets").textContent = formatCount(summary.total_assets);
 
+        $("sevBars").innerHTML = severityBars(bySev);
+    }
+
+    function severityBars(bySev) {
         const sevTotal = Object.values(bySev).reduce((a, b) => a + b, 0) || 1;
-        $("sevBars").innerHTML =
+        return (
             SEV_ORDER.filter((k) => bySev[k])
                 .map((k) => {
                     const pct = Math.round((bySev[k] / sevTotal) * 100);
@@ -1694,20 +1720,21 @@
                         <span class="bar-row__count">${formatCount(bySev[k])}</span>
                     </div>`;
                 })
-                .join("") || '<span class="muted">No vulnerabilities</span>';
-
+                .join("") || '<span class="muted">No vulnerabilities</span>'
+        );
     }
 
     // --- Assets ------------------------------------------------------------
     let assets = [];
+    let assetsArchived = false;
     const ASSET_PAGE = 100;
     const MAX_SBOM_BYTES = 5 * 1024 * 1024;
 
     // The API returns at most 100 assets per request.
-    async function fetchAllAssets() {
+    async function fetchAllAssets(filter = "") {
         const all = [];
         for (let offset = 0; ; offset += ASSET_PAGE) {
-            const res = await apiFetch(`/assets/?limit=${ASSET_PAGE}&offset=${offset}`);
+            const res = await apiFetch(`/assets/?limit=${ASSET_PAGE}&offset=${offset}${filter}`);
             if (!res.ok) return all;
             const page = await res.json();
             all.push(...page);
@@ -1749,6 +1776,7 @@
     // The vulnerability list narrowed to one asset, other filters cleared.
     function showAssetFindings(id, label) {
         if (!closePanel()) return;
+        clearAssetFilter();
         findState.asset = { id: String(id), label };
         $("findStatus").value = "";
         $("findSeverity").value = "";
@@ -1759,8 +1787,10 @@
         showSection("findings");
     }
 
+    // The project's too: both narrow the list to some assets.
     function clearAssetFilter() {
         findState.asset = null;
+        findState.project = null;
         findState.offset = 0;
     }
 
@@ -1776,17 +1806,21 @@
             $("assetsTableWrap").classList.add("hidden");
             $("assetsEmpty").classList.add("hidden");
         }
-        const [list, exposure] = await Promise.all([fetchAllAssets(), fetchExposure()]);
-        if (mine !== teamSwitches) return;
+        const archived = assetsArchived;
+        const [list, exposure] = await Promise.all([
+            fetchAllAssets(archived ? "&archived=true" : ""),
+            fetchExposure(),
+        ]);
+        if (mine !== teamSwitches || archived !== assetsArchived) return;
         assets = list;
         exposureById = exposure;
         $("assetsLoading").classList.add("hidden");
-        watchScans(assets.filter((a) => !a.last_scanned_at).length);
+        watchScans(archived ? 0 : assets.filter((a) => !a.last_scanned_at).length);
         renderAssets();
     }
 
     function showSbomResult(ok, text) {
-        const box = $("sbomResult");
+        const box = $(currentSection === "projects" ? "projectSbomResult" : "sbomResult");
         box.className = "section-note " + (ok ? "alert--ok" : "alert--error");
         box.textContent = text;
     }
@@ -1811,6 +1845,7 @@
         event.target.value = "";
         if (!file) return;
         $("sbomResult").classList.add("hidden");
+        $("projectSbomResult").classList.add("hidden");
         if (file.size > MAX_SBOM_BYTES) {
             showSbomResult(false, "The SBOM is larger than 5 MB.");
             return;
@@ -1825,7 +1860,9 @@
         sbomText = text;
         sbomProjects = data.projects;
         $("sbomFileName").textContent = file.name;
-        $("sbomProject").value = sbomOwnName(text);
+        // From a project's page, that one.
+        const here = currentSection === "projects" && project;
+        $("sbomProject").value = here ? here.name : sbomOwnName(text);
         $("sbomProjects").replaceChildren(
             ...sbomProjects.map((p) => {
                 const option = document.createElement("option");
@@ -1883,7 +1920,8 @@
             }
             closeSbomModal();
             showSbomResult(true, sbomSummary(data));
-            loadAssets();
+            if (currentSection === "projects") loadProjects({ keep: true });
+            else if (currentSection === "assets") loadAssets({ keep: true });
         } finally {
             btn.disabled = false;
             btn.classList.remove("is-busy");
@@ -1937,14 +1975,235 @@
         }
     }
 
-    function projectPills(a) {
-        const names = a.projects || [];
-        if (!names.length) return '<span class="dash">\u2014</span>';
-        return `<span class="pills">${names.map((n) => `<span class="pill pill--cpe" title="${esc(n)}">${esc(n)}</span>`).join("")}</span>`;
+    // Links to the projects that use an asset.
+    function projectPills(projects) {
+        if (!projects || !projects.length) return '<span class="dash">\u2014</span>';
+        return `<span class="pills">${projects.map((p) => `<a href="#/projects?id=${esc(p.id)}" class="pill pill--cpe" title="${esc(p.name)}">${esc(p.name)}</a>`).join("")}</span>`;
+    }
+
+    async function restoreAsset(button) {
+        const asset = assets.find((a) => String(a.id) === button.dataset.restore);
+        button.disabled = true;
+        const res = await apiFetch(`/assets/${button.dataset.restore}/restore`, { method: "POST" }).catch(() => null);
+        button.disabled = false;
+        if (!res || !res.ok) {
+            const data = res ? await res.json().catch(() => ({})) : {};
+            showToast(errorText(data, "Could not restore the asset"), { error: true });
+            return;
+        }
+        showToast(`${assetLabel(asset.name, asset.version)} is tracked again.`);
+        loadAssets({ keep: true });
+    }
+
+    // --- Projects ----------------------------------------------------------
+    // The project shown; null for the list.
+    let projectId = null;
+    let project = null;
+    let projectRequest = 0;
+
+    async function getJson(path) {
+        const res = await apiFetch(path).catch(() => null);
+        return { status: res ? res.status : 0, data: res && res.ok ? await res.json().catch(() => null) : null };
+    }
+
+    async function loadProjects({ keep = false } = {}) {
+        const request = ++projectRequest;
+        const id = projectId;
+        const parts = ["projectsTableWrap", "projectsEmpty", "projectView", "projectsError"];
+        if (!keep) {
+            parts.forEach((part) => $(part).classList.add("hidden"));
+            $("projectsLoading").classList.remove("hidden");
+        }
+        project = keep && project && project.id === id ? project : null;
+        renderProjectHead();
+        const answers = id
+            ? await Promise.all([
+                  getJson("/projects/" + id),
+                  fetchAllAssets("&project_id=" + id).catch(() => []),
+                  fetchExposure(),
+              ])
+            : [await getJson("/projects")];
+        if (request !== projectRequest) return;
+        parts.forEach((part) => $(part).classList.add("hidden"));
+        $("projectsLoading").classList.add("hidden");
+        const [{ status, data }, used, exposure] = answers;
+        if (!data) {
+            $("projectsErrorText").textContent =
+                status === 404 ? "This project does not exist any more." : "Could not load the projects.";
+            $("projectsRetry").classList.toggle("hidden", status === 404);
+            $("projectsError").classList.remove("hidden");
+            return;
+        }
+        if (id) {
+            project = data;
+            exposureById = exposure;
+            watchScans(used.filter((a) => !a.last_scanned_at).length);
+            renderProjectHead();
+            renderProject(used);
+        } else {
+            renderProjects(data.projects);
+        }
+    }
+
+    function renderProjectHead() {
+        $("projectBack").classList.toggle("hidden", !projectId);
+        $("projectRename").classList.toggle("hidden", !project || !can("assets:write"));
+        $("projectDelete").classList.toggle("hidden", !project || !can("assets:write"));
+        $("sectionTitle").textContent = project ? project.name : SECTION_TITLES.projects;
+    }
+
+    function severityCounts(bySev) {
+        return SEV_ORDER.filter((k) => bySev[k])
+            .map((k) => `<span class="sev-count"><span class="badge-sev ${SEV_CLASS[k]}">${k}</span> ${formatCount(bySev[k])}</span>`)
+            .join("");
+    }
+
+    function renderProjects(list) {
+        $("projectsEmpty").classList.toggle("hidden", list.length > 0);
+        $("projectsTableWrap").classList.toggle("hidden", !list.length);
+        $("projectsBody").innerHTML = list
+            .map(
+                (p) => `<tr>
+                    <td><a href="#/projects?id=${esc(p.id)}"><strong>${esc(p.name)}</strong></a></td>
+                    <td>${p.vulnerabilities ? `<span class="sev-counts">${severityCounts(p.by_severity)}</span>` : '<span class="exposure__none">None</span>'}</td>
+                    <td>${p.kev ? `<span class="kev-badge">KEV ${formatCount(p.kev)}</span>` : '<span class="dash">\u2014</span>'}</td>
+                    <td>${formatCount(p.assets)}</td>
+                    <td>${formatDate(p.last_import_at)}</td>
+                </tr>`
+            )
+            .join("");
+    }
+
+    function daysText(days) {
+        if (days === null) return "\u2014";
+        if (days < 1) return "under a day";
+        const whole = Math.round(days);
+        return plural(whole, "day", "days");
+    }
+
+    function renderProject(used) {
+        const bySev = project.by_severity;
+        $("projectImported").textContent = project.last_import_at
+            ? "Last SBOM imported on " + new Date(project.last_import_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+            : "No SBOM imported yet.";
+        $("projectFindings").textContent = formatCount(project.vulnerabilities);
+        $("projectKev").textContent = formatCount(project.kev);
+        $("projectCritHigh").textContent = formatCount((bySev.CRITICAL || 0) + (bySev.HIGH || 0));
+        $("projectAssets").textContent = formatCount(project.assets);
+        $("projectBars").innerHTML = severityBars(bySev);
+
+        const times = project.resolutions;
+        const row = (label, t) => `<tr><td>${label}</td><td>${formatCount(t.count)}</td><td>${daysText(t.median_days)}</td></tr>`;
+        $("projectTimes").innerHTML = times.total.count
+            ? `<p class="triage__summary"><strong>${daysText(times.total.median_days)}</strong>median, over ${plural(times.total.count, "vulnerability", "vulnerabilities")} resolved</p>
+               <table class="mini-table"><thead><tr><th></th><th>Resolved</th><th>Median</th></tr></thead><tbody>
+               ${row("Package updated or dropped", times.package_dropped)}
+               ${row("No longer found by a scan", times.not_found)}
+               ${SEV_ORDER.filter((k) => times.by_severity[k]).map((k) => row(`<span class="badge-sev ${SEV_CLASS[k]}">${k}</span>`, times.by_severity[k])).join("")}
+               </tbody></table>`
+            : '<span class="muted">Nothing resolved yet. It is measured from when the project was first exposed.</span>';
+
+        const rank = (a) => {
+            const e = exposureById && exposureById.get(String(a.id));
+            return e ? SEV_ORDER.indexOf((e.worst || "UNKNOWN").toUpperCase()) : SEV_ORDER.length;
+        };
+        used.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+        $("projectAssetsBody").innerHTML =
+            used
+                .map(
+                    (a) => `<tr>
+                        <td class="mono">${esc(a.name)}</td>
+                        <td>${a.version ? esc(a.version) : '<span class="dash">\u2014</span>'}</td>
+                        <td>${exposureCell(a)}</td>
+                        <td>${a.ecosystem ? `<span class="pill pill--eco">${esc(a.ecosystem)}</span>` : '<span class="dash">\u2014</span>'}</td>
+                        <td>${projectPills(a.projects.filter((p) => p.id !== project.id))}</td>
+                    </tr>`
+                )
+                .join("") || '<tr><td colspan="5" class="muted">It uses no assets. Import its SBOM.</td></tr>';
+        $("projectAssetsBody").querySelectorAll("[data-findings]").forEach((b) => {
+            const a = used.find((x) => String(x.id) === b.dataset.findings);
+            b.onclick = () => showAssetFindings(a.id, assetLabel(a.name, a.version));
+        });
+        $("projectView").classList.remove("hidden");
+    }
+
+    // The vulnerability list narrowed to the project, other filters cleared.
+    function showProjectFindings(sort) {
+        clearAssetFilter();
+        findState.project = project.id;
+        $("findStatus").value = "";
+        $("findSeverity").value = "";
+        $("findSearch").value = "";
+        syncSuppressedToggle();
+        findState.sort = sort || null;
+        findState.order = "desc";
+        showSection("findings");
+    }
+
+    // The list's project filter; hidden until there is a project to choose.
+    async function loadProjectOptions() {
+        const mine = teamSwitches;
+        const { data } = await getJson("/projects");
+        if (mine !== teamSwitches || !data) return;
+        const select = $("findProject");
+        const options = data.projects.map((p) => new Option(p.name, p.id));
+        if (findState.project && !data.projects.some((p) => p.id === findState.project)) {
+            options.push(new Option("Unknown project", findState.project));
+        }
+        select.replaceChildren(new Option("All projects", ""), ...options);
+        select.value = findState.project || "";
+        select.classList.toggle("hidden", !options.length);
+    }
+
+    function openProjectModal() {
+        $("projectName").value = project.name;
+        $("projectFormError").classList.add("hidden");
+        $("projectModal").classList.remove("hidden");
+        $("projectName").select();
+    }
+
+    function closeProjectModal() {
+        $("projectModal").classList.add("hidden");
+    }
+
+    async function renameProject(event) {
+        event.preventDefault();
+        $("projectSubmit").disabled = true;
+        const res = await sendTeam("PATCH", "/projects/" + project.id, { name: $("projectName").value });
+        $("projectSubmit").disabled = false;
+        if (!res.ok) {
+            $("projectFormError").textContent = res.error || "Could not rename the project.";
+            $("projectFormError").classList.remove("hidden");
+            return;
+        }
+        closeProjectModal();
+        loadProjects({ keep: true });
+    }
+
+    async function deleteProject() {
+        const question = `Delete the project ${project.name}? Assets that only it uses are archived: no longer scanned, their history kept. Its resolution times are lost.`;
+        if (!confirm(question)) return;
+        const { name, id } = project;
+        const res = await sendTeam("DELETE", "/projects/" + id);
+        if (!res.ok) {
+            showToast(res.error || "Could not delete the project.", { error: true });
+            return;
+        }
+        showToast(`Deleted ${name}${res.data.archived ? `: ${plural(res.data.archived, "asset", "assets")} archived` : ""}.`);
+        if (projectId !== id) return;
+        projectId = null;
+        showSection("projects", { replace: true });
     }
 
     function renderAssets() {
         const body = $("assetsBody");
+        document.querySelectorAll("#assetView [data-view]").forEach((b) => {
+            b.setAttribute("aria-pressed", String((b.dataset.view === "archived") === assetsArchived));
+        });
+        $("assetStateHead").textContent = assetsArchived ? "Archived" : "Vulnerabilities";
+        $("assetsEmpty").textContent = assetsArchived
+            ? "No archived assets. An asset is archived when no project uses it any more."
+            : "No assets yet. Add your first asset, or import an SBOM, to start monitoring.";
         if (!assets.length) {
             $("assetsEmpty").classList.remove("hidden");
             $("assetsTableWrap").classList.add("hidden");
@@ -1956,7 +2215,7 @@
                 !q ||
                 (a.name || "").toLowerCase().includes(q) ||
                 (a.version || "").toLowerCase().includes(q) ||
-                (a.projects || []).some((name) => name.toLowerCase().includes(q))
+                (a.projects || []).some((p) => p.name.toLowerCase().includes(q))
         );
         $("assetsEmpty").classList.add("hidden");
         $("assetsTableWrap").classList.remove("hidden");
@@ -1969,16 +2228,19 @@
                     ? `<span class="pill pill--cpe" title="${esc(a.cpe)}">CPE</span>`
                     : '<span class="pill pill--cpe">keyword</span>';
                 const actions = can("assets:write")
-                    ? `<button class="icon-btn" data-edit="${esc(a.id)}" title="Edit">${EDIT_SVG}</button>
+                    ? (assetsArchived
+                          ? `<button class="btn btn--sm" data-restore="${esc(a.id)}">Restore</button>`
+                          : `<button class="icon-btn" data-edit="${esc(a.id)}" title="Edit">${EDIT_SVG}</button>`) +
+                      `
                         <button class="icon-btn icon-btn--danger" data-del="${esc(a.id)}" title="Delete">${TRASH_SVG}</button>`
                     : "";
                 return `<tr>
                     <td class="mono">${esc(a.name)}</td>
                     <td>${a.version ? esc(a.version) : '<span class="dash">\u2014</span>'}</td>
-                    <td>${exposureCell(a)}</td>
+                    <td>${assetsArchived ? `<span class="exposure__none">${formatDate(a.archived_at)}</span>` : exposureCell(a)}</td>
                     <td>${eco}</td>
                     <td>${match}</td>
-                    <td>${projectPills(a)}</td>
+                    <td>${projectPills(a.projects)}</td>
                     <td class="cell-summary">${a.description ? esc(a.description) : '<span class="dash">\u2014</span>'}</td>
                     <td class="cell-actions"><div class="row-actions">${actions}</div></td>
                 </tr>`;
@@ -1986,6 +2248,9 @@
             .join("");
         body.querySelectorAll("[data-edit]").forEach((b) => {
             b.onclick = () => openAssetModal(b.dataset.edit);
+        });
+        body.querySelectorAll("[data-restore]").forEach((b) => {
+            b.onclick = () => restoreAsset(b);
         });
         body.querySelectorAll("[data-del]").forEach((b) => {
             b.onclick = () => deleteAsset(b.dataset.del);
@@ -2079,7 +2344,7 @@
     // The server filters, sorts and pages: the browser holds one page only.
     const FIND_PAGE = 50;
     // asset: { id, label } when the list shows one asset's findings.
-    const findState = { offset: 0, matched: 0, sort: null, order: "desc", asset: null };
+    const findState = { offset: 0, matched: 0, sort: null, order: "desc", asset: null, project: null };
     let findSearchTimer = null;
 
     // Asking for a suppressed status (fixed, false positive, accepted risk)
@@ -2107,6 +2372,7 @@
         if ($("findSeverity").value) params.set("severity", $("findSeverity").value);
         if ($("findStatus").value) params.set("status", $("findStatus").value);
         if (findState.asset) params.set("asset_id", findState.asset.id);
+        if (findState.project) params.set("project_id", findState.project);
         if (findState.sort) {
             params.set("sort", findState.sort);
             params.set("order", findState.order);
@@ -2138,6 +2404,7 @@
     async function loadFindings(refresh = false, carriedNotice = "") {
         const request = ++findRequest;
         renderAssetChip();
+        $("findProject").value = findState.project || "";
         if (currentSection === "findings") writeRoute();
         if (refresh) scansRunning++;
         showFindingsLoading();
@@ -2584,6 +2851,7 @@
             $("panelAssetFindings").onclick = () =>
                 showAssetFindings(f.asset_id, assetLabel(f.asset_name, f.asset_version));
         }
+        $("panelProjects").innerHTML = projectPills(f.projects);
         // Nearest upgrade first; the others are later releases or branches.
         const [nearest, ...later] = f.fixed_versions || [];
         $("panelFixed").innerHTML = nearest
@@ -3660,6 +3928,8 @@
     document.querySelectorAll(".nav__item").forEach((item) => {
         item.addEventListener("click", (event) => {
             event.preventDefault();
+            // The menu opens the whole list, not the last project seen.
+            if (item.dataset.section === "projects") projectId = null;
             showSection(item.dataset.section);
         });
     });
@@ -3693,6 +3963,7 @@
     const MODAL_CLOSERS = {
         assetModal: closeAssetModal,
         sbomModal: closeSbomModal,
+        projectModal: closeProjectModal,
         teamModal: closeTeamModal,
         notifModal: closeNotifications,
         pwdModal: closePassword,
@@ -3791,11 +4062,33 @@
     });
     on("findingsRetry", "click", () => loadFindings());
     on("findAssetClear", "click", () => {
-        clearAssetFilter();
+        findState.asset = null;
+        findState.offset = 0;
         loadFindings();
         $("findSearch").focus();
     });
     on("assetFilter", "input", renderAssets);
+    on("assetView", "click", (event) => {
+        const button = event.target.closest("[data-view]");
+        if (!button || (button.dataset.view === "archived") === assetsArchived) return;
+        assetsArchived = !assetsArchived;
+        writeRoute();
+        loadAssets();
+    });
+    on("projectImport", "click", () => $("sbomFile").click());
+    on("projectsRetry", "click", () => loadProjects());
+    on("projectRename", "click", openProjectModal);
+    on("projectDelete", "click", deleteProject);
+    on("projectForm", "submit", renameProject);
+    on("projectModalClose", "click", closeProjectModal);
+    on("projectCancel", "click", closeProjectModal);
+    document.querySelectorAll("[data-project-sort]").forEach((card) => {
+        card.addEventListener("click", () => project && showProjectFindings(card.dataset.projectSort));
+    });
+    on("findProject", "change", () => {
+        findState.project = $("findProject").value || null;
+        reloadFindings();
+    });
     on("assetAddBtn", "click", () => openAssetModal());
     on("sbomImportBtn", "click", () => $("sbomFile").click());
     on("sbomFile", "change", chooseSbom);
