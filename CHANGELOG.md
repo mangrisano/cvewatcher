@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-29
+
+An inventory by project: import each product's SBOM into its own project, and see which
+products a vulnerability affects.
+
 ### Upgrading
 
 1. Back up the database.
