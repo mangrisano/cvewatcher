@@ -45,6 +45,13 @@ TeamName = Annotated[
         pattern=r"[^\x00-\x1f\x7f]*[^\s\x00-\x1f\x7f][^\x00-\x1f\x7f]*",
     ),
 ]
+ProjectName = Annotated[
+    str,
+    Field(
+        max_length=100,
+        pattern=r"[^\x00-\x1f\x7f]*[^\s\x00-\x1f\x7f][^\x00-\x1f\x7f]*",
+    ),
+]
 
 
 def check_version(value: str | None | Unset) -> None:
@@ -587,6 +594,36 @@ class AssetResponse(Schema):
     created_at: datetime | None
     # None until its first scan ends, or the first after it was re-identified.
     last_scanned_at: datetime | None = None
+    # When it stopped being tracked: no project uses it any more.
+    archived_at: datetime | None = None
+
+
+class AssetListItem(AssetResponse):
+    projects: list[str]
+
+
+class ProjectWrite(fastapi.Schema):
+    name: ProjectName
+
+    @field_normalize("name")
+    def strip_name(self, value: str) -> str:
+        return value.strip()
+
+
+class ProjectInfo(Schema):
+    id: UUID
+    name: str
+    assets: int
+    created_at: datetime
+    last_import_at: datetime | None = None
+
+
+class ProjectList(Schema):
+    projects: list[ProjectInfo]
+
+
+class ProjectDeleted(Schema):
+    archived: Annotated[int, Field(description="Assets that only it used")]
 
 
 class AssetExposure(Schema):
@@ -605,8 +642,16 @@ class AssetExposureResponse(Schema):
 
 
 class SbomImportResponse(Schema):
+    """``project`` is the name in the SBOM; ``imported_into`` the project updated,
+    if one was asked for, and ``removed`` what it no longer uses. ``archived``
+    are the removed ones that no other project uses."""
+
     project: str | None = None
+    imported_into: ProjectInfo | None = None
     created: int
+    restored: list[str]
+    removed: list[str]
+    archived: list[str]
     skipped_existing: list[str]
     skipped_invalid: list[str]
     unsupported: list[str]

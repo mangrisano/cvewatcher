@@ -54,6 +54,14 @@ async def owned_asset(asset_id: UUID, team_id: UUID) -> Asset:
     return asset
 
 
+async def tracked_asset(asset_id: UUID, team_id: UUID) -> Asset:
+    """As :func:`owned_asset`, to change or scan it: 409 if it is archived."""
+    asset = await owned_asset(asset_id, team_id)
+    if asset.archived_at is not None:
+        raise http_error(409, "This asset is archived: add it again to track it")
+    return asset
+
+
 def check_finding_id(cve_id: str) -> None:
     """Hinoki enforces no constraint on a path parameter: check it here."""
     if len(cve_id) > FINDING_ID_MAX_LENGTH or not _FINDING_ID.match(cve_id):

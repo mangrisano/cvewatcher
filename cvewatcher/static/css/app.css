@@ -752,6 +752,8 @@ a.link-btn { text-decoration: none; }
 
 /* Pills / badges */
 .pill { display: inline-flex; align-items: center; padding: var(--space-0-5) var(--space-2); border-radius: var(--radius-full); font-size: var(--fs-2xs); font-weight: var(--fw-semibold); }
+.pills { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.pills .pill { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pill--eco { background: var(--accent-weak); color: var(--accent); }
 .pill--cpe { background: var(--surface-2); color: var(--text-muted); }
 .kev-badge { display: inline-block; padding: var(--space-1) var(--space-2); border-radius: var(--radius-xs); font-size: var(--fs-2xs); font-weight: var(--fw-bold); line-height: var(--lh-tight); background: var(--danger-bg); color: var(--danger-text); }

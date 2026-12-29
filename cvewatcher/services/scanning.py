@@ -28,5 +28,9 @@ def scan_new_assets_enabled() -> bool:
 
 async def scan_assets(asset_ids: list[UUID]) -> None:
     """Scan freshly created or changed assets (run by the ``scan_assets`` job)."""
-    assets = await Asset.filter(id__in=asset_ids) if asset_ids else []
+    assets = (
+        await Asset.filter(id__in=asset_ids, archived_at__isnull=True)
+        if asset_ids
+        else []
+    )
     await scan_and_alert(CVEMonitoringService(), assets)

@@ -19,6 +19,7 @@ _TEAM_MIGRATIONS = (
     "accounts/migrations/0007-team-notifications",
     "accounts/migrations/0008-instance-admins",
     "inventory/migrations/0006-asset-teams",
+    "inventory/migrations/0009-projects",
     "audit/migrations/0002-event-teams",
 )
 
@@ -79,11 +80,13 @@ async def test_existing_data_moves_to_personal_teams(empty_url, tmp_path):
                 f"'{scope}', 'abcd', '{scope}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
             )
         await db.aexecute("INSERT INTO cves (id) VALUES ('CVE-2026-1')")
+        sbom = "'Imported from SBOM: shop'"
         owners = ((asset, "ann"), (other, "bob"), (orphan, "gone"))
         for row, name in owners:
             await db.aexecute(
-                "INSERT INTO assets (id, name, user_email, sort_name) VALUES "
-                f"('{row}', 'nginx', '{name}@example.com', 'nginx')"
+                "INSERT INTO assets (id, name, user_email, sort_name, description) "
+                f"VALUES ('{row}', 'nginx', '{name}@example.com', 'nginx', "
+                f"{sbom if name == 'ann' else 'NULL'})"
             )
             await db.aexecute(
                 "INSERT INTO asset_cves (id, asset_id, cve_id, status, notes) VALUES "
@@ -110,6 +113,10 @@ async def test_existing_data_moves_to_personal_teams(empty_url, tmp_path):
         assert await rows("SELECT id, team_id FROM assets") == sorted(
             [(asset, ann), (other, bob)]
         )
+        # Only what an SBOM brought in may be archived by a later import.
+        assert await rows(
+            "SELECT id FROM assets WHERE NOT standalone AND archived_at IS NULL"
+        ) == [(asset,)]
         # The oldest account runs the instance.
         assert await rows("SELECT username FROM users WHERE is_admin") == [("bob",)]
         # The findings survive the change of their asset's table.

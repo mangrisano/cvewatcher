@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading
+
+1. Back up the database.
+2. Run `python -m cvewatcher.migrate`. It applies `inventory 0009`.
+3. To use projects, import the current SBOM of every product into its own project.
+   Do it for all of them: until then, a package imported earlier that two products
+   share is known to be used only by the one already imported, and is archived if
+   that one drops it.
+
+### Added
+
+- **Projects**: import a product's SBOM into a project, from the dashboard or with
+  `POST /assets/import-sbom?project=NAME`, and the next import updates it. Packages
+  no project uses any more are archived: no longer scanned, their vulnerabilities
+  resolved, their history kept. Assets added by hand are never archived. An import
+  without a project works as before.
+- `GET`, `POST /projects` and `PATCH`, `DELETE /projects/{id}`.
+- `GET /assets/` says which projects use each asset; `?archived=true` lists the
+  archived ones.
+
+### Changed
+
+- The answer of `POST /assets/import-sbom` also has `imported_into`, `restored`,
+  `removed` and `archived`.
+
 ## [3.7.0] - 2026-12-23
 
 Instance admins are told when a service stops, and chat alerts survive a service that

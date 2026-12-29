@@ -28,13 +28,15 @@ _PER_ASSET = (
     Action.ASSET_CREATED,
     Action.ASSET_UPDATED,
     Action.ASSET_DELETED,
+    Action.ASSET_ARCHIVED,
+    Action.ASSET_RESTORED,
 )
 # One line per event: which CVE, and what was decided, matter.
 _PER_EVENT = (
     Action.FINDING_ESCALATED,
     Action.FINDING_STATUS_CHANGED,
     Action.FINDING_NOTES_CHANGED,
-    *(a for a in Action if a.value.startswith("team.")),
+    *(a for a in Action if a.value.startswith(("team.", "project."))),
 )
 
 
@@ -47,7 +49,7 @@ class Kind(StrEnum):
     def covers(self, action: Action) -> bool:
         if action in (Action.FINDING_STATUS_CHANGED, Action.FINDING_NOTES_CHANGED):
             return self is Kind.TRIAGE
-        if action.value.startswith("asset."):
+        if action.value.startswith(("asset.", "project.")):
             return self is Kind.ASSETS
         if action.value.startswith("team."):
             return self is Kind.TEAM
