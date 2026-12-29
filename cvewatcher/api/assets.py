@@ -3,12 +3,12 @@
 import logging
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import UUID
 
 from hinoki import UNSET, Caller, Field, RouteGroup, db, http
 from hinoki.porting import fastapi
-from hinoki.schema import JsonObject
+from hinoki.schema import JsonObject, field_normalize
 
 from cvewatcher.api.common import (
     check_finding_id,
@@ -18,6 +18,7 @@ from cvewatcher.api.common import (
     owned_asset,
     sbom_from,
     team_of,
+    tracked_asset,
 )
 from cvewatcher.apps.accounts.models import User
 from cvewatcher.apps.inventory.models import Asset
@@ -26,17 +27,20 @@ from cvewatcher.schemas import (
     AssetCreate,
     AssetExposure,
     AssetExposureResponse,
+    AssetListItem,
     AssetResponse,
     AssetUpdate,
     AssetVulnerabilitiesResponse,
     FindingStatus,
     FindingStatusResponse,
     FindingStatusUpdate,
+    ProjectInfo,
+    ProjectName,
     SbomImportResponse,
     VulnerabilityResponse,
 )
 from cvewatcher.security import can_edit_assets, can_read, can_scan, can_triage
-from cvewatcher.services import audit, findingsrepo
+from cvewatcher.services import audit, findingsrepo, projects
 from cvewatcher.services.findingsquery import (
     FindingFilters,
     exposure_by_asset,
@@ -45,6 +49,7 @@ from cvewatcher.services.findingsquery import (
 from cvewatcher.services.monitoring import CVEMonitoringService
 from cvewatcher.services.nvd import MAX_DATE_RANGE_DAYS
 from cvewatcher.services.osv import OSV_ECOSYSTEMS
+from cvewatcher.services.sbom import Package
 from cvewatcher.services.scanning import scan_and_alert
 
 logger = logging.getLogger(__name__)
@@ -69,6 +74,20 @@ class SeverityLevel(StrEnum):
 class AssetPage(fastapi.Schema):
     limit: Annotated[int, Field(ge=1, le=100, description="Max assets to return")] = 50
     offset: Annotated[int, Field(ge=0, description="Number of assets to skip")] = 0
+    archived: Annotated[
+        bool, Field(description="The archived assets instead of the tracked ones")
+    ] = False
+
+
+class ImportQuery(fastapi.Schema):
+    project: Annotated[
+        ProjectName | None,
+        Field(description="Project to update, by name; created if missing"),
+    ] = None
+
+    @field_normalize("project")
+    def strip_project(self, value: str) -> str:
+        return value.strip()
 
 
 class VulnerabilitiesQuery(fastapi.Schema):
@@ -91,6 +110,10 @@ def _view(asset: Asset) -> AssetResponse:
     return AssetResponse.from_model(asset)
 
 
+def _label(package: Asset | Package) -> str:
+    return f"{package.name}@{package.version}" if package.version else package.name
+
+
 async def _reject_duplicate(
     team_id: UUID,
     name: str,
@@ -100,7 +123,11 @@ async def _reject_duplicate(
 ) -> None:
     """400 if the team already has this package: same name, version and ecosystem."""
     query = Asset.filter(
-        team_id=team_id, name=name, version=version, ecosystem=ecosystem
+        team_id=team_id,
+        name=name,
+        version=version,
+        ecosystem=ecosystem,
+        archived_at__isnull=True,
     )
     if exclude_id is not None:
         query = query.exclude(id=exclude_id)
@@ -118,7 +145,27 @@ async def create_asset(asset_data: AssetCreate, caller: Caller[User]) -> AssetRe
     version = asset_data.version or None
     ecosystem = asset_data.ecosystem or None
     team_id = team_of(caller)
+    await projects.lock_team(team_id)
     await _reject_duplicate(team_id, asset_data.name, version, ecosystem)
+    archived = await (
+        Asset.filter(
+            team_id=team_id,
+            name=asset_data.name,
+            version=version,
+            ecosystem=ecosystem,
+            archived_at__isnull=False,
+        )
+        .order_by("-archived_at", "id")
+        .afirst()
+    )
+    if archived is not None:
+        # The same asset, with its history and triage.
+        archived.cpe = asset_data.cpe or archived.cpe
+        archived.description = asset_data.description or archived.description
+        await archived.asave()
+        await projects.restore([archived], standalone=True, by=user_email)
+        await scan_later([archived.id])
+        return _view(archived)
     new_asset = await Asset.acreate(
         team_id=team_id,
         name=asset_data.name,
@@ -135,57 +182,54 @@ async def create_asset(asset_data: AssetCreate, caller: Caller[User]) -> AssetRe
 
 @assets.post("/assets/import-sbom", access=can_edit_assets, atomic=True)
 async def import_sbom(
-    request: http.Request, caller: Caller[User]
+    request: http.Request, query: http.Query[ImportQuery], caller: Caller[User]
 ) -> SbomImportResponse:
-    """Create one asset per package listed in the SBOM, then scan them."""
+    """Create one asset per package listed in the SBOM, then scan them.
+
+    With ``project`` they become the packages it uses: those it no longer lists
+    are removed from it, and archived if no other project uses them.
+    """
     sbom = sbom_from(request)
 
     user_email = caller.user.email
     team_id = team_of(caller)
-    existing = {
-        (a.name, a.version, a.ecosystem) for a in await Asset.filter(team_id=team_id)
-    }
-    description = f"Imported from SBOM: {sbom.project[:200]}" if sbom.project else None
-    skipped_existing: list[str] = []
-    skipped_invalid: list[str] = []
-    created: list[dict[str, Any]] = []
-    for package in sbom.packages:
-        label = f"{package.name}@{package.version}" if package.version else package.name
-        key = (package.name, package.version, package.ecosystem)
-        if key in existing:
-            skipped_existing.append(label)
-        elif len(package.name) > _MAX_NAME_LENGTH or (
-            len(package.version or "") > _MAX_VERSION_LENGTH
-        ):
-            skipped_invalid.append(label)
-        else:
-            created.append(
-                {
-                    "name": package.name,
-                    "version": package.version,
-                    "ecosystem": package.ecosystem,
-                    "team_id": team_id,
-                    "user_email": user_email,
-                    "description": description,
-                }
+    packages = [
+        package
+        for package in sbom.packages
+        if len(package.name) <= _MAX_NAME_LENGTH
+        and len(package.version or "") <= _MAX_VERSION_LENGTH
+    ]
+    await projects.lock_team(team_id)
+    project = None
+    if query.project is not None:
+        if not packages:
+            # Most likely the wrong file: it would leave the project empty.
+            raise http_error(
+                400, "The SBOM lists no supported package: the project is unchanged"
             )
-            existing.add(key)
-    rows = await Asset.abulk_create(created) if created else []
-    await audit.record_assets(
-        audit.Action.ASSET_CREATED,
-        rows,
+        project = await projects.named(team_id, query.project)
+        if project is None:
+            project = await projects.create(team_id, query.project, by=user_email)
+    result = await projects.import_packages(
+        team_id,
+        packages,
+        project=project,
+        source=sbom.project[:200] if sbom.project else None,
         by=user_email,
-        details={
-            "source": "sbom",
-            "project": sbom.project[:200] if sbom.project else None,
-        },
     )
-    await scan_later([row.id for row in rows])
+    await scan_later(result.to_scan)
+    kept = set(packages)
     return SbomImportResponse(
         project=sbom.project,
-        created=len(rows),
-        skipped_existing=skipped_existing,
-        skipped_invalid=skipped_invalid,
+        imported_into=None
+        if project is None
+        else ProjectInfo.from_model(project, assets=len(packages)),
+        created=len(result.created),
+        restored=[_label(asset) for asset in result.restored],
+        removed=[_label(asset) for asset in result.removed],
+        archived=[_label(asset) for asset in result.archived],
+        skipped_existing=[_label(asset) for asset in result.existing],
+        skipped_invalid=[_label(p) for p in sbom.packages if p not in kept],
         unsupported=sbom.unsupported,
     )
 
@@ -193,14 +237,18 @@ async def import_sbom(
 @assets.get("/assets/")
 async def get_my_assets(
     query: http.Query[AssetPage], caller: Caller[User]
-) -> list[AssetResponse]:
+) -> list[AssetListItem]:
     rows = await (
-        Asset.filter(team_id=team_of(caller))
+        Asset.filter(team_id=team_of(caller), archived_at__isnull=not query.archived)
         .order_by("-created_at", "id")
         .offset(query.offset)
         .limit(query.limit)
     )
-    return [_view(asset) for asset in rows]
+    names = await projects.names_by_asset([asset.id for asset in rows])
+    return [
+        AssetListItem.from_model(asset, projects=names.get(asset.id, []))
+        for asset in rows
+    ]
 
 
 @assets.get("/assets/ecosystems")
@@ -259,7 +307,7 @@ async def set_vulnerability_status(
     caller: Caller[User],
 ) -> FindingStatusResponse:
     check_finding_id(cve_id)
-    asset = await owned_asset(asset_id, team_of(caller))
+    asset = await tracked_asset(asset_id, team_of(caller))
     link = await findingsrepo.set_status(
         asset, cve_id, update.status.value, update.notes, by=caller.user.email
     )
@@ -271,7 +319,7 @@ async def set_vulnerability_status(
 async def update_asset(
     asset_id: UUID, asset_data: AssetUpdate, caller: Caller[User]
 ) -> AssetResponse:
-    asset = await owned_asset(asset_id, team_of(caller))
+    asset = await tracked_asset(asset_id, team_of(caller))
     changes = {
         key: (getattr(asset_data, key) or None)
         for key in ("name", "version", "cpe", "ecosystem", "description")
@@ -325,7 +373,7 @@ async def delete_asset(asset_id: UUID, caller: Caller[User]) -> None:
 
 @assets.get("/assets/{asset_id}/monitor", access=can_scan)
 async def monitor_asset_cves(asset_id: UUID, caller: Caller[User]) -> JsonObject:
-    asset = await owned_asset(asset_id, team_of(caller))
+    asset = await tracked_asset(asset_id, team_of(caller))
     count_live_lookup(caller.user.email)
     try:
         (result,) = await scan_and_alert(CVEMonitoringService(), [asset])
@@ -363,7 +411,9 @@ async def scan_all_assets(caller: Caller[User]) -> JsonObject:
     user_email = caller.user.email
     count_live_lookup(user_email)
     try:
-        user_assets = await Asset.filter(team_id=team_of(caller))
+        user_assets = await Asset.filter(
+            team_id=team_of(caller), archived_at__isnull=True
+        )
         if not user_assets:
             return {"message": "No assets found to monitor"}
         results = await scan_and_alert(CVEMonitoringService(), user_assets)

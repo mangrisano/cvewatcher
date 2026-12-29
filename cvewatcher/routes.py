@@ -14,6 +14,7 @@ from cvewatcher.api.findings import findings
 from cvewatcher.api.misc import misc
 from cvewatcher.api.oidc import oidc
 from cvewatcher.api.pages import pages
+from cvewatcher.api.projects import projects
 from cvewatcher.api.slashes import slash_redirects
 from cvewatcher.api.teams import teams
 from cvewatcher.api.tokens import tokens
@@ -32,6 +33,7 @@ groups = [
     tokens,
     teams,
     assets,
+    projects,
     check,
     cves,
     findings,

@@ -36,9 +36,45 @@ class Asset(Model):
     # Sort key, kept by before_save: the name lowercased, so lists sort by name
     # whatever its case, the same on every database.
     sort_name: str = field(max_length=100, default="")
+    # Set when no project uses it any more: no longer scanned nor listed, but its
+    # findings and history stay (services.projects).
+    archived_at: datetime | None = None
+    # Tracked whatever the projects use; False if only a project brought it in.
+    standalone: bool = True
 
     def before_save(self) -> None:
         self.sort_name = self.name.lower()
+
+
+@db.table("projects")
+@db.unique("team_id", "sort_name")
+class Project(Model):
+    """A product of the team, and the packages its last SBOM listed."""
+
+    id: UUID = pk(default_factory=uuid4)
+    team_id: UUID = foreign_key(Team, on_delete=OnDelete.CASCADE)
+    name: str = field(max_length=100)
+    # The name lowercased, kept by before_save: "Portal" and "portal" are one.
+    sort_name: str = field(max_length=100, default="")
+    created_at: datetime = field(default_factory=utc_now)
+    last_import_at: datetime | None = None
+
+    def before_save(self) -> None:
+        self.sort_name = self.name.lower()
+
+
+@db.table("project_assets")
+@db.unique("project_id", "asset_id")
+@db.indexed("asset_id")
+class ProjectAsset(Model):
+    """A package a project uses; several projects may use the same one."""
+
+    project: ClassVar[Related[Project]]
+    asset: ClassVar[Related[Asset]]
+
+    id: UUID = pk(default_factory=uuid4)
+    project_id: UUID = foreign_key(Project, on_delete=OnDelete.CASCADE)
+    asset_id: UUID = foreign_key(Asset, on_delete=OnDelete.CASCADE)
 
 
 @db.table("cves")

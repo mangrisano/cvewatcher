@@ -22,7 +22,7 @@ def _gauge(name: str, help_text: str, samples: list[tuple[dict, int]]) -> list[s
 
 
 async def render_metrics() -> str:
-    assets_total = await Asset.all().acount()
+    assets_total = await Asset.filter(archived_at__isnull=True).acount()
     findings_total = await current_links().acount()
     severity_rows = (
         await current_links().group_by("cve__severity").aaggregate(n=Count())

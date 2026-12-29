@@ -23,7 +23,13 @@ from cvewatcher.apps.accounts.models import (
     User,
 )
 from cvewatcher.apps.audit.models import AuditEvent
-from cvewatcher.apps.inventory.models import Asset, AssetCve, Cve
+from cvewatcher.apps.inventory.models import (
+    Asset,
+    AssetCve,
+    Cve,
+    Project,
+    ProjectAsset,
+)
 from cvewatcher.routes import groups
 
 _CVE = "CVE-2094-0001"
@@ -54,6 +60,7 @@ _BODIES = {
     ("post", "/admin/admins/{user_id}/remove"): {"code": "1", "password": PASSWORD},
     ("patch", "/assets/{asset_id}"): {"name": "stolen"},
     ("patch", "/assets/{asset_id}/vulnerabilities/{cve_id}"): {"status": "fixed"},
+    ("patch", "/projects/{project_id}"): {"name": "stolen"},
     ("patch", "/teams/{team_id}"): {"name": "stolen"},
     ("patch", "/teams/{team_id}/members/{user_id}"): {"role": "viewer"},
     ("post", "/teams/{team_id}/invitations"): {
@@ -83,6 +90,11 @@ async def _victim(client, email, token, team_id) -> Victim:
     asset_id = UUID(asset.body["id"])
     await Cve.acreate(id=_CVE, severity="HIGH", summary=f"{_SECRET} summary")
     await AssetCve.acreate(asset_id=asset_id, cve_id=_CVE, notes=f"{_SECRET} notes")
+    project = await client.post(
+        "/projects", json={"name": f"{_SECRET}-project"}, token=token, headers=headers
+    )
+    assert project.status == 201, project.body
+    await ProjectAsset.acreate(project_id=UUID(project.body["id"]), asset_id=asset_id)
     api_token = await client.post(
         "/user/tokens",
         json={
@@ -105,6 +117,7 @@ async def _victim(client, email, token, team_id) -> Victim:
         {
             "asset_id": str(asset_id),
             "cve_id": _CVE,
+            "project_id": project.body["id"],
             "team_id": str(team_id),
             "user_id": str(await _user_id(email)),
             "invitation_id": invitation.body["info"]["id"],
@@ -123,6 +136,8 @@ async def _state():
     models = (
         Asset,
         AssetCve,
+        Project,
+        ProjectAsset,
         Team,
         Membership,
         Invitation,

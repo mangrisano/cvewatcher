@@ -425,7 +425,7 @@
                         </div>
                         <div class="section-head__actions">
                             <button id="sbomImportBtn" class="btn" data-needs="assets:write"
-                                data-tip="Create assets from a CycloneDX or SPDX JSON file">Import SBOM</button>
+                                data-tip="Track the packages of a CycloneDX or SPDX JSON file">Import SBOM</button>
                             <input type="file" id="sbomFile" accept=".json,application/json" hidden>
                             <button id="assetAddBtn" class="btn btn--primary" data-needs="assets:write">+ Add asset</button>
                         </div>
@@ -445,6 +445,7 @@
                                     <th data-tip="Package ecosystem (enables OSV.dev matching)">Ecosystem</th>
                                     <th data-tip="How CVEs are matched: by CPE identifier or product-name keyword">
                                         Matching</th>
+                                    <th data-tip="The projects whose last SBOM lists it">Projects</th>
                                     <th>Description</th>
                                     <th></th>
                                 </tr>
@@ -702,6 +703,29 @@
                     <div class="form__actions">
                         <button type="button" id="assetCancel" class="btn">Cancel</button>
                         <button type="submit" class="btn btn--primary">Save</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div id="sbomModal" class="modal-overlay hidden">
+            <div class="modal">
+                <div class="modal__head">
+                    <span class="modal__title">Import SBOM</span>
+                    <button id="sbomModalClose" class="modal__close" aria-label="Close">&times;</button>
+                </div>
+                <form id="sbomForm" class="form">
+                    <p class="hint">File: <strong id="sbomFileName"></strong></p>
+                    <label>Project
+                        <input id="sbomProject" list="sbomProjects" maxlength="100" autocomplete="off"
+                            placeholder="e.g. Customer portal" aria-describedby="sbomProjectHint">
+                        <datalist id="sbomProjects"></datalist>
+                    </label>
+                    <p id="sbomProjectHint" class="hint" aria-live="polite"></p>
+                    <div id="sbomFormError" class="alert alert--error hidden"></div>
+                    <div class="form__actions">
+                        <button type="button" id="sbomCancel" class="btn">Cancel</button>
+                        <button type="submit" id="sbomSubmit" class="btn btn--primary">Import</button>
                     </div>
                 </form>
             </div>

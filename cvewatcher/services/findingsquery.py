@@ -128,7 +128,7 @@ async def exposure_by_asset(team_id: UUID) -> dict[UUID, dict[str, Any]]:
 
 async def scan_state(team_id: UUID) -> tuple[datetime | None, int, int]:
     """Last full scan of the team's assets, how many never had one, and the total."""
-    assets = Asset.filter(team_id=team_id)
+    assets = Asset.filter(team_id=team_id, archived_at__isnull=True)
     summary = await assets.aaggregate(last_scan=Max("last_scanned_at"), total=Count())
     unscanned = await assets.filter(last_scanned_at__isnull=True).acount()
     return summary["last_scan"], unscanned, summary["total"]

@@ -141,7 +141,7 @@ async def findings_summary(
         if Permission.SCAN.value not in caller.permissions:
             raise http_error(403, "You are not allowed to start a scan")
         count_live_lookup(caller.user.email)
-        assets = await Asset.filter(team_id=team_id)
+        assets = await Asset.filter(team_id=team_id, archived_at__isnull=True)
         await scan_and_alert(CVEMonitoringService(), assets)
 
     page = await query_findings(
@@ -175,7 +175,9 @@ async def set_findings_status(
     asset_ids = {ref.asset_id for ref in update.findings}
     owned = {
         asset.id: asset
-        for asset in await Asset.filter(id__in=list(asset_ids), team_id=team_of(caller))
+        for asset in await Asset.filter(
+            id__in=list(asset_ids), team_id=team_of(caller), archived_at__isnull=True
+        )
     }
     if len(owned) != len(asset_ids):
         raise http_error(404, "Asset not found")

@@ -143,7 +143,11 @@ async def test_import_sbom_creates_assets_and_skips_existing(client):
     assert response.status == 200, response.body
     assert response.body == {
         "project": "shop",
+        "imported_into": None,
         "created": 1,
+        "restored": [],
+        "removed": [],
+        "archived": [],
         "skipped_existing": ["requests@2.31.0"],
         "skipped_invalid": [f"{'x' * 101}@1.0"],
         "unsupported": ["pkg:deb/debian/curl@7.88"],

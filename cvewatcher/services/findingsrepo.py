@@ -143,7 +143,7 @@ async def close_scan(asset: Asset, scanned_at: datetime) -> None:
         *await current.filter(last_seen__isnull=True).aupdate(resolved),
         *await current.filter(last_seen__lt=scanned_at).aupdate(resolved),
     ]
-    await _record_resolved(asset, gone, "not_found_by_scan", by=None)
+    await record_resolved(asset, gone, "not_found_by_scan", by=None)
 
 
 async def set_status(
@@ -204,9 +204,10 @@ async def _record_triage(
         await audit.record_findings(asset, [(action, cve_id, details)], by=by)
 
 
-async def _record_resolved(
+async def record_resolved(
     asset: Asset, links: Iterable[AssetCve], reason: str, *, by: str | None
 ) -> None:
+    """Write to the audit log why the findings, already updated, were resolved."""
     await audit.record_findings(
         asset,
         [
@@ -227,7 +228,7 @@ async def resolve_untriaged(asset: Asset, *, by: str) -> None:
     gone = await AssetCve.filter(
         asset_id=asset.id, status=FindingStatus.OPEN.value, resolved_at__isnull=True
     ).aupdate({"resolved_at": now, "updated_at": now})
-    await _record_resolved(asset, gone, "asset_changed", by=by)
+    await record_resolved(asset, gone, "asset_changed", by=by)
 
 
 def parse_date(value: str | None) -> datetime | None:

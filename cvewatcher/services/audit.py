@@ -62,6 +62,12 @@ class Action(StrEnum):
     ASSET_CREATED = "asset.created"
     ASSET_UPDATED = "asset.updated"
     ASSET_DELETED = "asset.deleted"
+    ASSET_ARCHIVED = "asset.archived"
+    ASSET_RESTORED = "asset.restored"
+    PROJECT_CREATED = "project.created"
+    PROJECT_RENAMED = "project.renamed"
+    PROJECT_IMPORTED = "project.imported"
+    PROJECT_DELETED = "project.deleted"
     FINDING_DETECTED = "finding.detected"
     FINDING_RESOLVED = "finding.resolved"
     FINDING_REOPENED = "finding.reopened"
@@ -81,7 +87,11 @@ class Category(StrEnum):
 
     @property
     def actions(self) -> list[str]:
-        prefixes = {self.value, "auth"} if self is Category.ACCOUNT else {self.value}
+        prefixes = {self.value}
+        if self is Category.ACCOUNT:
+            prefixes.add("auth")
+        elif self is Category.ASSET:
+            prefixes.add("project")
         return [a.value for a in Action if a.value.split(".")[0] in prefixes]
 
 

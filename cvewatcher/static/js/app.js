@@ -1386,6 +1386,13 @@
 
     const plural = (n, one, many) => `${formatCount(n)} ${n === 1 ? one : many}`;
 
+    const PROJECT_CHANGES = {
+        "project.created": (n) => `${formatCount(n)} projects created`,
+        "project.renamed": (n) => `${formatCount(n)} projects renamed`,
+        "project.imported": (n) => `${formatCount(n)} project SBOMs imported`,
+        "project.deleted": (n) => `${formatCount(n)} projects deleted`,
+    };
+
     // [mark, tone, text, link] of one change.
     function changeView(c) {
         const vulns = (what) => plural(c.count, `${what} vulnerability`, `${what} vulnerabilities`);
@@ -1424,6 +1431,15 @@
                 return ["\u2212", "", assets("deleted"), ""];
             case "asset.updated":
                 return ["\u270e", "", assets("changed"), c.asset_deleted ? "" : "#/assets"];
+            case "asset.archived":
+                return ["\u2212", "", `${assets("archived")}: no project uses ${c.assets === 1 ? "it" : "them"}`, ""];
+            case "asset.restored":
+                return ["+", "", assets("tracked again"), c.asset_deleted ? "" : "#/assets"];
+            case "project.created":
+            case "project.renamed":
+            case "project.imported":
+            case "project.deleted":
+                return ["\u2022", "", c.count > 1 ? PROJECT_CHANGES[c.action](c.count) : projectText(c), ""];
             default:
                 return ["\u2022", "", c.count > 1 ? plural(c.count, "team change", "team changes") : teamText(c), ""];
         }
@@ -1775,46 +1791,156 @@
         box.textContent = text;
     }
 
-    async function importSbom(event) {
+    // What the import dialog is about: the file's text, and the team's projects.
+    let sbomText = "";
+    let sbomProjects = [];
+
+    // The name the SBOM gives itself, to propose as the project's.
+    function sbomOwnName(text) {
+        try {
+            const doc = JSON.parse(text);
+            const name = doc.bomFormat ? doc.metadata?.component?.name : doc.name;
+            return typeof name === "string" ? name.trim().slice(0, 100) : "";
+        } catch (_) {
+            return "";
+        }
+    }
+
+    async function chooseSbom(event) {
         const file = event.target.files[0];
         event.target.value = "";
         if (!file) return;
+        $("sbomResult").classList.add("hidden");
         if (file.size > MAX_SBOM_BYTES) {
             showSbomResult(false, "The SBOM is larger than 5 MB.");
             return;
         }
-        const btn = $("sbomImportBtn");
+        const [text, res] = await Promise.all([file.text(), apiFetch("/projects").catch(() => null)]);
+        const data = res && res.ok ? await res.json().catch(() => null) : null;
+        if (!data) {
+            // Without the list the dialog could not say what will be replaced.
+            showSbomResult(false, "Could not load your projects. Try again.");
+            return;
+        }
+        sbomText = text;
+        sbomProjects = data.projects;
+        $("sbomFileName").textContent = file.name;
+        $("sbomProject").value = sbomOwnName(text);
+        $("sbomProjects").replaceChildren(
+            ...sbomProjects.map((p) => {
+                const option = document.createElement("option");
+                option.value = p.name;
+                return option;
+            })
+        );
+        $("sbomFormError").classList.add("hidden");
+        showSbomHint();
+        $("sbomModal").classList.remove("hidden");
+        $("sbomProject").focus();
+    }
+
+    function chosenProject() {
+        const name = $("sbomProject").value.trim().toLowerCase();
+        return sbomProjects.find((p) => p.name.toLowerCase() === name);
+    }
+
+    function showSbomHint() {
+        const name = $("sbomProject").value.trim();
+        const project = chosenProject();
+        $("sbomProjectHint").textContent = project
+            ? `Replaces what ${project.name} uses now (${plural(project.assets, "asset", "assets")}). Those no longer in the SBOM are archived, unless another project uses them or you added them yourself.`
+            : name
+            ? `Creates the project ${name}. Import its next SBOM here too, to keep it up to date.`
+            : "Without a project the packages are only added: later imports will not remove them.";
+        $("sbomSubmit").textContent = project ? "Update project" : "Import";
+    }
+
+    function closeSbomModal() {
+        $("sbomModal").classList.add("hidden");
+        sbomText = "";
+    }
+
+    async function importSbom(event) {
+        event.preventDefault();
+        const btn = $("sbomSubmit");
+        if (btn.disabled) return;
+        const project = $("sbomProject").value.trim();
+        btn.disabled = true;
         btn.classList.add("is-busy");
+        $("sbomFormError").classList.add("hidden");
         try {
-            const res = await apiFetch("/assets/import-sbom", {
+            const query = project ? "?" + new URLSearchParams({ project }) : "";
+            const res = await apiFetch("/assets/import-sbom" + query, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: await file.text(),
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) {
-                showSbomResult(false, errorText(data, "Import failed"));
+                body: sbomText,
+            }).catch(() => null);
+            const data = res ? await res.json().catch(() => ({})) : {};
+            if (!res || !res.ok) {
+                $("sbomFormError").textContent = errorText(data, "Import failed");
+                $("sbomFormError").classList.remove("hidden");
                 return;
             }
-            const skipped = [
-                [data.skipped_existing.length, "already present"],
-                [data.skipped_invalid.length, "with a name or version too long"],
-                [data.unsupported.length, "without a supported package URL"],
-            ]
-                .filter(([n]) => n)
-                .map(([n, why]) => `${n} ${why}`);
-            showSbomResult(
-                true,
-                `Created ${data.created} asset(s)` +
-                (data.project ? ` from ${data.project}` : "") +
-                "." +
-                (skipped.length ? ` Skipped: ${skipped.join(", ")}.` : "") +
-                (data.created ? " Use Rescan under Vulnerabilities to check them." : "")
-            );
+            closeSbomModal();
+            showSbomResult(true, sbomSummary(data));
             loadAssets();
         } finally {
+            btn.disabled = false;
             btn.classList.remove("is-busy");
         }
+    }
+
+    function sbomSummary(data) {
+        const list = (counts) =>
+            counts.filter(([n]) => n).map(([n, what]) => `${formatCount(n)} ${what}`).join(", ");
+        const kept = data.removed.length - data.archived.length;
+        const done = list([
+            [data.created, "added"],
+            [data.restored.length, "tracked again"],
+            [data.skipped_existing.length, "already tracked"],
+            [data.archived.length, "archived"],
+            [kept, "no longer used by it but still tracked"],
+        ]);
+        const skipped = list([
+            [data.skipped_invalid.length, "with a name or version too long"],
+            [data.unsupported.length, "without a supported package URL"],
+        ]);
+        const into = data.imported_into;
+        return (
+            (into ? `${into.name} now uses ${plural(into.assets, "asset", "assets")}: ` : "Assets: ") +
+            (done || "none in this SBOM") +
+            "." +
+            (skipped ? ` Skipped: ${skipped}.` : "")
+        );
+    }
+
+    // What happened to a project, from one of its audit events.
+    function projectText(event) {
+        const d = event.details || {};
+        const strong = (value) => `<strong>${esc(value)}</strong>`;
+        switch (event.action) {
+            case "project.created":
+                return `Project ${strong(d.name)} created`;
+            case "project.renamed":
+                return `Project renamed from ${strong(d.from)} to ${strong(d.to)}`;
+            case "project.deleted":
+                return `Project ${strong(d.name)} deleted`;
+            case "project.imported": {
+                const counts = [
+                    d.added ? `${formatCount(d.added)} added` : "",
+                    d.removed ? `${formatCount(d.removed)} removed` : "",
+                ].filter(Boolean);
+                return `SBOM of ${strong(d.name)} imported: ${counts.join(", ") || "nothing changed"}`;
+            }
+            default:
+                return esc(event.action);
+        }
+    }
+
+    function projectPills(a) {
+        const names = a.projects || [];
+        if (!names.length) return '<span class="dash">\u2014</span>';
+        return `<span class="pills">${names.map((n) => `<span class="pill pill--cpe" title="${esc(n)}">${esc(n)}</span>`).join("")}</span>`;
     }
 
     function renderAssets() {
@@ -1829,7 +1955,8 @@
             (a) =>
                 !q ||
                 (a.name || "").toLowerCase().includes(q) ||
-                (a.version || "").toLowerCase().includes(q)
+                (a.version || "").toLowerCase().includes(q) ||
+                (a.projects || []).some((name) => name.toLowerCase().includes(q))
         );
         $("assetsEmpty").classList.add("hidden");
         $("assetsTableWrap").classList.remove("hidden");
@@ -1851,6 +1978,7 @@
                     <td>${exposureCell(a)}</td>
                     <td>${eco}</td>
                     <td>${match}</td>
+                    <td>${projectPills(a)}</td>
                     <td class="cell-summary">${a.description ? esc(a.description) : '<span class="dash">\u2014</span>'}</td>
                     <td class="cell-actions"><div class="row-actions">${actions}</div></td>
                 </tr>`;
@@ -2478,6 +2606,7 @@
     const RESOLVED_WHY = {
         not_found_by_scan: "the scan no longer finds it",
         asset_changed: "the asset was changed",
+        asset_archived: "the asset was archived",
     };
 
     function historyText(event) {
@@ -2681,6 +2810,8 @@
             parts.push(`<span>${historyText(e)}</span>`);
         } else if (e.action.startsWith("team.")) {
             parts.push(`<span>${teamText(e)}</span>`);
+        } else if (e.action.startsWith("project.")) {
+            parts.push(`<span>${projectText(e)}</span>`);
         }
         if (inSharedTeam() && e.actor === "user" && !change.by && !namesActor(e.action)) {
             parts.push(`<span class="muted">by ${personName(e.user_email)}</span>`);
@@ -3561,6 +3692,7 @@
     // Modals close with Escape or a click on the backdrop.
     const MODAL_CLOSERS = {
         assetModal: closeAssetModal,
+        sbomModal: closeSbomModal,
         teamModal: closeTeamModal,
         notifModal: closeNotifications,
         pwdModal: closePassword,
@@ -3666,7 +3798,11 @@
     on("assetFilter", "input", renderAssets);
     on("assetAddBtn", "click", () => openAssetModal());
     on("sbomImportBtn", "click", () => $("sbomFile").click());
-    on("sbomFile", "change", importSbom);
+    on("sbomFile", "change", chooseSbom);
+    on("sbomForm", "submit", importSbom);
+    on("sbomProject", "input", showSbomHint);
+    on("sbomModalClose", "click", closeSbomModal);
+    on("sbomCancel", "click", closeSbomModal);
     on("findSearch", "input", searchFindings);
     on("findSeverity", "change", reloadFindings);
     on("findStatus", "change", () => {

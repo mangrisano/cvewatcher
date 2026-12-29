@@ -44,6 +44,7 @@ curl -s "$BASE/assets/$ASSET/vulnerabilities" -H "Authorization: Bearer $TOKEN" 
 - **Two-step sign-in** — a code from an authenticator app, with recovery codes; optional, or required for everyone.
 - **Service status** — instance admins see whether scans, CVE sources and emails work, and nothing about who uses them.
 - **SBOM import** — upload a **CycloneDX** or **SPDX** JSON SBOM to create one asset per package in one go, each with its OSV.dev ecosystem taken from the package URL (purl).
+- **Projects** — import each product's SBOM into its own project: the next import updates it, and packages no project uses any more are archived with their history.
 - **CI check** — one command fails a build when its SBOM has vulnerabilities at or above the severity you choose, minus those you accepted.
 - **Precise CVE matching** — NVD `cpeName` lookups evaluate version ranges server-side (no keyword 100-result cap).
 - **Automatic CPE resolution** — derive a CPE from a product name via the NVD CPE dictionary.
@@ -96,7 +97,8 @@ these sections:
   breakdowns by severity and by triage status. **What changed** sums up the last
   7 days: new and resolved vulnerabilities, triage decisions, assets.
 - **Assets** — full inventory management: add / edit / delete assets (with an
-  optional **ecosystem** to enable OSV.dev), **import an SBOM** and filter by name.
+  optional **ecosystem** to enable OSV.dev), **import an SBOM**, into a
+  project or not, and filter by name or project.
 - **Vulnerabilities** — a cross-asset table of every finding, each with a linked
   CVE id, colour-coded **severity** badge, CVSS **score**, **KEV** badge, **EPSS**
   probability and an inline **triage status** selector. You can search by CVE or
@@ -465,11 +467,13 @@ is open.
 ### Asset Management
 
 - `POST /assets/` - Create new asset
-- `POST /assets/import-sbom` - Create assets from a CycloneDX or SPDX JSON SBOM (max 5 MB, 2000 components)
-- `GET /assets/` - List user's assets
+- `POST /assets/import-sbom` - Create assets from a CycloneDX or SPDX JSON SBOM (max 5 MB, 2000 components); `?project=NAME` makes them [what the project uses](#keeping-a-project-up-to-date)
+- `GET /assets/` - List the assets, with the projects that use each; `?archived=true` for the archived ones
 - `GET /assets/{asset_id}` - Get specific asset details
 - `PATCH /assets/{asset_id}` - Update asset information
 - `DELETE /assets/{asset_id}` - Remove asset
+- `GET /projects`, `POST /projects` - List the projects with how many assets each uses, or create one
+- `PATCH /projects/{project_id}`, `DELETE /projects/{project_id}` - Rename or delete a project; deleting it archives the assets only it used
 
 ### CI Check
 
@@ -733,6 +737,30 @@ with the matching ecosystem. The response lists what was skipped: packages you
 already track (same name and version), names or versions too long to store, and
 components without a supported purl. The new assets are scanned in the
 background right after the import (see `SCAN_NEW_ASSETS`).
+
+### Keeping a project up to date
+
+An import like the one above only adds. To follow a product from one release to
+the next, name its **project** (created if missing), in the dashboard's import
+dialog or with `project`:
+
+```bash
+curl -s -X POST "$BASE/assets/import-sbom?project=Customer%20portal" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  --data-binary @sbom.json | python3 -m json.tool
+```
+
+The SBOM's packages become all that the project uses:
+
+- A package several projects use is one asset, scanned once, with one triage
+  status.
+- A package the SBOM no longer lists leaves the project. If no other project uses
+  it, it is **archived**: not scanned nor listed any more, its vulnerabilities
+  resolved, its history and triage kept. It comes back as it was if a later
+  import, or you, add it again.
+- An asset you added yourself, or imported without a project, is never archived.
+- An SBOM without any supported package is refused, so the wrong file does not
+  empty a project.
 
 ### Failing a build on vulnerabilities
 

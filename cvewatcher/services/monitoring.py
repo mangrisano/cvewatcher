@@ -51,7 +51,7 @@ class CVEMonitoringService:
 
     async def monitor_all_assets(self) -> dict[str, Any]:
         try:
-            assets = await Asset.all()
+            assets = await Asset.filter(archived_at__isnull=True)
 
             monitoring_results: dict[str, Any] = {
                 "timestamp": datetime.now(UTC),
@@ -148,6 +148,15 @@ class CVEMonitoringService:
         scanned_at = datetime.now(UTC)
         try:
             async with db.atomic():
+                # Locked: archiving it now would leave these findings current.
+                tracked = Asset.filter(id=view.id, archived_at__isnull=True)
+                if await tracked.for_update().order_by("id").afirst() is None:
+                    logger.info("Asset %s went away during its scan", view.id)
+                    return {
+                        "asset_id": view.id,
+                        "asset_name": view.name,
+                        "status": "deleted",
+                    }
                 existing, new_vulnerabilities, escalations = await self._store_scan(
                     asset, view, current_vulnerabilities, complete, scanned_at
                 )
@@ -319,7 +328,7 @@ class CVEMonitoringService:
 
         Read from the findings stored by the last scans, one entry per CVE.
         """
-        user_assets = await Asset.filter(team_id=team_id)
+        user_assets = await Asset.filter(team_id=team_id, archived_at__isnull=True)
         if not user_assets:
             return {
                 "message": "No assets registered for monitoring",
