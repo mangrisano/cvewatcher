@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798566748541,
+  "lastUpdate": 1798567500329,
   "repoUrl": "https://github.com/mangrisano/cvewatcher",
   "entries": {
     "cvewatcher benchmarks": [
@@ -3555,6 +3555,51 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000001703966079497528",
             "extra": "mean: 30.95783959120918 usec\nrounds: 17711"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "michele.angrisano@gmail.com",
+            "name": "Michele Angrisano",
+            "username": "mangrisano"
+          },
+          "distinct": true,
+          "id": "56a31d42ee2803e965a19db1600b5e07e6597e16",
+          "message": "build(deps): bump softprops/action-gh-release\n\nBumps the actions group with 1 update: [softprops/action-gh-release](https://github.com/softprops/action-gh-release).\n\n\nUpdates `softprops/action-gh-release` from 2 to 3\n- [Release notes](https://github.com/softprops/action-gh-release/releases)\n- [Changelog](https://github.com/softprops/action-gh-release/blob/master/CHANGELOG.md)\n- [Commits](https://github.com/softprops/action-gh-release/compare/v2...v3)\n\n---\nupdated-dependencies:\n- dependency-name: softprops/action-gh-release\n  dependency-version: '3'\n  dependency-type: direct:production\n  update-type: version-update:semver-major\n  dependency-group: actions\n...\n\nSigned-off-by: dependabot[bot] <support@github.com>",
+          "timestamp": "2026-12-29T19:04:26+01:00",
+          "tree_id": "21d4e5229e312df68f801fe67945372cbfa13459",
+          "url": "https://github.com/mangrisano/cvewatcher/commit/56a31d42ee2803e965a19db1600b5e07e6597e16"
+        },
+        "date": 1798567499664,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/bench_perf.py::test_cpe_matches_name",
+            "value": 147406.40604891602,
+            "unit": "iter/sec",
+            "range": "stddev: 8.856745352473648e-7",
+            "extra": "mean: 6.783965682388019 usec\nrounds: 39688"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_version_affected",
+            "value": 97029.33912527295,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00000392424738749",
+            "extra": "mean: 10.306161095345777 usec\nrounds: 24321"
+          },
+          {
+            "name": "benchmarks/bench_perf.py::test_match_pipeline",
+            "value": 34704.129950981536,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000002022613295054657",
+            "extra": "mean: 28.81501427675806 usec\nrounds: 19192"
           }
         ]
       }
